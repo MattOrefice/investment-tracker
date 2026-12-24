@@ -248,11 +248,14 @@ def _summary_line(group: dict, resolved: dict, reg_rows: pd.DataFrame) -> str:
         return f"{resolved['value']} idle Roth cash · free · zero tax, zero friction"
     if group["key"] == "rollover_401k":
         return f"{resolved['workplace_plan_value']} former-employer 401(k) · available now · destination is the choice"
-    size = resolved.get("value") or "—"
-    n = resolved.get("count")
-    where = f" across {n} holdings" if n else ""
-    cost = "free" if (not reg_rows.empty and bool(reg_rows["is_free"].all())) else "costly"
-    return f"{size}{where} · {cost}"
+    # A decision with no position to move yet has no size, and no cost to call it by.
+    n, parts = resolved.get("count"), []
+    if resolved.get("value"):
+        parts.append(resolved["value"] + (f" across {n} holdings" if n else ""))
+    if parts or not reg_rows.empty:
+        parts.append("free" if (not reg_rows.empty and bool(reg_rows["is_free"].all()))
+                     else "costly")
+    return " · ".join(parts)
 
 
 # ── Title ──────────────────────────────────────────────────────────────────────
@@ -413,8 +416,9 @@ for group in _ordered_groups:
                 # the figure is stated as below the floor rather than as an action.
                 if _deploy_tier["tier"] in ("zero", "below_floor"):
                     # Cents, as the card states it: one balance, one rendering.
-                    _deploy_kpi = (f"Deploy **—** ({escape_md(f'${_kpi_idle_roth:,.2f}')}, "
-                                   f"below the {escape_md(_fmt_dollars(_deploy_tier['floor']))} floor)")
+                    _deploy_kpi = (f"Nothing to deploy (idle cash of "
+                                   f"{escape_md(f'${_kpi_idle_roth:,.2f}')} is below the "
+                                   f"{escape_md(_fmt_dollars(_deploy_tier['floor']))} floor)")
                 else:
                     _deploy_kpi = f"Deploy **{escape_md(_fmt_dollars(_kpi_idle_roth))}**"
                 st.markdown(
@@ -444,7 +448,8 @@ for group in _ordered_groups:
             # One-line imperative decision, directly under the score — what to DO, in
             # bold, before the two-paragraph For/Against reasoning below.
             st.markdown(f"**{render_prose_md(group['action'], resolved)}**")
-            st.caption(escape_md(f"**{_STATUS_LABEL[group['status']]}** — {_summary_line(group, resolved, reg_rows)}"))
+            _sum = _summary_line(group, resolved, reg_rows)
+            st.caption(escape_md(f"**{_STATUS_LABEL[group['status']]}**" + (f" — {_sum}" if _sum else "")))
             # A recorded decision keeps its decision and its date; its figures and
             # rates are today's, and a reason today's rates reverse is flagged (#706).
             _rec = decision_review(group, positions_df, accounts_df, register, _tax_profile,
