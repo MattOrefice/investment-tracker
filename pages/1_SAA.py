@@ -126,7 +126,7 @@ with col:
     st.caption("Target weights, tolerance bands, and rationale")
     # Deferred into a slot: the banner reports coverage, which is not known until
     # the sleeve weights load further down. The slot holds its position so the
-    # rendered order is unchanged. Same pattern as pages/2_Performance.py:222.
+    # rendered order is unchanged. The Performance page does the same.
     _asof_slot = st.empty()
     _asof_slot.caption(as_of_banner())
     st.divider()

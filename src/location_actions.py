@@ -1340,9 +1340,9 @@ class DragCoverage(NamedTuple):
     ``total`` covers only the rows whose income the model could size. The rest of the
     fields exist because pandas reads NaN as zero: ``reg["annual_benefit"].sum()``
     returns exactly this total whether the refused rows are present or absent, so the
-    bare sum is numerically right and silently incomplete. That is the same shape as
-    holdings.py:325 in a different column — a default nobody typed turning a partial
-    figure into one that renders as complete.
+    bare sum is numerically right and silently incomplete. That is the same shape as a
+    value series summed past a holding with no price (#188) — a default nobody typed
+    turning a partial figure into one that renders as complete.
 
     ``not_modelled_value`` is position market value, NOT a benefit: the whole point is
     that the benefit is unknown. It sizes what the total is blind to.

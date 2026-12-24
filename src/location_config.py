@@ -381,8 +381,8 @@ PROXY_SPREAD_UNMEASURED: frozenset[str] = frozenset({
 # THE BOUNDARY, because the sentence above used to run "…or the location model refuses
 # to build" and that is wider than the artifact. The raise fires on an unlisted sleeve
 # ON A MISLOCATED HOLDING, not on any unlisted sleeve in the book: build_location_register
-# selects a case FIRST and a row matching none of A/B/C/D hits `continue`
-# (src/household.py:837-855) before yield resolution is reached. A high-tax-efficiency
+# selects a case FIRST and a row matching none of A/B/C/D hits its `continue` before
+# yield resolution is reached. A high-tax-efficiency
 # holding sitting in the account the priority map ranks first for it therefore never
 # consults its sleeve's yield, and an unlisted sleeve there stays silent.
 # tests/test_asset_location.py's case-D fixture demonstrates it with a ZZZ row whose

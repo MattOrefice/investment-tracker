@@ -29,7 +29,7 @@ from src.harvest import (
 )
 from src.personal_profile import load_federal_tax, load_tax_residence
 from src.holdings import dividend_income, spaxx_modeled_income
-from src.prices import get_prices
+from src.prices import get_prices, total_return_series
 from src.prose_helpers import escape_md
 from src.config import get_demo_banner_text, IS_DEMO
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
@@ -57,7 +57,7 @@ def _get_replacement_price(ticker: str, as_of: str) -> float | None:
     try:
         p = get_prices(ticker, look_back, as_of)
         if not p.empty:
-            series = p["adj_close"].fillna(p["close"]).dropna()
+            series = total_return_series(p).dropna()
             return float(series.iloc[-1]) if not series.empty else None
     except Exception:
         pass

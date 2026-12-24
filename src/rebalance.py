@@ -40,8 +40,8 @@ class UnpricedAllocationError(ValueError):
     """A sleeve was allocated cash while holding something with no resolved price.
 
     RAISED, never returned as an empty frame. pages/11_Capital_Deployment.py maps an
-    empty result to "All sleeves within tolerance bands. No rebalancing required."
-    (:618-619), so a refusal expressed as emptiness would render as REASSURANCE —
+    empty result to "All sleeves within tolerance bands. No rebalancing required.", so
+    a refusal expressed as emptiness would render as REASSURANCE —
     which is the #261 defect reintroduced by the fix for it. A refusal has to be
     impossible to mistake for nothing-to-do.
     """
@@ -51,7 +51,7 @@ class CoverageMismatchError(ValueError):
     """``prices`` and ``coverage`` disagree about the same ticker.
 
     The page assembles them from two separate fetch passes — `sleeve_weights_with_
-    coverage` produces the record, and pages/11:89-99 builds the price dict in its
+    coverage` produces the record, and its _load_data builds the price dict in its
     own loop — so they can disagree if taken at different as-of dates or across a
     cache change. A ticker the record calls resolved but the dict cannot price is
     not a data gap to disclose; it means the two inputs do not describe the same
@@ -637,9 +637,8 @@ def unfunded_warning(
 #
 # These read compute_drift() output and produce status prose. They deliberately
 # do NOT suggest corrective sells: in a taxable account, selling an overweight
-# sleeve to fix tolerance-band drift realizes capital gains that typically cost
-# more than the tracking error they fix. Overweight drift is closed over time by
-# redirecting new contributions, not by selling.
+# sleeve to fix tolerance-band drift realizes capital gains. Overweight drift is
+# closed over time by redirecting new contributions, not by selling.
 
 def closest_to_breach(drift_df: pd.DataFrame) -> dict | None:
     """

@@ -186,7 +186,7 @@ sleeve_df = data["sleeve_df"]
 # tell "not held" from "held but unpriced", which the price dict alone cannot.
 _coverage = data["coverage"]
 # Defined here, immediately after the load, because BOTH suggestion paths
-# below (contribution sizing at ~:314 and band-breach buys at ~:607) gate on
+# below (contribution sizing and the band-breach buys) gate on
 # it, and they run before the band verdict does. Only an unresolved holding the
 # ex-cash weights include sets it (#660): SPAXX is the funding float, outside their
 # denominator, so alone it leaves the bands and the suggestions standing, and only
@@ -362,8 +362,8 @@ _dep_acct = next((a for a in _dep_accounts if a["name"] == _dep_acct_name), None
 
 # A sleeve carrying an SAA target but no priced-held ticker in the self-directed
 # book would have its cash allocation skipped by suggest_contributions, and the
-# Suggested-$ invariant (src/rebalance.py:267) would fire. Detect that HERE, before
-# calling the function, and name what to buy — the invariant stays armed exactly
+# function's Suggested-$ invariant would fire. Detect that HERE, before
+# calling it, and name what to buy — the invariant stays armed exactly
 # as-is; we simply stop handing it an impossible input. Mirrors the sleeve_df.empty
 # guard above. Sleeve names and carrier tickers are both derived from the DB, so
 # neither can go stale. What the warning says reads the coverage record (#662): a

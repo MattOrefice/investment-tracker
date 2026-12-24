@@ -377,8 +377,8 @@ def as_of_live_line(
     absent means this caller has no record to consult: it reports vintage and says
     NOTHING about coverage. Nine of the twelve call sites are in that position, and
     their silence is the honest limit of what the frontier knows — it skips a
-    holding with no committed price by construction (holdings.py:200-206), so it
-    cannot see the gap it would need to report.
+    holding with no committed price by construction (holdings._stored_frontiers), so
+    it cannot see the gap it would need to report.
     """
     ref = today or today_et()
 
@@ -386,7 +386,7 @@ def as_of_live_line(
         if coverage is not None:
             frontier = coverage.frontier_served
         else:
-            # Lazy import: avoids a DB import at module load, as at line ~108.
+            # Lazy import: avoids a DB import at module load, as elsewhere here.
             from src.holdings import committed_price_frontier
             frontier = committed_price_frontier(ref)
 
