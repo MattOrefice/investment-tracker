@@ -8,6 +8,7 @@ Verifies:
 - Landing page does not call render_page_header (would be self-referential)
 - The header links to Home with st.page_link, never a raw anchor
 - No page still references the removed render_sidebar_header helper
+- A direct link to an inner page on a fresh server runs app.py's router
 """
 from __future__ import annotations
 
@@ -199,3 +200,34 @@ def test_no_page_links_to_the_site_root_with_an_anchor():
     body = inspect.getsource(ui_helpers.render_page_header).split('"""', 2)[2]
     assert "href=" not in body
 
+
+# ── Test 11: a direct link on a fresh server goes through the router ─────────
+#
+# AppTest starts every run as a fresh server process does: with Streamlit's own handling
+# of pages/ on, until st.navigation is called.
+
+def test_a_direct_link_on_a_fresh_server_runs_the_router():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(APP_PY), default_timeout=300)
+    at.switch_page("pages/10_Trade_Log.py").run()
+    assert not at.exception, at.exception
+    assert [t.value for t in at.title] == ["Trade Log & Theses"], "it lands on the page asked for"
+    assert at.get("page_link"), "app.py ran: it is what gives the header its link to Home"
+    contact = [m.value for m in at.sidebar.markdown if "linkedin.com" in m.value]
+    assert len(contact) == 1, "app.py ran: it is what renders the contact footer"
+
+
+def test_every_page_draws_its_header_before_it_does_anything_else():
+    """The hand-over runs in render_page_header, so whatever a page does before it has
+    already happened outside the router: only its imports and its page title may."""
+    import ast
+
+    for path in sorted(PAGES_DIR.glob("[0-9]*.py")):
+        body = ast.parse(path.read_text(encoding="utf-8")).body
+        at = next(i for i, n in enumerate(body) if isinstance(n, ast.Expr)
+                  and isinstance(n.value, ast.Call)
+                  and ast.unparse(n.value) == "render_page_header()")
+        early = [ast.unparse(n).split("(")[0] for n in body[:at]
+                 if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)]
+        assert early in ([], ["st.set_page_config"]), f"{path.name}: {early} before the header"

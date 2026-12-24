@@ -20,6 +20,24 @@ def set_home_page(page) -> None:
     st.session_state[_HOME_PAGE_KEY] = page
 
 
+def _hand_over_to_the_router() -> None:
+    """Run app.py, with this page inside it, when Streamlit has started the page by itself.
+
+    Streamlit (1.57, streamlit/runtime/pages_manager.py) runs each file in pages/ as an
+    app of its own until st.navigation has been called once in the server's process. So
+    the first visitor to a freshly started server who opened an inner page's address got
+    that file alone: a menu naming every file in pages/, the personal-mode pages among
+    them, and nothing app.py does first (the demo's runtime cache and daily price refresh,
+    the personal book's bootstrap, the site styles, the contact footer). st.navigation
+    turns that off for the process. This does the same and starts the run again, which
+    goes through app.py and lands on the same page. Afterwards it does nothing.
+    """
+    from streamlit.runtime.pages_manager import PagesManager
+    if PagesManager.uses_pages_directory:
+        PagesManager.uses_pages_directory = False
+        st.rerun()
+
+
 def render_page_header() -> None:
     """Render the home-link header at the top of every inner page's main content area.
 
@@ -31,6 +49,7 @@ def render_page_header() -> None:
     address bar keeps the old page and each click nests one frame deeper. A page run on
     its own, as the render tests run them, has no Home to link to and shows the name only.
     """
+    _hand_over_to_the_router()
     home = st.session_state.get(_HOME_PAGE_KEY)
     name = "" if home else '<div class="endow-page-header">Investment Analytics Tracker</div>'
     st.markdown(
