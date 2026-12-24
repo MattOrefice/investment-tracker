@@ -116,15 +116,14 @@ def test_methodology_tiered_bands(cap_deploy_app: AppTest) -> None:
 
 
 def test_methodology_execute_and_log_mechanics(cap_deploy_app: AppTest) -> None:
-    """Methodology expander must describe Execute and Log lot_source distinction.
-    Pinned: Phase 48 Item A2."""
+    """Methodology expander must say how a logged trade is told from the ledger's others.
+    Pinned: Phase 48 Item A2; in words since December 2026, where it was lot_source='Manual'."""
     if not _has_portfolio_data(cap_deploy_app):
         pytest.skip("No portfolio data available — data-dependent test skipped.")
     all_md = " ".join(m.value for m in cap_deploy_app.markdown)
-    assert "lot_source='Manual'" in all_md, (
-        "Execute and Log mechanics not found — Phase 48 Item A2 regression: "
-        "lot_source='Manual' must be present in the Methodology expander."
-    )
+    assert ("manual entries, kept apart there from reinvested dividends and the opening "
+            "positions") in all_md
+    assert "lot_source" not in all_md, "a column's name is not for the reader"
 
 
 def test_holdings_last_priced_weeks_ago_are_sized_at_that_close(tmp_path, monkeypatch):

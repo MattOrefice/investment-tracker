@@ -97,25 +97,21 @@ st.caption(as_of_banner())
 
 with st.expander("How to read this page", expanded=False):
     st.markdown(
-        "- **Top metrics**: total cost basis (sum of acquisition prices), total market "
-        "value (current), and unrealized G/L split into short-term (held ≤365 days, taxed "
-        "at ordinary income rates) and long-term (held >365 days, taxed at LTCG rates).\n"
+        "- **Top metrics**: what the lots cost, what they are worth, and the unrealized "
+        "gain or loss, split into short-term (held 365 days or less, taxed at ordinary "
+        "income rates) and long-term (held longer, taxed at the lower capital-gains "
+        "rates).\n"
         "- **Harvest Candidate Pool**: the total unrealized loss on lots whose loss is "
         f"more than \\${HARVEST_MATERIALITY_THRESHOLD:.0f} each, the floor below which "
         "round-trip transaction costs typically exceed the benefit. \\$0.00 means no "
         "lot's loss is above it.\n"
-        "- **DRIP reinvestments**: dividend reinvestments are persisted as separate lot "
-        "rows with lot_source='drip', using the payment-date closing price as cost basis "
-        "to match Fidelity DRIP execution. Toggle the filter at top to include or exclude "
-        "DRIP lots from the detail table.\n"
-        "- **Days to LT filter**: surfaces ST lots approaching the 365-day LT conversion "
-        "threshold. Useful for tax-aware harvesting and rebalancing: selling an ST lot "
-        "two days before LT conversion has very different tax treatment than waiting "
-        "three days.\n"
-        "- **Sleeve Summary**: aggregates lot-level detail to sleeve level, showing how "
-        "many lots compose each sleeve and the unrealized gain composition. Helps identify "
-        "which sleeves have accumulated the largest unrealized gain exposure "
-        "(highest rebalancing-cost friction)."
+        "- **DRIP reinvestments**: each reinvested dividend is a lot of its own, with the "
+        "payment-date closing price as cost basis, as Fidelity executes it. The filter "
+        "leaves these lots in or out of every figure on the page.\n"
+        "- **Days until long-term**: finds short-term lots about to qualify. Selling one "
+        "two days early is taxed at ordinary rates; three days later it is not.\n"
+        "- **Sleeve Summary**: the same lots by sleeve, which shows where the largest "
+        "unrealized gains, and so the most expensive sales, are."
     )
 
 # Scope (#362): every taxable account. A lot in an IRA, a workplace plan or an HSA
@@ -139,8 +135,7 @@ lots = _load_lots(TODAY)
 
 if lots.empty:
     st.info(
-        "No lot data available. Seed trades via `src/seed_paper_trades.py` "
-        "or record a trade on the Trade Log page."
+        "No lots yet. Record a trade on the Trade Log page and its lot appears here."
     )
     render_footer()
     st.stop()
@@ -201,12 +196,12 @@ with c5:
 with c6:
     if harvest_n == 0:
         st.metric("Harvest Candidate Pool", "$0.00")
-        st.caption("No material harvest candidates")
+        st.caption(f"No lot with a loss above ${HARVEST_MATERIALITY_THRESHOLD:.0f}")
     else:
         st.metric("Harvest Candidate Pool", _fmt_dollar(abs(harvest_pool)))
         st.caption(
-            f"n={harvest_n} material {lot_count_label(harvest_n).split()[1]} "
-            f"(threshold: ${HARVEST_MATERIALITY_THRESHOLD:.0f}/lot)"
+            f"{lot_count_label(harvest_n)} with a loss above "
+            f"${HARVEST_MATERIALITY_THRESHOLD:.0f}"
         )
 
 # The Performance page's current value adds two lines this page's lots do not hold
@@ -265,23 +260,23 @@ with fc3:
 with fc4:
     if st_lot_count == 0:
         st.number_input(
-            "Days to LT ≤ (ST lots)",
+            "Days until long-term, at most",
             min_value=0,
             max_value=366,
             value=366,
             step=5,
             disabled=True,
-            help="No short-term lots in inventory. The filter activates when lots within 1 year of purchase exist.",
+            help="Every lot is long-term, so there is nothing to filter.",
         )
         days_to_lt_max = 366
     else:
         days_to_lt_max = st.number_input(
-            "Days to LT ≤ (ST lots)",
+            "Days until long-term, at most",
             min_value=0,
             max_value=366,
             value=366,
             step=5,
-            help="Show ST lots within this many days of long-term qualification. Set to 366 to show all.",
+            help="Shows the short-term lots within this many days of qualifying as long-term. 366 shows all.",
         )
 
 # Apply filters — sleeve filter starts from display_lots (respects DRIP toggle)

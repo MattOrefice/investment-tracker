@@ -20,7 +20,7 @@ def tax_lots_app() -> AppTest:
 def _has_lot_data(app: AppTest) -> bool:
     """Return False if the page stopped early due to no lot data."""
     for info_el in app.info:
-        if hasattr(info_el, "value") and "No lot data available" in (info_el.value or ""):
+        if hasattr(info_el, "value") and "No lots yet" in (info_el.value or ""):
             return False
     return True
 

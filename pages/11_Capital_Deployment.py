@@ -158,25 +158,22 @@ _asof_slot.caption(as_of_banner())
 
 with st.expander("How to read this page", expanded=False):
     st.markdown(
-        "- **Deploy New Cash**: enter a contribution amount and see how it should be "
-        "allocated across sleeves to close drift first, then distribute the remainder "
-        "by SAA target weight. The Suggested \\$ column is editable: adjust amounts to "
-        "match actual broker fills before clicking Execute and Log. Suggested Shares "
-        "recompute automatically from the edited dollar amounts.\n"
+        "- **Deploy New Cash**: enter a contribution and see how to split it across "
+        "sleeves: close drift first, then distribute the remainder by SAA target weight. "
+        "The Suggested \\$ column is editable, so amounts can match actual broker fills; "
+        "the share counts follow it.\n"
         "- **Rebalancing Check**: detects when any sleeve has drifted outside its "
-        "tolerance band (±3% for major equity sleeves, ±2% for smaller sleeves) and "
-        "surfaces corrective buy suggestions. The table is read-only; execute the "
-        "suggested trades directly via your broker.\n"
+        "tolerance band (the Methodology below lists each sleeve's) and suggests the "
+        "buys that would correct it. The table is read-only; trades are placed at the "
+        "broker.\n"
         "- **Rationale tags**: 'close drift' means the sleeve is below target and the "
         "cash does not cover every shortfall, so it gets a share in proportion to its "
         "shortfall; 'mixed' means the sleeve is below target, its shortfall is filled, "
         "and it also gets a share of the cash left over; 'maintain target' and 'above "
         "target' mean the sleeve is at or above its target and gets only its share of "
         "the cash left over.\n"
-        "- **Execute and Log workflow**: edit the Suggested \\$ column to match actual "
-        "broker fills, then click Execute and Log. A confirmation modal shows the final "
-        "trade preview before writing to the Trade Log. In demo mode, Execute and Log "
-        "is illustrative only and no writes occur."
+        "- **Execute and Log**: shows the final trades for confirmation, then writes them "
+        "to the Trade Log. In the public demo nothing is written."
     )
 
 today = today_et().isoformat()
@@ -447,8 +444,9 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
             )
 
         st.caption(
-            "Edit the Suggested \\$ column to match actual broker fills before "
-            "executing. Suggested Shares recompute automatically from the edited amounts."
+            "Edit the Suggested \\$ column to match actual broker fills before logging: "
+            "the share counts below recompute automatically from the edited amounts. "
+            "Trades are dated today."
         )
 
         if st.button(
@@ -484,12 +482,6 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                     int(_dep_acct["account_id"]),
                     _dep_acct["name"],
                 )
-
-        st.caption(
-            "Trades are dated today and written to the Trade Log. "
-            "Edit the Suggested $ or Suggested Shares columns above to match "
-            "your actual broker fills before confirming."
-        )
 
         # ── Updated shares display ───────────────────────────────────────────
         with st.expander("Suggested Shares (recomputed from edited amounts)", expanded=True):
@@ -569,16 +561,11 @@ st.caption(
 
 with st.expander("Why this rebalancer is buy-only (tax-aware)", expanded=False):
     st.markdown(
-        "In a taxable account this tool rebalances with **new contributions** (buying "
-        "underweight sleeves) and deliberately does **not** suggest selling overweight "
-        "sleeves. Selling to correct a tolerance-band drift realizes capital gains, and "
-        "the tax cost of those gains typically exceeds the tracking error the trade would "
-        "fix. Overweight drift is instead closed over time by directing new cash and "
-        "dividends toward underweight sleeves; any active trimming is best done inside "
-        "tax-advantaged accounts (IRA/401k), where it triggers no current tax. The "
-        "buy-only design is a deliberate tax-aware choice, consistent with the "
-        "tax-drag and realized-gains discipline applied elsewhere in this "
-        "tracker."
+        "In a taxable account, selling an overweight sleeve realizes its gains: a certain "
+        "tax bill now, to correct a drift that may close by itself. So this page suggests "
+        "only buys. New cash and dividends go to the underweight sleeves, which closes an "
+        "overweight over time. Trimming is better done inside an IRA or a 401(k), where a "
+        "sale is not taxed."
     )
 
 drift_df = compute_drift(sleeve_weights, saa_targets, saa_bands)
@@ -773,16 +760,13 @@ with st.expander("Methodology", expanded=False):
         "**Band-breach detection**: a sleeve is in breach if |actual weight − target "
         "weight| > tolerance band. Rebalancing buy suggestions in the Rebalancing Check "
         "section are sized to return the sleeve to its target weight, not to its band "
-        "edge. The Rebalancing Check table is read-only; execute suggested trades via "
-        "your broker.\n\n"
-        "**Editable suggestions**: the Suggested \\$ column in Deploy New Cash is "
-        "editable. After editing, the Total allocated / Difference reconciliation panel "
-        "updates immediately to flag any mismatch against the entered cash amount. "
-        "Suggested Shares recompute from the edited dollar amounts using current prices.\n\n"
-        "**Execute and Log mechanics**: clicking Execute and Log writes the "
-        "suggested (or edited) trades to the Trade Log via the same lot-tracking system "
-        "used for direct trade entry, with lot_source='Manual' to distinguish from DRIP "
-        "reinvestments (lot_source='drip') and inception buys (lot_source='initial')."
+        "edge.\n\n"
+        "**Editable suggestions**: after an edit in Deploy New Cash, Total allocated and "
+        "Difference show any mismatch with the cash entered, and the share counts recompute "
+        "at the latest close.\n\n"
+        "**Execute and Log**: writes the suggested or edited trades to the Trade Log as "
+        "manual entries, kept apart there from reinvested dividends and the opening "
+        "positions."
     )
 
 render_footer()

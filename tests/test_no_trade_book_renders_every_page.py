@@ -47,7 +47,7 @@ OTHER_PAGES = {
     "pages/9_Correlations.py": None,
     "pages/5_Asset_Evaluation.py": "Price data unavailable.",
     "pages/10_Trade_Log.py": "No trades logged yet.",
-    "pages/12_Tax_Lots.py": "No lot data available.",
+    "pages/12_Tax_Lots.py": "No lots yet.",
     "pages/13_Household_View.py": "No Fidelity positions file found",
     "pages/14_Asset_Location.py": "No Fidelity positions file found",
     "pages/15_Liquidity.py": "No Fidelity positions file found",
