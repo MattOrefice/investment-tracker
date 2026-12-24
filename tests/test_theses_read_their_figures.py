@@ -64,7 +64,7 @@ NOT_THE_BOOKS = {
     6: ["~1-2% premium", "~1% premium"],
     8: ["50%+ drawdowns", "1-2% long-run"],
     9: ["exceed 3%", "4% CPI", "~5-10% portfolio"],
-    10: ["below 0%", "below 2%, making", "(~2%)", "above 2.5%", "usually 20-30%"],
+    10: ["below 0%", "below 2%, making", "(~2%)", "above 2.5%"],
     11: ["below -1%", "which 2-3% would not", "30%+ drawdowns"],
     12: ["collapse below 2%"],
     # SPHQ against QUAL, dated and read from each fund's N-PORT filing with the SEC (#456).
@@ -261,7 +261,7 @@ RATIONALES_NOT_THE_BOOKS = {
     "US Small Cap": ["~1-2% premium"],
     "Emerging Markets": ["50%+ drawdowns"],
     "Core Fixed Income": ["exceed 3%"],
-    "TIPS": ["usually 20-30%", "above 2.5%"],
+    "TIPS": ["above 2.5%"],
     "Cash / SPAXX": ["below 2%"],
     # Thesis 11's own hypothetical and drawdown size, which the sleeve's text shares.
     "Real Assets": ["which 2-3% would not", "30%+ drawdowns"],

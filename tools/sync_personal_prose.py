@@ -16,11 +16,13 @@ edits actually landed, which is deliberately NOT filename-sorted order:
     4. migrate_personal_missing_falsifiers   (add the five missing falsifiers; PDBC opening rewrite)
     5. migrate_personal_vgit_jurisdiction    (VGIT: the DC reference replaced, #283)
     6. migrate_vgit_state_exemption          (VGIT: the sentence names no state, #710)
+    7. migrate_outdated_claims               (VOO, SCHP and five sleeves: claims gone stale)
 
 Step 6 rewrites the sentence step 5 wrote, so step 5 treats a book that already
 carries the #710 sentence as done (#720), and a book at any of VGIT's three texts
-(before #283, after it, after #710) ends at the #710 text. Step 6 takes the book on its
-command line, never defaulted; the runner passes tracker.db.
+(before #283, after it, after #710) ends at the #710 text. Steps 6 and 7 take the book on
+their command line, never defaulted; the runner passes tracker.db. Step 7 rewrites the
+VOO falsifier step 4 adds, so step 4 holds step 7's text as a later one.
 
 Today's per-ticker substring swaps happen to be order-independent, but that is
 coincidental, not guaranteed — the real order is encoded here so a future
@@ -91,10 +93,12 @@ _MIGRATIONS = [
     # #710/#720. Rewrites the sentence step 5 wrote so that it names no state; step 5
     # reports a book already carrying it as done.
     "migrate_vgit_state_exemption",
+    # December 2026. After step 4: it rewrites the VOO falsifier that step adds.
+    "migrate_outdated_claims",
 ]
 # Steps whose main() takes the book on its command line rather than a TRACKER_DB
 # constant. Their output names each cell's outcome; "updated" is a write.
-_TAKES_THE_BOOK = frozenset({"migrate_vgit_state_exemption"})
+_TAKES_THE_BOOK = frozenset({"migrate_vgit_state_exemption", "migrate_outdated_claims"})
 
 
 def _load(name: str):

@@ -88,7 +88,7 @@ SUB_CLASSES = [
         "benchmark_ticker": "QUAL",
         "rationale": (
             "The largest factor tilt in the portfolio, deliberately. Quality (high ROIC, low "
-            "leverage, stable earnings) is the only factor that has strengthened since academic "
+            "leverage, stable earnings) is a factor whose premium has held up since academic "
             "publication. It is a structural preference for better businesses, not statistical "
             "arbitrage, so it is not arbitraged away. Empirically, quality has delivered equity-like "
             "returns with materially lower drawdowns. That matters over a 30+ year compounding "
@@ -107,8 +107,9 @@ SUB_CLASSES = [
         "tolerance_band": 0.02,
         "benchmark_ticker": "IWD",
         "rationale": (
-            "A smaller, contextual bet on growth-versus-value mean reversion. The Russell 1000 Value "
-            "versus Growth spread is at its deepest valuation gap since 2000. The mean-reversion case"
+            "A smaller, contextual bet on growth-versus-value mean reversion. Value stocks have been "
+            "cheap against growth stocks in recent years by the standards of a century of data; the "
+            "Macro page's value-spread panel has the current reading. The mean-reversion case"
             " is real: over 10-year windows, the historical base rate favors value at these spreads. "
             "But value has had several \"this time it'll work\" moments since 2010 that did not "
             "deliver, so the position is sized to express the view without betting the portfolio on "
@@ -131,7 +132,7 @@ SUB_CLASSES = [
             "since publication and arguably absent for the last 15 years. Small caps offer genuine diversification: "
             "they are more domestic-economy-leveraged, more interest-rate-sensitive, and less "
             "correlated with mega-cap tech concentration. {{w:US Small Cap}} is enough to matter if the size premium "
-            "reasserts, especially with valuation discounts to large caps at multi-decade lows, "
+            "reasserts, "
             "without anchoring the portfolio to a factor with shaky empirical support.\n"
             "\n"
             "**Would increase if** the rolling 5-year small-cap-vs-large-cap return spread turns "
@@ -321,8 +322,8 @@ SUB_CLASSES = [
             "Inflation-hedged real-yield exposure, sized for a long-horizon investor's actual risk. "
             "Over a multi-decade horizon, the biggest fixed-income risk is not a market crash but an "
             "inflationary decade that silently destroys returns. TIPS hedge that risk directly "
-            "through their CPI linkage. {{w:TIPS}} is {{share:TIPS|Income}} of the fixed-income sleeve, heavier than typical "
-            "institutional allocations (usually 20-30%), because the horizon is long enough for real-"
+            "through their CPI linkage. {{w:TIPS}} is {{share:TIPS|Income}} of the fixed-income sleeve, a heavy share, "
+            "because the horizon is long enough for real-"
             "return preservation to dominate nominal. Post-2022 experience also showed that nominal "
             "Treasuries do not always hedge stocks the way 60/40 doctrine claimed; TIPS at least "
             "hedge inflation reliably.\n"
@@ -359,7 +360,7 @@ SUB_CLASSES = [
         "tolerance_band": 0.02,
         "benchmark_ticker": "BIL",
         "rationale": (
-            "Operational liquidity, not strategic dry powder. At 27 with a 30+ year horizon, holding meaningful "
+            "Operational liquidity, not strategic dry powder. With a 30+ year horizon, holding meaningful "
             "cash is performance drag. The operational cash balance is untargeted: "
             "it handles rebalancing friction (funding "
             "tax-inefficient sleeves without forced sales), small drawdowns without selling at the bottom, and "

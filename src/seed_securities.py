@@ -25,19 +25,22 @@ HOLDINGS = [
         "expense_ratio": 0.0003,
         "er_source": 'Vanguard fund page', "er_as_of": _ER_AS_OF,
         "holding_rationale": (
-            "VOO delivers S&P 500 exposure at {{er:VOO}} with the best tax efficiency of any large-cap "
-            "passive fund. The benchmark is SPY, used for attribution because it's the institutional "
+            "VOO delivers S&P 500 exposure at {{er:VOO}} and is highly tax-efficient. The benchmark "
+            "is SPY, used for attribution because it's the institutional "
             "standard. SPY's unit investment trust structure, however, prevents internal dividend "
-            "reinvestment, creating cash drag and incremental tax events that accumulate over "
+            "reinvestment, creating a small cash drag that adds up over "
             "decades. Vanguard's ETF share class structure historically produces fewer capital gains "
             "distributions. The difference between VOO and SPY compounds quietly; at a 30-year "
             "horizon I'm not willing to pay SPY's {{er:SPY}} for intraday liquidity I don't need.\n"
             "\n"
-            "**Would revisit if** the SEC grants ETF share-class relief to competing issuers and a "
-            "materially cheaper or more tax-efficient S&P 500 vehicle results. Vanguard's patent "
-            "expired in May 2023, but no competitor has launched under the structure because no "
-            "relief has been granted. The edge is intact until that changes, and it is a regulatory "
-            "question rather than a permanent moat."
+            # The relief: Federal Register, May 14, 2026, 91 FR 27475 (SEC Release 34-105427), read
+            # December 24, 2026. The text said none had been granted (tools/migrate_outdated_claims.py).
+            "**Would revisit if** a competing S&P 500 fund proved materially cheaper or more "
+            "tax-efficient. Vanguard's edge was offering an ETF as a share class of a larger fund. "
+            "Its patent on that structure expired in 2023, and since late 2025 the SEC has granted "
+            "other fund companies the same relief: about 100 had asked for it by March 17, 2026 "
+            "(Federal Register, May 14, 2026, 91 FR 27475). The structure is no longer Vanguard's "
+            "alone."
         ),
     },
     {
@@ -323,7 +326,7 @@ HOLDINGS = [
             "indexes: SCHP the Bloomberg US Treasury Inflation-Linked Bond Index (Series-L), TIP the "
             "ICE US Treasury Inflation Linked Bond Index. The "
             "choice of broad TIPS over short-term alternatives (VTIP, STIP) reflects the long-horizon "
-            "inflation thesis: at 27, the risk being hedged is not near-term inflation volatility but a "
+            "inflation thesis: the risk being hedged is not near-term inflation volatility but a "
             "decade of sustained real return erosion. Short-term TIPS protect against current inflation but "
             "have less sensitivity to unexpected long-run inflation regimes. Broad TIPS held for decades are "
             "the more appropriate vehicle. SCHP at {{er:SCHP}} makes this hedge essentially free to carry.\n\n"
