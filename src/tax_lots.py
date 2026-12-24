@@ -4,6 +4,7 @@ The trades table is the lot ledger. Each BUY row is one lot. SELLs are matched
 against open lots on a FIFO basis. DRIP reinvestments are persisted as separate
 lot rows with lot_source='drip'; discretionary trades carry lot_source='initial'.
 """
+import logging
 from datetime import date, timedelta
 from typing import Optional
 
@@ -320,18 +321,17 @@ def get_lot_inventory(as_of: Optional[str] = None, *, account_ids: "list[int]") 
     for ticker in lots["ticker"].unique():
         if ticker == "SPAXX":
             current_prices[ticker] = 1.0
-        else:
-            try:
-                p = get_prices(ticker, look_back_start(ticker, as_of_str), as_of_str)
-                if not p.empty:
-                    series = total_return_series(p).dropna()
-                    current_prices[ticker] = float(series.iloc[-1]) if not series.empty else 0.0
-                else:
-                    current_prices[ticker] = 0.0
-            except Exception:
-                current_prices[ticker] = 0.0
+            continue
+        try:
+            p = get_prices(ticker, look_back_start(ticker, as_of_str), as_of_str)
+        except Exception:
+            logging.exception("No price for %s's lots", ticker)
+            continue
+        series = pd.Series(dtype=float) if p.empty else total_return_series(p).dropna()
+        if not series.empty and series.iloc[-1] > 0:
+            current_prices[ticker] = float(series.iloc[-1])
 
-    lots["current_price"] = lots["ticker"].map(current_prices).fillna(0.0)
+    lots["current_price"] = lots["ticker"].map(current_prices).astype(float)
     lots["market_value"] = lots["shares"] * lots["current_price"]
     lots["unrealized_gl"] = lots.apply(
         lambda r: compute_unrealized_gl(
@@ -344,13 +344,16 @@ def get_lot_inventory(as_of: Optional[str] = None, *, account_ids: "list[int]") 
         axis=1,
     )
 
-    # A position whose ticker split after the account's first trade in it is not valued:
-    # its share counts are on the old scale, every stored close on the new one
-    # (holdings.split_crossing). Its lots keep their shares and cost basis and carry the
-    # reason in ``not_valued``; price, market value and gain are left empty.
+    # A lot that is not valued keeps its shares and cost basis and carries the reason in
+    # ``not_valued``; price, market value and gain are left empty. Two reasons:
+    # - no price for its ticker. It counted as a price of $0, so the lot's whole cost read
+    #   as an unrealized loss, and the page proposed harvesting it.
+    # - its ticker split after the account's first trade in it: the share counts are on the
+    #   old scale, every stored close on the new one (holdings.split_crossing).
     from src.coverage import split_detail
     from src.holdings import split_crossing
     lots["not_valued"] = None
+    lots.loc[lots["current_price"].isna(), "not_valued"] = "no price is on file for it"
     for (acct, ticker), idx in lots.groupby(["account_id", "ticker"]).groups.items():
         crossing = split_crossing(ticker, int(acct))
         if crossing is not None:
