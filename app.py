@@ -10,7 +10,7 @@ st.set_page_config(
 from src.asof import as_of_banner
 from src.config import IS_DEMO
 from src.db import initialize_db
-from src.ui_helpers import render_footer, render_sidebar_footer
+from src.ui_helpers import render_footer, render_sidebar_footer, set_home_page
 
 # Defined for BOTH branches: the render guard below reads it, and relying on `not
 # IS_DEMO` short-circuiting before an undefined name is a NameError waiting for anyone
@@ -335,9 +335,12 @@ def _landing_page_render():
     render_footer()
 
 
+_home = st.Page(_landing_page_render, title="Home", default=True, url_path="", visibility="hidden")
+set_home_page(_home)         # every inner page's header links back to it
+
 _page_groups = {
     "Portfolio": [
-        st.Page(_landing_page_render, title="Home", default=True, url_path="", visibility="hidden"),
+        _home,
         st.Page("pages/1_SAA.py", title="SAA"),
         st.Page("pages/2_Performance.py", title="Performance"),
         st.Page("pages/6_Benchmark_Attribution.py", title="Benchmark Attribution"),

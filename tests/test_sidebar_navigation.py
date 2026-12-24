@@ -6,6 +6,7 @@ Verifies:
   pages/ directory, not a hardcoded list) and three section headers declared
 - render_page_header callable and called by every inner page
 - Landing page does not call render_page_header (would be self-referential)
+- The header links to Home with st.page_link, never a raw anchor
 - No page still references the removed render_sidebar_header helper
 """
 from __future__ import annotations
@@ -137,3 +138,64 @@ def test_no_render_sidebar_header_imports():
     assert not violating, (
         f"render_sidebar_header still referenced in: {', '.join(violating)}"
     )
+
+
+# ── Test 10: the header links to Home inside the app ─────────────────────────
+#
+# The header was <a href="/" target="_self">. Streamlit Cloud serves the app in a frame,
+# so the click loaded the whole site again inside that frame: the address bar kept the
+# old page, a second badge appeared, and every click nested one frame deeper.
+
+def _header_with_home():
+    import streamlit as st
+
+    from src.ui_helpers import render_page_header, set_home_page
+
+    def home():
+        st.title("Home")
+
+    set_home_page(st.Page(home, title="Home", default=True, url_path=""))
+    render_page_header()
+
+
+def _header_alone():
+    from src.ui_helpers import render_page_header
+    render_page_header()
+
+
+def test_the_header_links_home_with_a_page_link():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_function(_header_with_home, default_timeout=60).run()
+    assert not at.exception, at.exception
+    links = at.get("page_link")
+    assert len(links) == 1, "the header renders one link, to Home"
+    assert links[0].proto.label == "← Investment Analytics Tracker"
+    assert links[0].proto.page == "" and links[0].proto.page_script_hash
+    assert not links[0].proto.external
+
+
+def test_a_page_run_on_its_own_shows_the_name_without_a_link():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_function(_header_alone, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert not at.get("page_link")
+    assert len(at.markdown) == 1
+    assert at.markdown[0].value.endswith(">Investment Analytics Tracker</div>")
+
+
+def test_app_hands_the_header_its_home_page():
+    assert "set_home_page(_home)" in APP_PY.read_text(encoding="utf-8")
+
+
+def test_no_page_links_to_the_site_root_with_an_anchor():
+    files = [APP_PY, *sorted(PAGES_DIR.glob("*.py")), *sorted((REPO_ROOT / "src").rglob("*.py"))]
+    hits = [p.name for p in files if '<a href="/' in p.read_text(encoding="utf-8")
+            and p.name != "ui_helpers.py"]
+    assert not hits, f"a raw link to the site root nests the app in its own frame: {hits}"
+    from src import ui_helpers
+    import inspect
+    body = inspect.getsource(ui_helpers.render_page_header).split('"""', 2)[2]
+    assert "href=" not in body
+

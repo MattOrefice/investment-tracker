@@ -11,36 +11,55 @@ def render_footer() -> None:
         st.caption(caption)
 
 
+# Where app.py leaves the Home page for the header to link to.
+_HOME_PAGE_KEY = "_home_page"
+
+
+def set_home_page(page) -> None:
+    """Hand the header the Home page. app.py calls this on every run, before a page renders."""
+    st.session_state[_HOME_PAGE_KEY] = page
+
+
 def render_page_header() -> None:
     """Render the home-link header at the top of every inner page's main content area.
 
     Call once near the top of each page script in pages/ (after imports, before
     any st.* content calls). Do NOT call on the landing page — it would be self-referential.
+
+    The link is st.page_link, never an <a href="/">. Streamlit Cloud serves the app in a
+    frame, and a plain link to "/" loads the whole site again inside that frame: the
+    address bar keeps the old page and each click nests one frame deeper. A page run on
+    its own, as the render tests run them, has no Home to link to and shows the name only.
     """
+    home = st.session_state.get(_HOME_PAGE_KEY)
+    name = "" if home else '<div class="endow-page-header">Investment Analytics Tracker</div>'
     st.markdown(
         """
         <style>
-        .endow-page-header {
+        .endow-page-header, .st-key-endow-page-header {
             margin: 0 0 1.25rem 0;
             padding-bottom: 0.5rem;
             border-bottom: 1px solid #e5e7eb;
         }
-        .endow-page-header a {
+        .endow-page-header, .st-key-endow-page-header p {
             color: #1e3a5f;
-            text-decoration: none;
             font-weight: 600;
             font-size: 0.95rem;
         }
-        .endow-page-header a:hover {
+        .st-key-endow-page-header a[data-testid="stPageLink-NavLink"] {
+            padding: 0;
+            background: none;
+        }
+        .st-key-endow-page-header a:hover p {
             text-decoration: underline;
         }
         </style>
-        <div class="endow-page-header">
-            <a href="/" target="_self">&#8592; Investment Analytics Tracker</a>
-        </div>
-        """,
+        """ + name,
         unsafe_allow_html=True,
     )
+    if home:
+        with st.container(key="endow-page-header"):
+            st.page_link(home, label="← Investment Analytics Tracker")
 
 
 def render_sidebar_footer() -> None:
