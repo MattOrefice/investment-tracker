@@ -8,6 +8,8 @@ base = "light"
 # House navy for widget accents (radio, tabs, focus) instead of
 # the Streamlit default red — matches the endow palette.
 primaryColor = "#1e3a5f"
+# Links in the same navy; they are underlined, so color is not their only mark.
+linkColor = "#1e3a5f"
 
 [client]
 # Viewer toolbar: hide Fork/GitHub chrome (the sidebar footer

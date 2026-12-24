@@ -92,6 +92,9 @@ def _inject_global_styles():
         }
         [data-testid="stMain"] h1 { font-size: 2.25rem; }
         [data-testid="stMain"] hr { margin: 1.25rem 0; }
+        /* captions carry much of what these pages say. Streamlit prints them at 60%, a
+           contrast of 3.7 to 1 on white where small text needs 4.5; this is 6.7 */
+        [data-testid="stCaptionContainer"] { opacity: 0.8; }
         /* a caption under a figure belongs to it */
         [data-testid="stElementContainer"]:has([data-testid="stMetric"])
             + [data-testid="stElementContainer"]:has([data-testid="stCaptionContainer"]) {
