@@ -13,7 +13,7 @@ import pandas as pd
 
 from src.macro import FREDStillFetching, get_series
 from src.prices import get_prices, total_return_series
-from src.prose_helpers import percentile_ordinal
+from src.prose_helpers import and_list, percentile_ordinal
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
@@ -91,6 +91,23 @@ def sleeve_weights() -> dict[str, float]:
 def sleeve_names() -> list[str]:
     """Sleeve display names (abbreviated) for the CURRENT book, in DB order."""
     return list(_derive_sleeve_maps()[0].keys())
+
+
+def sleeves_left_out(present, *, weighted: bool = True) -> "str | None":
+    """What a page says of the sleeves missing from ``present``, the columns of a returns
+    frame: no price could be read for their benchmarks, so the frame was built without
+    them. None when every sleeve is there. Without it the figures built on the rest read
+    as the whole policy's. ``weighted``: the page weights the sleeves, so the others'
+    weights are scaled up."""
+    missing = [s for s in sleeve_names() if s not in set(present)]
+    if not missing:
+        return None
+    one = len(missing) == 1
+    return (f"No price could be read for the benchmark{'' if one else 's'} of "
+            f"{and_list(missing)}, so {'it is' if one else 'they are'} left out below"
+            + (", and the other sleeves' weights are scaled to add to 100%." if weighted
+               else "."))
+
 
 def pre_post_2020(rolling: "pd.Series | None") -> "tuple[float, float, pd.Timestamp | None]":
     """(average before 2020, average from 2020 on, the date the series runs through) of
@@ -1339,7 +1356,6 @@ def interpret_candidate_diversification(
 
     offsets = ps[ps < 0.15].sort_values().head(3)
     if not offsets.empty:
-        from src.prose_helpers import and_list
         off_str = and_list([f"{s} ({v:+.2f})" for s, v in offsets.items()])
         if avg_corr < 0.30:
             offset_clause = f"It correlates least with {off_str}. "

@@ -15,6 +15,7 @@ import plotly.graph_objects as go
 st.set_page_config(page_title="Risk", layout="wide")
 
 from src.asof import as_of_banner, today_et
+from src.asset_evaluation import sleeves_left_out
 from src.config import get_demo_banner_text, IS_DEMO
 from src.factors import SIG_LEGEND, fmt_p, sig_marker
 from src.holdings import (UnpricedHoldingError, get_current_market_value, get_inception_date,
@@ -162,6 +163,9 @@ with col:
         if rc["status"] == "insufficient_history":
             st.info(risk_contribution_insufficient_history_message(rc["n"], rc["min_obs"]))
         else:
+            if _left_out := sleeves_left_out([s["sleeve"] for s in rc["sleeves"]]):
+                st.warning(_left_out)
+
             # ── Low-confidence caveat on the [60, 120) observation band ───────────
             if rc.get("low_confidence"):
                 st.warning(risk_contribution_low_confidence_caveat(rc["n"]))

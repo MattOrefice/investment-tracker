@@ -468,6 +468,11 @@ if _gap_note:
     col = st.container()
     with col:
         st.info(_gap_note)
+_left_out = None if slv_ret.empty else ae.sleeves_left_out(slv_ret.columns)
+if _left_out:
+    col = st.container()
+    with col:
+        st.warning(_left_out)
 
 data_ok = not btc_ret.empty and not slv_ret.empty
 

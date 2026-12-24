@@ -89,6 +89,8 @@ def _load_sleeve_returns(sleeve_name: str) -> pd.Series:
     _PAIR_HISTORY_START = "1990-01-01"
     end = TODAY
     components = _SLEEVES.get(sleeve_name, [])
+    # Dated though empty: the callers cut it by date, and an undated one stopped the page.
+    none = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
     blended: pd.Series | None = None
     for ticker, weight in components:
         try:
@@ -98,9 +100,9 @@ def _load_sleeve_returns(sleeve_name: str) -> pd.Series:
             dr = prices.pct_change().dropna()
             blended = dr * weight if blended is None else blended.add(dr * weight, fill_value=0.0)
         except Exception:
-            return pd.Series(dtype=float)
+            return none
     if blended is None:
-        return pd.Series(dtype=float)
+        return none
     # Filter out non-trading-day zeros (ffill artefacts)
     return blended[blended != 0]
 
@@ -225,6 +227,8 @@ with col:
         st.stop()
 
     available_sleeves = list(returns_df.columns)
+    if _left_out := ae.sleeves_left_out(available_sleeves, weighted=False):
+        st.warning(_left_out)
 
     # ── Heatmap view ──────────────────────────────────────────────────────────
 
