@@ -199,7 +199,7 @@ def test_treasury_yield_curve_panel_renders(macro_app: AppTest) -> None:
 
 @pytest.mark.live_data
 def test_fomc_calendar_renders(macro_app: AppTest) -> None:
-    """2026 FOMC Meeting Calendar section renders. Pinned: Phase 35."""
+    """FOMC Meeting Calendar section renders. Pinned: Phase 35."""
     headings = [m.value for m in macro_app.markdown]
     assert any("FOMC" in h for h in headings), (
         "FOMC calendar heading not found — possible Phase 35 regression"

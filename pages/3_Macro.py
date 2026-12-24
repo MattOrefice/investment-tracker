@@ -9,7 +9,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Macro Dashboard", layout="wide")
 
-from src import factor_regime, factor_valuation, macro, shiller
+from src import factor_regime, factor_valuation, fomc, macro, shiller
 from src.asof import _when, as_of_banner, format_long_date, today_et
 from src.config import IS_DEMO
 from src.macro import (
@@ -1313,42 +1313,26 @@ with col:
 
     # ── FOMC Meeting Calendar ─────────────────────────────────────────────────
 
-    st.markdown("#### 2026 FOMC Meeting Calendar")
-    _fomc_data = {
-        "Date": [
-            "Jan 27–28, 2026",
-            "Mar 17–18, 2026",
-            "Apr 28–29, 2026",
-            "Jun 16–17, 2026",
-            "Jul 28–29, 2026",
-            "Sep 15–16, 2026",
-            "Oct 27–28, 2026",
-            "Dec 15–16, 2026",
-        ],
-        "Meeting Type": [
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-        ],
-    }
-    st.dataframe(
-        pd.DataFrame(_fomc_data),
-        hide_index=True,
-        height="content",
-        use_container_width=True,
-    )
+    st.markdown("#### FOMC Meeting Calendar")
+    _fomc_today = date.fromisoformat(TODAY)
+    st.markdown(fomc.next_meeting_line(_fomc_today))
+    _fomc_ahead = fomc.upcoming(_fomc_today)
+    if _fomc_ahead:
+        st.dataframe(
+            pd.DataFrame({
+                "Meeting":   [fomc.date_range(m) for m in _fomc_ahead],
+                "Ends with": [fomc.agenda(m) for m in _fomc_ahead],
+            }),
+            hide_index=True,
+            height="content",
+            width="stretch",
+        )
     st.caption(
-        "The Federal Reserve sets FOMC meeting dates 12 months in advance. "
-        "SEP releases (Summary of Economic Projections, including the dot plot of FOMC members' "
-        "rate projections) occur four times per year at March, June, September, and December "
-        "meetings. The CME FedWatch Tool gives real-time market-implied probabilities of rate "
-        "changes at each meeting, derived from Fed Funds futures pricing. "
-        "Source: Federal Reserve Board (federalreserve.gov)."
+        "The economic projections include the dot plot, each participant's path for the "
+        "federal funds rate. Each date is tentative until the meeting before it confirms it. "
+        "Market-implied odds of a rate change at each meeting are on CME's "
+        "[FedWatch tool](https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html). "
+        f"Source: {fomc.SOURCE}, read {format_long_date(fomc.READ_ON)}."
     )
     st.divider()
 
