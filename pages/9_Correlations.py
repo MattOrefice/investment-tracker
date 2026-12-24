@@ -144,17 +144,11 @@ def _corr_heatmap(corr: pd.DataFrame, title: str) -> go.Figure:
         x=labels,
         y=labels,
         text=text,
-        texttemplate="%{text}",
-        textfont=dict(size=11),
-        colorscale=[
-            [0.0,  "#7B2D2D"],   # strong negative → red
-            [0.35, "#E8EFF7"],   # near-zero → light
-            [0.5,  "#FFFFFF"],   # zero
-            [0.65, "#E8EFF7"],
-            [1.0,  "#1A3A5C"],   # strong positive → dark blue
-        ],
-        zmid=0,
-        zmin=-0.3,
+        texttemplate="%{text}",   # sized by Plotly, so a phone's narrow cells still fit
+        # White is zero. The scale ran from -0.3 to 1, which put zero in the reds and
+        # white at 0.35, so an uncorrelated pair was drawn as an offsetting one.
+        colorscale=[[0.0, "#7B2D2D"], [0.5, "#FFFFFF"], [1.0, "#1A3A5C"]],
+        zmin=-1.0,
         zmax=1.0,
         colorbar=dict(title="ρ", thickness=14),
         hovertemplate="<b>%{y}</b> × <b>%{x}</b><br>ρ = %{z:.3f}<extra></extra>",
@@ -177,26 +171,22 @@ col = st.container()
 with col:
     st.title("Sleeve Correlations")
     st.caption(
-        "Rolling pairwise correlations between SAA sleeve benchmarks. "
-        "Low or negative correlations indicate diversification. "
-        "The window selector sets the lookback for both the heatmap and the pair time-series."
+        "How closely the SAA sleeves' benchmarks have moved together. The lower a pair's "
+        "correlation, the more the two diversify each other."
     )
     st.caption(as_of_banner())
 
     with st.expander("How to read this page", expanded=False):
         st.markdown(
-            "**Heatmap:** Each cell is the Pearson correlation between two sleeve "
-            "benchmarks over the rolling window. Values near +1 mean co-movement; "
-            "near 0 means diversification; below 0 means return offsets.\n\n"
-            "**Window selector:** 60-day default balances responsiveness against noise. "
-            "At 30 days, a single volatile week can dominate; at 252 days, the estimate "
-            "lags regime changes by up to a year.\n\n"
-            "**Pair time-series:** plots how the rolling correlation between any two "
-            "selected sleeves has evolved over time.\n\n"
-            "**Key caveat:** Correlations are not stationary. During equity drawdowns "
-            "(2008, 2020, 2022) they tend to spike toward +1 across asset classes "
-            "simultaneously, so the diversification shown in the heatmap can "
-            "evaporate when it is most needed."
+            "- **Heatmap:** the Pearson correlation (ρ) of each pair of sleeve benchmarks "
+            "over the window. Near +1 the two move together, near 0 they move "
+            "independently, and below 0 they offset each other.\n"
+            "- **Pair time-series:** how one pair's rolling correlation has changed.\n"
+            "- **Average over time:** the mean of every pair's rolling correlation, and the "
+            "equity and bond-equity averages apart.\n"
+            "- **Rolling window:** the trading days each estimate uses. At 30 days one "
+            "volatile week can dominate; at 252 days the estimate lags a change by up to a "
+            "year. The 60-day default sits between them."
         )
 
     st.divider()
@@ -253,14 +243,10 @@ with col:
                 # The date the matrix's data actually ends on, not the calendar's.
                 f"Matrix computed on the trailing {window} trading days ending "
                 f"{pd.Timestamp(returns_df.tail(window).index[-1]).date().isoformat()}. "
-                "Diagonal entries = 1.0 (trivially). Off-diagonal entries: "
-                "values near 0 indicate diversification; values near ±1 indicate "
-                "high co-movement."
-            )
-            st.caption(
-                "Rolling correlations are not stationary: during equity drawdowns, "
-                "pairs that appear uncorrelated in calm periods tend to converge toward +1, "
-                "reducing the diversification benefit when it matters most."
+                "Blue pairs move together, red pairs offset each other, and white is zero. "
+                "Rolling correlations are not stationary: in equity drawdowns, pairs that "
+                "look unrelated in calm markets tend to move together, so diversification "
+                "shrinks when it matters most."
             )
 
             # Highlight notable pairs
@@ -346,7 +332,10 @@ with col:
                 "Sleeve A", available_sleeves, index=0, key="pair_a"
             )
         with pair_r:
-            default_b = 6 if len(available_sleeves) > 6 else 1
+            # Stocks against bonds, by name: the seventh sleeve is Core Fixed Income on a
+            # book with six equity sleeves and International Large Value on the demo's.
+            default_b = (available_sleeves.index("Core Fixed Income")
+                         if "Core Fixed Income" in available_sleeves else 1)
             sleeve_b = st.selectbox(
                 "Sleeve B", available_sleeves, index=default_b, key="pair_b"
             )
@@ -439,8 +428,8 @@ with col:
                     f"**{sleeve_b}** benchmarks · {x_min} to {x_max}. "
                     f"Current ρ = **{current_rho:+.2f}**."
                     + _context
-                    + " Dashed line at ρ = 0 is a reference; "
-                    "values above zero co-move, values below offset."
+                    + " Dashed line at ρ = 0: values above zero co-move, values below "
+                    "offset."
                 )
 
     # ── Average-over-time view ────────────────────────────────────────────────
@@ -587,9 +576,9 @@ with col:
                 st.caption(
                     f"Intra-equity ρ = average correlation among the {_n_eq_dec} equity "
                     "sleeves; bond–equity ρ = average correlation between the bond sleeves "
-                    "(Core Fixed Income, TIPS) and the equity sleeves. The post-2020 rise in "
-                    "bond–equity correlation, with bonds no longer offsetting equity drawdowns, "
-                    "is the regime shift relevant to 60/40 portfolios (the 2022 joint drawdown)."
+                    "(Core Fixed Income, TIPS) and the equity sleeves. Where the bond–equity "
+                    "line is below zero, bonds tended to rise as equities fell; above zero, "
+                    "the two moved the same way, as when both fell in 2022."
                 )
 
             if _firsts and _recent:
@@ -598,11 +587,9 @@ with col:
                     f"starts {_full_start} ({_constraining} benchmark series start), so the "
                     "default view covers the 2020 and 2022 stress episodes but not 2008. "
                     f"*Extended history* drops {_excl_names}; its returns "
+                    # The first plotted point, not the first return (#258).
                     f"start {_ext_start}. The line above starts **{x_min}**, one "
-                    f"{window}-day window after its own returns begin, so the disclosed "
-                    "start is the first plotted point, not the first return (#258). "
-                    "Correlations are non-stationary: the trailing window reflects "
-                    "only recent co-movement."
+                    f"{window}-day window after its returns begin."
                 )
 
     st.divider()
@@ -621,20 +608,14 @@ with col:
             ", and a " + "; a ".join(_blend_legs) if _blend_legs else ""
         )
         st.markdown(
-            "**Tickers used:** Each sleeve's SAA benchmark ticker is used for the return "
-            f"series ({_bench_enum}). Cash / SPAXX is excluded: its near-zero daily variance "
-            "makes correlation estimates unstable.  \n\n"
-            "**Return computation:** Daily log-approximate returns, the adjusted close's daily percentage change. "
-            "Weekend and holiday rows (zero-return days on all series simultaneously) are "
-            "filtered before computing correlations.  \n\n"
-            "**Rolling window:** Pearson correlation over the trailing *N* trading days. "
-            "At 30 days, estimates are noisy; at 252 days, they are stable but lag "
-            "regime changes by up to a year. The 60-day default balances responsiveness "
-            "and noise.  \n\n"
-            "**Interpretation caveat:** Correlations are not stable. They spike toward +1 "
-            "during acute stress events (2008, 2020 COVID crash) and can diverge "
-            "substantially between calm and crisis periods. The heatmap reflects only "
-            "the selected trailing window."
+            "- **Series:** each sleeve is measured by its SAA benchmark "
+            f"({_bench_enum}). Cash is left out: it barely moves from day to day, so its "
+            "correlations are unstable.\n"
+            "- **Returns:** the daily percentage change of the adjusted close, which counts "
+            "dividends. Days on which no series moved (weekends and holidays) are dropped.\n"
+            "- **Estimate:** the Pearson correlation of those returns over the trailing "
+            "window. The heatmap and the averages use the days every sleeve has; a single "
+            "pair uses all the days its two sleeves share."
         )
 
     render_footer()

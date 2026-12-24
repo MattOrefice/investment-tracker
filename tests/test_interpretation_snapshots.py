@@ -341,7 +341,9 @@ class TestCorrelationsSnapshot:
             "0.92), US Large Core × US Small Cap (ρ = 0.85), and US Large Quality × US Small "
             "Cap (ρ = 0.80).  \n"
             "The lowest correlations are US Small Cap × Core Fixed Income (ρ = 0.05) and US "
-            "Large Quality × Core Fixed Income (ρ = 0.08): pairs whose diversification comes "
-            "from structural differences in risk exposure rather than style tilts alone."
+            "Large Quality × Core Fixed Income (ρ = 0.08)."
         )
+        # MIGRATED in December 2026: the lowest pairs lost the reason the sentence gave
+        # for them ("structural differences in risk exposure rather than style tilts"),
+        # which it printed whatever the pairs were.
         assert result == expected

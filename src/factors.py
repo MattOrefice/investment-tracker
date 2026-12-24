@@ -2490,7 +2490,7 @@ def interpret_correlations(corr: pd.DataFrame,
         f"{'pairs are' if len(high_parts) > 1 else 'pair is'} {high_list}."
     ) if high_parts else ""
 
-    # Lowest correlations sentence — frame as cross-asset structural difference
+    # Lowest correlations sentence
     low_parts = [
         f"{a} × {b} (ρ = {r:.2f})" for a, b, r in lowest
     ]
@@ -2505,10 +2505,10 @@ def interpret_correlations(corr: pd.DataFrame,
     # co-moves weakly, it does not offset.
     low_lead = ("The strongest return offsets are" if all(r < 0 for _a, _b, r in lowest)
                 else "The lowest correlations are")
-    low_sentence = (
-        f"{low_lead} {' and '.join(low_parts)}: pairs whose diversification comes "
-        "from structural differences in risk exposure rather than style tilts alone." + tail
-    ) if low_parts else ""
+    # The pairs and their correlations, and no reason for them. It said their
+    # diversification "comes from structural differences in risk exposure rather than
+    # style tilts alone" whatever the pairs were, two international equity sleeves too.
+    low_sentence = f"{low_lead} {' and '.join(low_parts)}." + tail if low_parts else ""
 
     sentences = [s for s in [high_sentence, low_sentence] if s]
     return "  \n".join(sentences)
