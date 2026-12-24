@@ -39,20 +39,24 @@ the live external-API tests (see README.md's Running Locally section).
 
 ## Quarterly
 
-### Update duration caption in pages/2_Performance.py
+### Update fund durations
 
-The fixed-income sleeve duration caption cites ETF fact-sheet values (VGIT and SCHP duration).
-These change as the ETFs' underlying bonds roll. Check:
-- VGIT: https://investor.vanguard.com/investment-products/etfs/profile/vgit (Characteristics tab)
-- SCHP: https://www.schwabassetmanagement.com/products/schp (Fund Facts)
-
-Update the caption at `pages/2_Performance.py` lines 1136–1145.
+`data/etf_metadata.json` holds each bond fund's duration with its measure, its source, and
+its as-of date. The Performance page, the fund rationales, and the scenario model read it,
+and a quarter lock keeps the durations its report used. Each quarter, read the issuer's page
+again and commit the new figures with their dates.
 
 ### Verify ETF expense ratios
 
-ERs are static in `pages/8_Research.py`. Review once per year at renewal:
-- Any ETF issuer ER reductions since last review
-- PDBC (0.59%) — most likely to change; watch for Invesco repricing
+Expense ratios are in the securities table, seeded from `src/seed_securities.py`; SPAXX's is
+in `pages/8_Research.py`. Review them once a year against each fund's prospectus. A change
+goes to the seed and, through a migration in `tools/`, to the committed books.
+
+### Add the Federal Reserve's meeting dates
+
+`src/fomc.py` holds the published FOMC dates, which the Fed announces more than a year ahead
+and sometimes revises. Read them again from federalreserve.gov when the calendar's last year
+begins.
 
 ---
 

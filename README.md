@@ -1,6 +1,6 @@
 # Investment Analytics Tracker
 
-Multi-asset portfolio analytics with institutional-grade performance attribution, factor regression, and macro regime monitoring.
+A multi-asset portfolio measured against its own policy: return attribution, factor regressions, risk, macro context, and a locked report every quarter.
 
 **Live demo:** [mattorefice-investment.streamlit.app](https://mattorefice-investment.streamlit.app/) &nbsp;·&nbsp; ![CI](https://github.com/MattOrefice/investment-tracker/actions/workflows/ci.yml/badge.svg) &nbsp;·&nbsp; [![Live Data Tests](https://github.com/MattOrefice/investment-tracker/actions/workflows/live-data.yml/badge.svg)](https://github.com/MattOrefice/investment-tracker/actions/workflows/live-data.yml)
 
@@ -8,142 +8,105 @@ Built by [Matt Orefice, CFA](https://www.linkedin.com/in/matthew-orefice-cfa-835
 
 ---
 
-![Macro Dashboard showing current regime classification — Mid-cycle — with NBER recession indicator, 10Y-2Y yield curve spread, and unemployment rate as KPIs, alongside the long-run Shiller CAPE chart](docs/images/hero_macro.png)
-
-*Macro Dashboard — regime classification with dynamic interpretations of CAPE, ECY, yield curve, credit spreads, labor, and growth indicators against historical percentile bands.*
+![The Macro page: the business-cycle regime, with the recession, yield-curve, and unemployment readings behind it](docs/images/hero_macro.png)
 
 ---
 
-## Current Snapshot
+## What it answers
 
-*Prices update daily. Snapshot as of June 10, 2026 (405 calendar days since inception May 1, 2025).*
+The demo runs a paper portfolio of ETFs, simulated from May 2025. Its current return, its gap to each benchmark, and its Sharpe ratio are on the demo's [landing page](https://mattorefice-investment.streamlit.app/), updated daily.
 
-| Metric | Value | Window |
-|--------|-------|--------|
-| Cumulative TWR | +31.9% | Since Inception |
-| vs. Custom Blended SAA Benchmark | +209 bps | Since Inception |
-| vs. S&P 500 | −67 bps | Since Inception |
-| YTD 2026 Return | +12.3% (S&P 500: +7.7%) | Jan 1 – Jun 10, 2026 |
-| Sharpe Ratio | 2.00 | Since Inception, annualized (RF: 4.5%) |
-| Information Ratio | 1.24 | Since Inception, vs. Custom Blended |
-| Q1 2026 Active Return | +188 bps vs. blended; +713 bps vs. S&P 500 | Q1 2026 (locked) |
+| Question | Page |
+|----------|------|
+| What is the policy, and why? | SAA |
+| Did the portfolio beat its policy, and through which sleeves? | Performance, Benchmark Attribution |
+| What does it hold beneath the labels: size, value, quality, duration, credit? | Factor Profile |
+| Where does its risk come from, and what would a shock cost? | Risk |
+| How would the policy have done since 2006? | Policy Backtest |
+| Where are growth, inflation, policy, credit, and valuations against their history? | Macro |
+| Do the sleeves diversify each other? | Correlations |
+| Why these funds, and does a new asset belong? | Research, Asset Evaluation |
+| What was traded and why, where does new cash go, and what would a sale be taxed on? | Trade Log, Capital Deployment, Tax Lots |
 
-The primary benchmark is the custom SAA-blended basket, not the S&P 500. It is rebalanced to target weights at the start of each calendar quarter and chain-linked (the rule since September 26, 2026). A small SI shortfall against the S&P 500 is an expected outcome for a portfolio whose 78% equity sleeve closely mirrors broad market beta with modest factor tilts, while the diversifying non-equity sleeves dampen returns during a strong equity tape. See [Methodology](#methodology) for return computation and benchmarking details.
+The primary benchmark is the portfolio's own policy: each sleeve's benchmark ETF at its SAA target weight, not the S&P 500. It is rebalanced to target weights at the start of each calendar quarter and chain-linked (the rule since September 26, 2026). A quarter's report is locked when it is taken: a later price revision cannot change it, and a correction has to be recorded in the lock and stated on the report's cover.
 
 ---
 
 ## Methodology
 
-- **SAA as policy.** A multi-sleeve strategic asset allocation serves as the policy benchmark; deviations are measured as drift and corrected via the Capital Deployment workflow.
-
-- **Performance attribution.** Brinson-Fachler decomposition partitioning excess return into allocation and selection effects against a SAA-target-weighted blended benchmark.
-
-- **Factor regressions.** Per-sleeve Fama-French 5-factor regressions with Newey-West HAC standard errors. Regional sleeves use region-appropriate factor universes (Ken French Developed ex-US for international developed).
-
-- **Macro regime classification.** Rules-based classifier using NBER USREC, 10Y-2Y curve, and unemployment rate. Dynamic interpretations derive from live FRED data rather than static commentary.
-
-- **Portfolio factor-risk decomposition.** Simultaneous five-factor (market, size, value, rates, credit) regression on daily portfolio excess returns, extended into scenario stress-testing and Euler-decomposed risk contribution by sleeve.
-
-- **Tax-aware accounting.** Lot-level inventory with DRIP inheritance, harvest candidate identification, and trade log normalization.
-
-- **Candidate asset evaluation.** Univariate statistics (annualized return, vol, Sharpe, drawdown, skew, kurtosis), full-sample and rolling correlations against SAA sleeves, regime-conditional correlation by NBER cycle phase, mean-variance contribution (unconstrained and constrained), and a decision framework that surfaces allocator-side considerations (liquidity, tax treatment, operational complexity, mandate fit) rather than reducing the decision to a single Sharpe-improvement number.
-
 ### Returns
 
-Daily-linked TWR chains sub-period returns as `TWR = ∏(1 + r_t) − 1`, where `r_t = (V_t − V_{t−1} − CF_t) / V_{t−1}`. External cash flows (recorded contributions and withdrawals) are netted with end-of-day timing — the day's flow is excluded from that day's return, so deployed cash is not counted as market performance; Modified Dietz weights each flow by the fraction of the period it was invested, under the same end-of-day convention. Risk metrics are computed from the same flow-adjusted daily returns. For the lump-sum single-deposit case, daily-linked TWR and Modified Dietz converge within 1 basis point — verified by an identity test in the suite.
+Daily-linked TWR chains sub-period returns as `TWR = ∏(1 + r_t) − 1`, where `r_t = (V_t − V_{t−1} − CF_t) / V_{t−1}`. Contributions and withdrawals are netted at the end of their day, so new cash is never counted as performance. Modified Dietz weights each flow by the fraction of the period it was invested, under the same end-of-day convention. Risk metrics use the same flow-adjusted daily returns. For a single deposit the two methods agree within 1 basis point, and an identity test holds them to it.
 
-### Brinson-Fachler Attribution
+### Attribution
 
-Active return is decomposed per sleeve into allocation effect `(w_p − w_b)(r_b − r_b,total)` and selection effect `w_p(r_p − r_b)`. Allocation effect captures sleeve weighting decisions relative to the SAA-blended benchmark; selection effect captures holding-vs-benchmark performance within each sleeve. The two effects sum to total active return within 1 basis point, enforced by an algebraic identity test.
+Active return is split per sleeve into an allocation effect, `(w_p − w_b)(r_b − r_b,total)`, and a selection effect, `w_p(r_p − r_b)`, after Brinson and Fachler. Allocation is what weighting a sleeve away from its target did; selection is what the fund did against the sleeve's benchmark. The effects sum to total active return within 1 basis point, and a test enforces it. Performance puts a stage in front of this one: what the policy itself added over a 60/40 portfolio.
 
-### Per-Sleeve Fama-French 5-Factor Regression
+### Factor regressions
 
-Each equity sleeve is regressed against its region-appropriate FF5 factor set — US factors (Ken French Data Library) for the US equity sleeves (VOO, SPHQ, VTV, AVUV), Developed ex-US factors for the international sleeve (VEA). Per-sleeve regressions avoid the model misspecification that arises when non-US and real-asset returns flow into a single full-portfolio alpha estimate. Newey-West HAC standard errors (lag = ⌊4 × (T/100)^(2/9)⌋) correct for heteroskedasticity and serial correlation.
+Each equity sleeve is regressed on the Fama-French five factors of its own region: US factors for VOO, SPHQ, VTV, and AVUV, and Developed ex-US factors for the international funds. One regression on the whole portfolio would read foreign and real-asset returns as US alpha. The fixed-income sleeve is regressed on term and credit factors. Each international tilt fund is set beside a passive fund of its style that, like the factors, covers Canada and leaves out South Korea, so a difference in country mix is not read as skill. Standard errors are Newey-West HAC (lag = ⌊4 × (T/100)^(2/9)⌋).
 
-### Custom-Benchmark Attribution Regression
+A second regression sets the portfolio's excess return against the policy benchmark plus size, value, and profitability. Its intercept is the active return that neither the policy nor a style tilt explains.
 
-Portfolio excess returns are regressed on the custom SAA-blended benchmark return plus HML, SMB, and RMW style factors. The regression intercept is the active return component unexplained by benchmark beta or factor tilts. CMA is excluded; for a passive/semi-passive multi-ETF implementation it captures ETF-level capex differences rather than deliberate active tilts.
+### Risk
 
-### Portfolio Factor-Risk Decomposition
+Daily excess returns are regressed on five factors at once: market, size, value, rates (IEF over cash), and credit (HYG over IEF). The same betas price five hypothetical shocks, with yield and spread moves turned into factor returns through duration: linear estimates, not forecasts. An Euler decomposition then shows each sleeve's share of volatility beside its share of capital.
 
-The Risk page decomposes portfolio risk in three parts. Factor decomposition regresses daily portfolio excess returns since inception on five factors simultaneously — market, size, and value (Fama-French), plus rates (IEF excess return) and credit (HYG − IEF spread) as ETF-based proxies for the term and credit premia — with Newey-West HAC standard errors, so each beta is a marginal exposure controlling for the other four. Scenario stress-testing applies those same betas to five hypothetical factor shocks, translating yield and spread moves into factor returns through duration, producing instantaneous linear-approximation impact estimates rather than forecasts. Risk contribution decomposes total portfolio volatility by sleeve via Euler (marginal-contribution-to-risk) decomposition on realized sample covariance, so each sleeve's contribution to risk can be compared against its capital weight — the two diverge whenever volatility and correlation differ across sleeves. All three sections share a single insufficient-history gate: with too few observations to estimate the factor betas, all three show an explicit empty state rather than unstable output.
+### Macro
 
-### Asset Evaluation Framework
+FRED series on growth, inflation, policy, credit, and financial conditions, with Shiller's CAPE, sector returns, and the size and value factors. Each reading is ranked within a stated window of its own history. A rules-based classifier names the phase of the business cycle from three of them: the NBER recession indicator, the 10-year less 2-year spread, and the unemployment rate. The rules are in [docs/regime_classifier.md](docs/regime_classifier.md).
 
-Evaluates prospective asset additions using marginal Sharpe contribution, drawdown sensitivity, and correlation analysis relative to the existing SAA sleeves. The framework separates sample-period arithmetic (unreliable for volatile, regime-shifting assets) from forward-looking properties, and produces a structured decision conclusion with explicit arguments for and against inclusion. Bitcoin is the current case study.
+### Asset evaluation
 
-### Macro Panel
-
-Tracks four indicators — Shiller CAPE, yield curve (10Y−2Y), Fed Funds Rate, and ICE BofA HY OAS — via FRED integration with a 24-hour SQLite cache. Each indicator includes historical percentile context relative to the available data window. A rules-based regime classifier summarizes the combined macro environment relative to SAA positioning.
+A candidate is judged by its own statistics, its correlation with each sleeve, what it does to the policy portfolio's Sharpe ratio and drawdowns, and what a Sharpe ratio leaves out: liquidity, tax, custody, and fit with the mandate. Bitcoin is the worked example. A separate screen takes any ticker.
 
 ### Integrity Testing
 
-Three layers: (1) math identities that must hold by construction (BF effects sum to active return, sleeve weights sum to 100%, TWR equals absolute return for the lump-sum case); (2) reasonability bounds with tolerance (Sortino 1.15–1.75× Sharpe in magnitude on a symmetric series, VaR/CVaR within expected range, IR × TE within Jensen's gap); (3) prose-vs-data guards asserting that every numerical citation in interpretive text derives from its source computation, not from a hardcoded constant. All three layers run on every push via GitHub Actions, and each run reports its own passed and skipped counts. Most skips gate on personal-mode data files — a holdings CSV, a Fidelity sample export, and a populated `tracker.db` — that hold real account data and aren't committed to the repo (see `CLAUDE.md`), so those skip identically in CI and in a fresh local clone regardless of OS; they run only where that personal data is present. See the CI badge above for current status.
+Three layers: (1) math identities that must hold by construction (Brinson-Fachler effects sum to active return, sleeve weights sum to 100%, TWR equals absolute return for a single deposit); (2) reasonability bounds with tolerance (Sortino 1.15–1.75× Sharpe in magnitude on a symmetric series, VaR and CVaR within an expected range); (3) guards that hold the prose to the data, so a figure in a sentence comes from its computation and not from a typed constant. All three layers run on every push via GitHub Actions, and each run reports its own passed and skipped counts. Most skips gate on personal-mode data files (a holdings CSV, a Fidelity export, and a populated `tracker.db`) that hold real account data and are not committed, so those skip identically in CI and in a fresh local clone.
 
 ### Data Sources
 
 | Source | Series | Caching |
 |--------|--------|---------|
-| Yahoo Finance | Daily adjusted-close (all holdings and benchmarks) | SQLite; locked on quarterly report date to prevent retroactive revisions |
-| FRED | T10Y2Y, DFF, BAMLH0A0HYM2 (HY OAS), USREC | SQLite, 24-hour TTL |
+| Yahoo Finance | Daily closes, dividends, and splits for every holding and benchmark | SQLite; a locked quarter keeps the prices it was computed from |
+| FRED | Yields, spreads, inflation, growth, labor, financial conditions, and the NBER recession indicator | SQLite, 24-hour TTL |
 | multpl.com | Robert Shiller's CAPE (monthly). Shiller's own Yale file is the fallback, stale since September 2023 | Committed CSV (`data/shiller_cape.csv`), no TTL: only `tools/refresh_market_data.py` writes it |
-| Ken French Data Library | FF5 factors (US, Developed ex-US), UMD momentum, NYSE book-to-market breakpoints | Committed CSVs under `data/cache/` (`ff_factors_us.csv`, `ff_factors_developed_exus.csv`, `ff_umd_us.csv`, `ff_beme_breakpoints.csv`), no TTL: only `tools/refresh_market_data.py` writes them |
+| Ken French Data Library | Five factors (US, Developed ex-US), UMD momentum, NYSE book-to-market breakpoints | Committed CSVs under `data/cache/` (`ff_factors_us.csv`, `ff_factors_developed_exus.csv`, `ff_umd_us.csv`, `ff_beme_breakpoints.csv`), no TTL: only `tools/refresh_market_data.py` writes them |
 
-**Real Assets benchmark disclosure.** The portfolio holds PDBC (C-corp structure, no K-1 issued); the benchmark uses DBC (K-1-issuing). Selection effect in the Brinson-Fachler table captures the DBC–PDBC return spread. This asymmetry is documented rather than hidden. Real Assets sleeve is benchmarked as a 60% VNQ / 40% DBC blend; REITs are weighted higher than commodities because broad commodity futures carry negative roll yield in contango regimes that suppresses long-run total return.
-
-**Implementation note.** This dashboard is a model strategic asset allocation used to exercise the analytical framework. The author's brokerage account holds a subset of these positions; full SAA implementation is ongoing. Analytics treat the SAA as fully implemented at target weights for purposes of attribution and benchmarking.
+**Commodities.** The portfolio holds PDBC and measures it against DBC, which tracks the same index. PDBC is a regulated investment company that reports on Form 1099; DBC is a commodity pool that issues a K-1. The gap between their returns appears as selection in the Real Assets sleeve, whose benchmark is 60% VNQ and 40% DBC.
 
 ---
 
 ## Implementation
 
-- **Stack:** Python 3.11, Streamlit, pandas, NumPy, statsmodels, plotly, SQLite
-- **Data sources:** FRED API (macro), Ken French Data Library (factors), multpl.com (Shiller's CAPE; Yale's file is the fallback), Yahoo Finance's v8/chart endpoint, called through `requests` (prices)
-- **Test coverage:** unit and integration tests covering return calculation, attribution math, factor regression plumbing, and dynamic-interpretation guards — see [Integrity Testing](#integrity-testing) above for the current pass/skip count
-- **Deployment:** Streamlit Community Cloud, redeploy on push to main
+- **Stack:** Python 3.11, Streamlit, pandas, NumPy, statsmodels, Plotly, SQLite
+- **Reports:** Jinja2 templates rendered to PDF by WeasyPrint (xhtml2pdf on Windows)
+- **Deployment:** Streamlit Community Cloud, redeployed on each push to `main`
 
-Technical architecture documented in [docs/architecture.md](docs/architecture.md).
-
-Core logic resides in `src/` with no Streamlit imports, making it fully unit-testable. Streamlit pages in `pages/` are registered explicitly via `st.Page(...)` calls in `app.py`'s `st.navigation()` — not auto-discovered; a page absent from that list stays invisible in the sidebar even if it imports cleanly and passes its own tests. Price data is cached in SQLite to avoid repeated Yahoo Finance API calls. PDF reports are assembled via Jinja2 templates and rendered through WeasyPrint on Linux/Cloud.
-
-## Repository structure
-
-- `app.py` — landing page and entry point
-- `pages/` — 12 analytical pages (SAA, Performance, Macro, Factor Profile, Risk, Benchmark Attribution, Correlations, Tax Lots, Capital Deployment, and others)
-- `src/` — analytical modules (attribution, regression, macro, drip, rebalance, interpretations)
-- `tests/` — pytest suite
-- `templates/` — Jinja2 HTML and CSS for quarterly PDF report
-- `docs/` — methodology documentation, phase notes, operational runbooks
+The analytics live in `src/`, where only the page helpers and the settings reader import Streamlit, so each function can be tested without the app. Pages are registered by hand in `app.py`: a file in `pages/` that is not listed there does not appear. The design is described in [docs/architecture.md](docs/architecture.md).
 
 ```
-src/
-  attribution.py        Brinson-Fachler decomposition, two-stage reconciliation
-  benchmarks.py         SAA-blended benchmark, per-sleeve benchmark series
-  factors.py            FF5 regressions, benchmark-relative regression
-  holdings.py           Net shares, portfolio value series, sleeve weights
-  macro.py              FRED integration (yield curve, Fed Funds, HY OAS, USREC)
-  prices.py             Yahoo Finance fetcher with SQLite cache
-  reports.py            PDF generator: data assembly, Jinja2 render, WeasyPrint
-  returns.py            Daily-linked TWR, Modified Dietz, annualization, period slicing
-  shiller.py            CAPE from multpl.com (Yale's file is the fallback), read from a committed CSV
-
-pages/
-  1_SAA.py              SAA allocation chart, per-sleeve rationale
-  2_Performance.py      TWR, BF attribution, cumulative chart, drift, FI duration, PDF export
-  3_Macro.py            CAPE, yield curve, Fed Funds, HY OAS, regime classifier
-  4_Factor_Profile.py   Per-sleeve FF5 regressions, benchmark-relative alpha
-  5_Asset_Evaluation.py  Bitcoin case study: marginal Sharpe, drawdown, decision framework
-  6_Benchmark_Attribution.py  Custom-benchmark regression
-  7_Risk.py              Factor-risk decomposition, scenario stress-testing, risk contribution
-  8_Research.py         ETF selection: benchmark vs. holding, ER breakdown
-  9_Correlations.py     Rolling sleeve correlation matrix
-  10_Trade_Log.py       Trade entry, investment/position thesis browser, themes
-  11_Capital_Deployment.py  Contribution allocation and band-breach rebalancing
-  12_Tax_Lots.py        Lot-level cost basis, holding period, harvest candidates
-
-templates/              PDF report (Jinja2 HTML + CSS)
-tests/                  pytest suite across three integrity layers (see Integrity Testing above)
-docs/                   Methodology diagnostics, phase notes, operational runbooks
+app.py                  landing page, page registry, shared styles
+pages/                  one file a page
+  1_SAA.py                    the policy: targets, bands, and the reason for each sleeve
+  2_Performance.py            returns, two-stage attribution, drift, duration, PDF report
+  3_Macro.py                  readings against their history, business-cycle regime
+  4_Factor_Profile.py         five-factor regressions by sleeve, tilt funds against controls
+  5_Asset_Evaluation.py       correlation screen for any ticker, Bitcoin case study
+  6_Benchmark_Attribution.py  regression on the policy benchmark and style factors
+  7_Risk.py                   factor betas, five shocks, risk by sleeve
+  8_Research.py               each fund against its benchmark, and why it was chosen
+  9_Correlations.py           sleeve correlations: matrix, pairs, and averages
+  10_Trade_Log.py             trades, the thesis behind each, and their themes
+  11_Capital_Deployment.py    where new cash goes, and which sleeves are out of band
+  12_Tax_Lots.py              cost basis, holding period, and harvest candidates by lot
+  16_Policy_Backtest.py       the policy on monthly returns since 2006
+  13, 14, 15                  household view, asset location, liquidity: personal mode only
+src/                    the analytics, data access, and report builder
+templates/              the PDF report's HTML and CSS
+tests/                  the pytest suite
+tools/                  data refreshes and one-time migrations
+docs/                   design notes, methodology, and runbooks
 ```
 
 ---
@@ -168,7 +131,7 @@ TRACKER_MODE=demo streamlit run app.py           # macOS / Linux
 $env:TRACKER_MODE="demo"; streamlit run app.py   # Windows PowerShell
 ```
 
-To generate a quarterly PDF: open the demo, navigate to **Performance**, and click **Generate Quarterly Report**. WeasyPrint is used on Linux/Cloud; xhtml2pdf is the fallback on Windows.
+The Macro page needs a free [FRED API key](https://fred.stlouisfed.org/docs/api/api_key.html) in `.env` (see `.env.example`). For a quarterly PDF, open **Performance** and choose **Generate Quarterly Report**.
 
 To run the test suite:
 
@@ -177,21 +140,21 @@ TRACKER_MODE=demo python -m pytest    # macOS / Linux
 $env:TRACKER_MODE="demo"; python -m pytest  # Windows PowerShell
 ```
 
-Slow and live-data tests are excluded via `pytest.ini` (`addopts = -m "not slow and not live_data"`). Do not pass a CLI `-m` — it replaces that default and silently re-includes the live external-API tests. To run the live-data integration tests deliberately: `python -m pytest -m "live_data"`.
+Slow and live-data tests are excluded via `pytest.ini` (`addopts = -m "not slow and not live_data"`). Do not pass a CLI `-m`: it replaces that default and silently brings back the tests that call live APIs. To run those deliberately: `python -m pytest -m "live_data"`.
 
-The personal portfolio (`TRACKER_MODE=personal`, `data/tracker.db`) is gitignored and exists locally only. The demo portfolio (`data/demo.db`) is committed and is what the Streamlit Cloud deployment uses.
+The personal portfolio (`TRACKER_MODE=personal`, `data/tracker.db`) is gitignored and exists locally only. The demo portfolio (`data/demo.db`) is committed and is what the public app reads.
 
 ---
 
 ## CI/CD
 
-GitHub Actions runs `python -m pytest -n 4` under `TRACKER_MODE=demo` on every push and pull request to `main`, on four workers with pytest-xdist (installed from `requirements-ci.txt`, which Streamlit Cloud never reads), and each run reports its own pass and skip counts. Slow and live-data tests are excluded via `pytest.ini`, so no external API calls run on PRs. A separate scheduled workflow (`.github/workflows/live-data.yml`, daily plus manual dispatch) runs only the live-data integration tests against the live Ken French and Yahoo endpoints, so ingestion-contract coverage stays decoupled from PR gating. See `docs/ci_setup.md` for branch protection and secrets configuration.
+GitHub Actions runs `python -m pytest -n 4` under `TRACKER_MODE=demo` on every push and pull request to `main`, on four workers with pytest-xdist (installed from `requirements-ci.txt`, which Streamlit Cloud never reads), and each run reports its own pass and skip counts. No external API is called on a pull request. A separate workflow (`.github/workflows/live-data.yml`, daily and on demand) runs only the live-data tests against the real Ken French and Yahoo endpoints, so a change in a provider's format is caught without holding up a pull request. See `docs/ci_setup.md` for branch protection and secrets.
 
 ---
 
 ## Disclaimer
 
-The in-report legal disclaimer is defined as `REPORT_DISCLAIMER` in `src/reports.py` and is rendered on the final page of every generated PDF. This system is a personal investment analytics project provided for informational and educational purposes only. Nothing in this project constitutes investment advice, a recommendation to buy or sell any security, or an offer to provide advisory services.
+A personal project, for information and education only. Nothing here is investment advice, a recommendation to buy or sell any security, or an offer of advisory services. The disclaimer printed on each PDF report is `REPORT_DISCLAIMER` in `src/reports.py`.
 
 ---
 
@@ -203,4 +166,4 @@ MIT. See `LICENSE`.
 
 ## Author
 
-Matt Orefice, CFA (April 2026). Contact via [LinkedIn](https://www.linkedin.com/in/matthew-orefice-cfa-83536b190/).
+Matt Orefice, CFA. [LinkedIn](https://www.linkedin.com/in/matthew-orefice-cfa-83536b190/).

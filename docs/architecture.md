@@ -38,7 +38,7 @@ The SQLite database (`src/db.py`) is the single source of truth for portfolio st
 
 ## Module organization
 
-`src/` contains pure Python logic with no Streamlit imports. Every public function is unit-testable in isolation.
+The analytics in `src/` import no Streamlit, so each function can be tested without the app. Two modules do import it: `ui_helpers.py`, the page helpers, and `config.py`, which reads `st.secrets`.
 
 **Portfolio state**
 
@@ -49,6 +49,8 @@ The SQLite database (`src/db.py`) is the single source of truth for portfolio st
 | `prices.py` | Yahoo Finance fetch + SQLite cache; `get_prices()`, `bulk_refresh()` |
 | `holdings.py` | Net shares, `get_portfolio_value_series()`, sleeve weights, inception date |
 | `returns.py` | Daily-linked TWR, Modified Dietz, `annualize()`, `period_return()` |
+| `headline.py` | The landing page's four figures, from the same functions as the Performance page's |
+| `cache.py` | Quarter locks: a completed quarter's inputs, held so its report cannot move |
 
 **Attribution and factor analysis**
 
@@ -57,12 +59,15 @@ The SQLite database (`src/db.py`) is the single source of truth for portfolio st
 | `attribution.py` | Brinson-Fachler decomposition; algebra check assert (allocation + selection = active) |
 | `benchmarks.py` | SAA-target-weighted blended benchmark; per-sleeve benchmark series |
 | `factors.py` | FF5 per-sleeve regressions (US and Developed ex-US); benchmark-relative regression; dynamic interpretations |
+| `risk.py` | Five-factor risk model, scenario shocks, risk contribution by sleeve |
+| `policy_backtest.py` | The SAA policy applied to monthly returns since 2006, from committed files |
 
 **Macro and research**
 
 | Module | Responsibility |
 |--------|---------------|
-| `macro.py` | FRED integration (yield curve, Fed Funds, HY OAS, USREC); CAPE excess yield; dynamic interpretations |
+| `macro.py` | FRED integration, the regime classifier, CAPE excess yield, dynamic interpretations |
+| `fomc.py` | The Federal Reserve's published meeting dates |
 | `shiller.py` | CAPE from multpl.com, with Shiller's Yale file as the fallback; reads the committed `data/shiller_cape.csv` and never fetches |
 | `asset_evaluation.py` | Pure functions for SAA candidate analysis: Sharpe contribution, correlation, drawdown, mean-variance tangency |
 | `positioning.py` | Active tilts, effective duration, scenario analysis (pure functions, no DB access) |
@@ -75,18 +80,18 @@ The SQLite database (`src/db.py`) is the single source of truth for portfolio st
 | `tax_lots.py` | Lot-level cost basis, holding period, harvest candidates |
 | `drip.py` | Dividend tracking, reinvestment simulation |
 | `reports.py` | PDF assembly: data collection, Jinja2 render, WeasyPrint (Linux) / xhtml2pdf (Windows) |
-| `ui_helpers.py` | `render_footer()`, `render_sidebar_footer()` — shared Streamlit chrome |
+| `ui_helpers.py` | The page header and footer, jump links, and table formats every page shares |
 | `asof.py` | `as_of_banner()` — shared date display used on every page |
 
 ---
 
 ## Pages as presentation
 
-Streamlit pages in `pages/` are thin: they import from `src/`, arrange columns, and render outputs. No analytical logic lives in a page file. This keeps all computation unit-testable without a Streamlit runtime.
+Pages in `pages/` import from `src/`, lay the results out, and draw the charts. A figure that more than one place shows is computed in `src/` once, so a page and the PDF cannot disagree.
 
 `app.py` is the landing page. Pages are registered explicitly via `st.Page(...)` calls passed to `st.navigation()` — not auto-discovered from `pages/`; a page absent from that list stays invisible in the sidebar even if it imports cleanly and passes its own tests (see the CHANGELOG entry "Risk page registered in navigation..."). The `IS_DEMO` flag from `src/config.py` gates write operations and shows a demo-mode banner; no page bypasses this check.
 
-Plotly figures are constructed in `src/` functions that return `go.Figure` objects; pages call `st.plotly_chart()`. PDF export reuses the same data-assembly logic via `src/reports.py`.
+The page frame, type sizes, and phone rules are one stylesheet in `app.py`; a page of wide tables asks for a wider frame with `ui_helpers.wide_page()`. The PDF is assembled by `src/reports.py` from the same data functions, with its own charts.
 
 ---
 
@@ -110,7 +115,7 @@ CI runs on every commit via GitHub Actions.
 ## Key design decisions
 
 **Per-sleeve factor regressions, not a single portfolio regression.**
-Running one FF5 regression on the full portfolio mixes US equity, international, and real-asset returns into a model that only spans US factors. In testing, this produced a spurious +826 bps significant alpha — the model was misspecifying international return variance as unexplained residual. Per-sleeve regressions with region-appropriate factor sets (US factors for VOO/SPHQ/VTV/AVUV, Developed ex-US factors for VEA) eliminate this misspecification. The design decision is documented in `src/factors.py`'s module docstring.
+Running one FF5 regression on the full portfolio mixes US equity, international, and real-asset returns into a model that only spans US factors. In testing, this produced a spurious +826 bps significant alpha — the model was misspecifying international return variance as unexplained residual. Per-sleeve regressions with region-appropriate factor sets (US factors for VOO/SPHQ/VTV/AVUV, Developed ex-US factors for the international funds) eliminate this misspecification. The design decision is documented in `src/factors.py`'s module docstring.
 
 **SAA-target-weighted blended benchmark.**
 Performance is measured against a custom benchmark built from SAA target weights applied to each sleeve's benchmark ticker (SPY, EFA, IEF, etc.). This is not the S&P 500. It separates the question "did we beat the S&P 500?" (answered on the Performance page) from "did we add value relative to our own policy benchmark?" (answered on Benchmark Attribution). The blended benchmark is constructed in `src/benchmarks.py` and used as the Bench-RF regressor in `src/factors.py`.
