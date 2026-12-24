@@ -165,6 +165,34 @@ def test_liquidity_sorted_cheapest_first_and_cumulative():
     assert (lad["cumulative_net_cash"].diff().dropna() >= -0.01).all(), "cumulative must be non-decreasing"
 
 
+def test_within_a_tier_the_order_is_cost_per_dollar_as_the_sell_plans_is():
+    """Ordered by the dollars of tax, a large position with a 20% gain came after one a
+    tenth its size with a 100% gain, under a heading that says cheapest first."""
+    accounts = pd.DataFrame([
+        {"pseudonym": "tax",  "tax_treatment": "taxable",         "display_name": "Taxable"},
+        {"pseudonym": "trad", "tax_treatment": "traditional_ira", "display_name": "Trad IRA"},
+        {"pseudonym": "hsa",  "tax_treatment": "hsa",             "display_name": "HSA"},
+    ])
+    rows = [("tax", "SMALL_DEAR", 1_000.0, 500.0), ("tax", "LARGE_CHEAP", 10_000.0, 10_000.0 / 1.2),
+            ("hsa", "SMALL_HSA", 100.0, 100.0), ("trad", "LARGE_IRA", 10_000.0, 10_000.0)]
+    positions = pd.DataFrame([
+        {"pseudonym": a, "symbol": s, "current_value": v, "cost_basis_total": c,
+         "total_gain_loss": v - c, "quantity": 1.0} for a, s, v, c in rows])
+    lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE)
+    assert list(lad["symbol"]) == ["LARGE_CHEAP", "SMALL_DEAR", "LARGE_IRA", "SMALL_HSA"]
+    assert lad.set_index("symbol").loc["LARGE_CHEAP", "cost_to_cash"] > \
+        lad.set_index("symbol").loc["SMALL_DEAR", "cost_to_cash"], "the premise"
+    share = lad["cost_to_cash"] / lad["value"]
+    for _tier, group in share.groupby(lad["tier"]):
+        assert group.is_monotonic_increasing
+
+    from src.sell_plan import build_sell_plan
+    securities = pd.DataFrame({"ticker": ["SMALL_DEAR", "LARGE_CHEAP"],
+                               "sleeve_category": ["us_large_core"] * 2})
+    picks = build_sell_plan(10_500.0, positions, accounts, securities).picks
+    assert list(picks["symbol"]) == ["LARGE_CHEAP", "SMALL_DEAR"]
+
+
 def test_liquidity_taxable_ranks_before_roth_basis_at_equal_cost():
     """Within a cost_to_cash tie in Tier 1, taxable holdings must sort AHEAD of the
     Roth contribution-basis tranche — not behind it just because the Roth tranche

@@ -410,7 +410,7 @@ with col:
 with col:
     st.subheader("Every holding, cheapest to convert first")
     st.caption(
-        "Rows are cheapest-to-convert first. **Cumulative net cash** is the running "
+        "By tier, then by **Cost %**, the cheapest first. **Cumulative net cash** is the running "
         "total of net dollars raised as you sell down the list. The same symbol in a "
         "different **Account** is a distinct lot, not a duplicate."
     )

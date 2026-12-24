@@ -138,7 +138,9 @@ def build_liquidity_ladder(
     come from the personal profile (src/personal_profile); with a zero basis this
     reduces to one locked earnings row = the whole Roth, the prior behavior.
 
-    Within-tier tie-break: rows are ordered by explicit cost first, but a $0-cost
+    Within a tier: rows are ordered by cost as a share of value, what the next dollar
+    costs, which is the order the sell plan takes them in. Ordered by the dollars of tax, a
+    large position with a small gain came after a small one with a large gain. A $0-cost
     Roth row (basis, or qualified earnings) ranks AFTER every $0-cost taxable row,
     never ahead of one on account of being the larger dollar amount. A Roth
     withdrawal has a real cost the model doesn't price — it permanently forfeits
@@ -274,10 +276,12 @@ def build_liquidity_ladder(
     out = (
         pd.DataFrame(rows)
         .assign(_roth_last=lambda d: (d["tax_treatment"] == "roth_ira").astype(int),
+                _share=lambda d: (d["cost_to_cash"] / d["value"].where(d["value"] > 0)
+                                  ).fillna(0.0).round(4),
                 _cash=lambda d: d["_cash"].fillna(False).astype(bool))
-        .sort_values(["tier", "cost_to_cash", "_roth_last", "value"],
+        .sort_values(["tier", "_share", "_roth_last", "value"],
                      ascending=[True, True, True, False])
-        .drop(columns="_roth_last")
+        .drop(columns=["_roth_last", "_share"])
         .reset_index(drop=True)
     )
     out["pending_netted"] = 0.0
