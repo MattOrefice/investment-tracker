@@ -5,8 +5,12 @@ A3 caption above Execute and Log, Methodology expander) from accidental reversio
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from streamlit.testing.v1 import AppTest
+
+from tests.conftest import FROZEN_TODAY, pin_today, point_at_frozen_book, unpin_leftovers
 
 
 @pytest.fixture(scope="module")
@@ -121,3 +125,26 @@ def test_methodology_execute_and_log_mechanics(cap_deploy_app: AppTest) -> None:
         "Execute and Log mechanics not found — Phase 48 Item A2 regression: "
         "lot_source='Manual' must be present in the Methodology expander."
     )
+
+
+def test_holdings_last_priced_weeks_ago_are_sized_at_that_close(tmp_path, monkeypatch):
+    """The weights are measured at each holding's latest stored close, however old. The
+    suggestions read the last seven days alone, so three weeks behind, the page weighted
+    all twelve sleeves and then said none had a committed price (December 2026)."""
+    import streamlit as st
+    pin_today(monkeypatch, FROZEN_TODAY + timedelta(days=21))
+    point_at_frozen_book(monkeypatch, tmp_path)
+    st.cache_data.clear()
+    try:
+        at = AppTest.from_file("pages/11_Capital_Deployment.py", default_timeout=60)
+        at.session_state["contrib_cash"] = 1000.0
+        at.run()
+        assert not at.exception, at.exception
+        assert not [w.value for w in at.warning if "no committed price" in w.value]
+        allocated = next(m.value for m in at.metric if m.label == "Total allocated")
+        assert allocated == "$1,000.00"
+        assert "recompute automatically from the edited amounts" in " ".join(
+            c.value for c in at.caption)
+    finally:
+        unpin_leftovers()
+        st.cache_data.clear()

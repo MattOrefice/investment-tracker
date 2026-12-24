@@ -157,6 +157,9 @@ FIGURES: dict[str, dict[str, str]] = {
         "$38.1B": _VANGUARD_VNQ,
         "$70.8B": _VANGUARD_VNQ,
     },
+    "tests/render/test_capital_deployment_render.py": {
+        "$1,000.00": f"{SYNTHETIC}: the amount the test enters to deploy",
+    },
     "tests/render/test_cost_basis_is_open_lots.py": {
         "$52.65": f"{DEMO}: the price of the VEA shares the demo book sold in Phase 39",
         "$1,157": f"{DEMO}: the demo book's cost-basis caption before #357",

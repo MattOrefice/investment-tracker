@@ -4,12 +4,11 @@ import streamlit as st
 st.set_page_config(page_title="Capital Deployment", layout="wide")
 
 import pandas as pd
-from datetime import date, timedelta
-
 from src.asof import as_of_banner, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
-from src.holdings import sleeve_weights_with_coverage, get_holdings_on_date, get_portfolio_account, get_portfolio_account_id
+from src.holdings import (get_holdings_on_date, get_portfolio_account, get_portfolio_account_id,
+                          look_back_start, sleeve_weights_with_coverage)
 from src.coverage import (unresolved_marker, empty_book_note, empty_book_state, EMPTY_UNPRICED,
                           cash_at_nav, unresolved_in_weights)
 from src.prices import get_prices
@@ -90,15 +89,17 @@ def _load_data(as_of: str) -> dict:
         }
 
     holdings = get_holdings_on_date(as_of, account_id=get_portfolio_account_id())
-    look_back = (date.fromisoformat(as_of) - timedelta(days=7)).isoformat()
 
+    # Each holding at the close its sleeve weight is measured at: the latest stored one,
+    # however old. This read the last seven days alone, so when no close had been stored
+    # for a week the page weighted every holding and then said none had a price.
     prices: dict[str, float] = {}
     for ticker in holdings.index:
         if ticker == "SPAXX":
             prices[ticker] = 1.0
             continue
         try:
-            p = get_prices(ticker, look_back, as_of)
+            p = get_prices(ticker, look_back_start(ticker, as_of), as_of)
             if not p.empty:
                 prices[ticker] = float(p["close"].ffill().iloc[-1])
         except Exception:
