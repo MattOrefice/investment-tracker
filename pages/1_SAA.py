@@ -151,9 +151,12 @@ with col:
     # falls materially below 40. The valuation sentence before it is derived. See
     # test_saa_thesis_above_40_cape_reference_still_relevant.
     st.markdown(
-        f"{_load_cape_sentence()} The allocation balances them against a normalized 2/10 "
-        f"yield curve and HY credit spreads that do not yet signal stress. "
-        f"It sustains {round(_equity_wt * 100)}% in equity rather than timing valuation: CAPE "
+        # It went on that the allocation "balances them against a normalized 2/10 yield
+        # curve and HY credit spreads that do not yet signal stress": two readings typed
+        # here, beside a Macro page that had the curve flat at +17 bps and the HY spread in
+        # the 94th percentile of its history (December 2026).
+        f"{_load_cape_sentence()} "
+        f"The allocation sustains {round(_equity_wt * 100)}% in equity rather than timing valuation: CAPE "
         f"readings above 40 are associated with low or negative forward 10-year real returns, but "
         f"valuation alone has been a poor market-timing signal."
     )
