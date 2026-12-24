@@ -97,6 +97,15 @@ def sleeve_benchmarks(include_cash: bool = True) -> dict[str, list[tuple[str, fl
     }
 
 
+# The name a page prints for a parent asset class, where the book's own is shorter.
+PARENT_DISPLAY = {"Income": "Fixed Income"}
+
+
+def parent_display(name: str) -> str:
+    """'Income' is the book's name for the class every page calls Fixed Income."""
+    return PARENT_DISPLAY.get(name, name)
+
+
 def strategic_sleeve_weights(include_cash: bool = False) -> dict[str, float]:
     """{sleeve name -> target_weight} for sleeves carrying a strategic target (>0)."""
     return {

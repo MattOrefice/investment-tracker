@@ -135,3 +135,37 @@ def test_the_seed_source_and_both_committed_books_agree():
             assert got == text, (book.name, tk, col)
         con.close()
     assert not re.search(r"C-corp|identical exposure|DJP \(the", " ".join(want.values()))
+
+
+# ── labels and claims, December 2026 ─────────────────────────────────────────
+
+def test_a_sleeve_of_two_funds_names_each_fund_and_not_its_place_in_the_list():
+    """"REITs" and "Commodities" were printed by position, so a second sleeve holding two
+    funds was headed with Real Assets' labels."""
+    import ast
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[2] / "pages" / "8_Research.py").read_text(encoding="utf-8")
+    wanted = {"_FUND_KIND", "_pair_label"}
+    body = [n for n in ast.parse(src).body
+            if (isinstance(n, ast.FunctionDef) and n.name in wanted)
+            or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in wanted)]
+    ns: dict = {}
+    exec(compile(ast.Module(body, type_ignores=[]), "page8", "exec"), ns)
+    label = ns["_pair_label"]
+    assert label("VNQ", 2) == "REITs (50% of sleeve)"
+    assert label("PDBC", 2) == "Commodities (50% of sleeve)"
+    assert label("VEA", 2) == "VEA (50% of sleeve)" and label("IEFA", 3) == "IEFA (33% of sleeve)"
+
+
+def test_research_calls_the_bond_class_what_the_saa_page_calls_it():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file("pages/8_Research.py", default_timeout=120).run()
+    assert not at.exception, at.exception
+    heads = [h.value for h in at.subheader]
+    assert "Fixed Income" in heads and "Income" not in heads, heads
+    text = " ".join([c.value for c in at.caption] + [m.value for m in at.markdown])
+    assert "Adds an accruals screen, a check on earnings quality" in text
+    assert "manipulation that QUAL misses" not in text and "AUM from Morningstar" not in text
+    assert not [d for d in at.dataframe if "Type" in d.value.index], "BIL's type read 'benchmark'"

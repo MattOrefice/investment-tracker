@@ -8,6 +8,7 @@ from collections import defaultdict
 from src.asof import as_of_banner
 from src.config import get_demo_banner_text, IS_DEMO
 from src.db import get_connection
+from src.sleeve_config import parent_display
 from src.ui_helpers import render_footer, render_page_header, require_portfolio_account
 render_page_header()
 require_portfolio_account("Security Research")
@@ -81,8 +82,8 @@ def _savings_caption(bm_er, h_er):
 def _pair_benchmarks_holdings(holdings, benchmarks, bm_ticker_str):
     """
     Pair each holding with its benchmark.
-    If a holding's ticker appears in the sleeve's benchmark_ticker string but has no
-    separate benchmark row (e.g. VNQ is both holding and benchmark), mark as self-benchmarked.
+    A holding whose ticker is in the sleeve's benchmark_ticker string, with no separate
+    benchmark row, is its own benchmark (VNQ is both).
     """
     # "VNQ (60%) + DBC (40%)": the tickers, without the weights. Split on "+" alone,
     # "VNQ (60%) " never matched "VNQ", so VNQ was paired with DBC and shown saving
@@ -94,7 +95,7 @@ def _pair_benchmarks_holdings(holdings, benchmarks, bm_ticker_str):
 
     for h in holdings:
         if h["ticker"] in sleeve_bm_tickers and h["ticker"] not in bm_by_ticker:
-            pairs.append({"benchmark": h, "holding": h, "self_bm": True})
+            pairs.append({"benchmark": h, "holding": h})
         else:
             explicit = next(
                 (b for b in benchmarks if b["ticker"] not in used),
@@ -102,12 +103,23 @@ def _pair_benchmarks_holdings(holdings, benchmarks, bm_ticker_str):
             )
             if explicit:
                 used.add(explicit["ticker"])
-            pairs.append({"benchmark": explicit, "holding": h, "self_bm": False})
+            pairs.append({"benchmark": explicit, "holding": h})
 
     return pairs
 
 
-def _comparison_df(bm, h, self_bm=False, show_type=False):
+# What a sleeve of several funds calls each of them; any other fund goes by its ticker.
+_FUND_KIND = {"VNQ": "REITs", "PDBC": "Commodities"}
+
+
+def _pair_label(ticker: str, n: int) -> str:
+    """'REITs (50% of sleeve)' above each fund of a sleeve that holds ``n`` of them. The
+    two labels were typed for Real Assets and printed by position, so any other sleeve
+    with two funds was headed REITs and Commodities."""
+    return f"{_FUND_KIND.get(ticker, ticker)} ({100 / n:.0f}% of sleeve)"
+
+
+def _comparison_df(bm, h):
     bm_ticker = bm["ticker"] if bm else "—"
     bm_name   = bm["name"] if bm else "—"
     bm_er     = _er_str(bm.get("expense_ratio") if bm else None)
@@ -117,14 +129,7 @@ def _comparison_df(bm, h, self_bm=False, show_type=False):
         "Benchmark":        [bm_ticker, bm_name, bm_er],
         "Selected Holding": [h["ticker"], h["name"], _er_str(h.get("expense_ratio"), h_er_display)],
     }
-    idx = ["Ticker", "Name", "Expense Ratio"]
-
-    if show_type:
-        cols["Benchmark"].append((bm.get("security_type") or "—") if bm else "—")
-        cols["Selected Holding"].append(h.get("security_type") or "—")
-        idx.append("Type")
-
-    return pd.DataFrame(cols, index=idx)
+    return pd.DataFrame(cols, index=["Ticker", "Name", "Expense Ratio"])
 
 
 sleeves, secs = load_research_data()
@@ -157,7 +162,7 @@ for sleeve in sleeves:
     sid = sleeve["asset_class_id"]
     if sleeve["name"] == "Cash / SPAXX":
         bm = benchmarks_by_class[sid][0] if benchmarks_by_class[sid] else None
-        pairs = [{"benchmark": bm, "holding": SPAXX_HOLDING, "self_bm": False}]
+        pairs = [{"benchmark": bm, "holding": SPAXX_HOLDING}]
     else:
         pairs = _pair_benchmarks_holdings(
             holdings_by_class[sid],
@@ -212,7 +217,7 @@ with col:
             "Each benchmark is style-matched rather than the cap-weighted core, so "
             "a factor tilt can read as *cheaper* than its benchmark here "
             "(IDHQ vs IQLT, AVIV vs EFV, AVDV vs SCZ). The SAA rationales note that "
-            "the same tilt costs *more* than plain cap-weighted exposure (VEA at 0.03%). "
+            f"the same tilt costs *more* than plain cap-weighted exposure (VEA at {_er_of('VEA')}). "
             "Both are true: a tilt costs more than a plain index fund and less than "
             "the standard fund for the same style. This page compares to the latter, "
             "so selection measures implementation, not the premium.\n"
@@ -244,7 +249,8 @@ with col:
     _featured_meta = {
         "SPHQ": {
             "bench":    "QUAL",
-            "headline": "Accruals screen filters accounting manipulation that QUAL misses.",
+            "headline": ("Adds an accruals screen, a check on earnings quality that QUAL's "
+                         "index does not make."),
         },
         # IEMG tracks MSCI Emerging Markets IMI (large, mid and small caps); EEM tracks
         # MSCI Emerging Markets (large and mid). The headline said "identical".
@@ -303,7 +309,7 @@ with col:
         if sleeve["parent_name"] != current_parent:
             if current_parent is not None:
                 st.divider()
-            st.subheader(sleeve["parent_name"])
+            st.subheader(parent_display(sleeve["parent_name"]))
             current_parent = sleeve["parent_name"]
 
         st.markdown(
@@ -313,12 +319,11 @@ with col:
             unsafe_allow_html=True,
         )
 
-        is_cash = sleeve["name"] == "Cash / SPAXX"
-        for i, p in enumerate(pairs):
+        for p in pairs:
             bm, h = p["benchmark"], p["holding"]
             if len(pairs) > 1:
-                st.caption(f"{'REITs (50% of sleeve)' if i == 0 else 'Commodities (50% of sleeve)'}")
-            df = _comparison_df(bm, h, self_bm=p["self_bm"], show_type=is_cash)
+                st.caption(_pair_label(h["ticker"], len(pairs)))
+            df = _comparison_df(bm, h)
             st.dataframe(df, height="content", width='stretch')
 
             caption = _savings_caption(
@@ -343,7 +348,8 @@ with col:
             # the targets were renormalized since, and nothing locked them (#608). A lock
             # taken before locks held the policy (#525) was given it on the day it was
             # recorded, and its cover says so (cache.policy_recorded_note).
-            "AUM from Morningstar. Sleeve target weights are the book's current SAA "
+            "a fund's net assets, where a rationale gives them, from its N-PORT filing "
+            "with the SEC. Sleeve target weights are the book's current SAA "
             "targets. Each quarter's lock holds the policy as it stood when that lock "
             "was taken, or, for a lock taken before locks held it, as it stood on the "
             "day it was recorded, which that lock's cover states.\n\n"

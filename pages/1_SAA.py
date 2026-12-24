@@ -16,7 +16,7 @@ from src.coverage import cash_at_nav, unresolved_in_weights, unresolved_marker
 from src.macro import percentile as macro_percentile
 from src.prose_helpers import blend_split_sentence, cape_valuation_sentence
 from src.rebalance import compute_drift, interpret_rebalance_status
-from src.sleeve_config import international_sleeves, sleeve_holdings
+from src.sleeve_config import international_sleeves, parent_display as _dn, sleeve_holdings
 from src.shiller import (earlier_years_at_or_above, get_cape_series, latest_reading,
                          read_clause)
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
@@ -31,13 +31,6 @@ PARENT_COLORS = {
     "Real Assets":   "#8B7355",
     "Cash":          "#AEAEAE",
 }
-
-_DISPLAY_NAMES = {"Income": "Fixed Income"}
-
-
-def _dn(name: str) -> str:
-    return _DISPLAY_NAMES.get(name, name)
-
 
 def _safe_md(text):
     """Escape $ before passing to st.markdown so Streamlit doesn't treat them as LaTeX."""
