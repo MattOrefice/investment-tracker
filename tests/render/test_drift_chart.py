@@ -55,3 +55,18 @@ def test_the_chart_draws_the_target_over_the_actual_weight(performance, targets)
     target = traces["Target"]
     assert target["type"] == "scatter" and target["marker"]["symbol"] == "line-ns"
     assert _values(target["x"]) == pytest.approx([targets[s] for s in target["y"]])
+
+
+def test_a_sleeve_only_the_report_flags_is_named(performance):
+    """The report flags a sleeve whose drift passes 20% of its target as well as one outside
+    its band; the page reads the band alone. Where the two disagree the page says so."""
+    from src.reports import _drift_status
+    table = next(d.value for d in performance.dataframe if "Drift (bps)" in d.value.columns)
+    only = [r["Sleeve"] for _, r in table.iterrows()
+            if r["Status"] == "✓ Within"
+            and _drift_status(r["Drift (bps)"], r["Target"] * 100,
+                              float(r["Band (±bps)"][1:])) == "Drift"]
+    assert only, "premise: a sleeve inside its band drifts more than 20% of its target"
+    line = next(c.value for c in performance.caption if c.value.startswith("Rebalance candidates"))
+    assert "drift is more than 20% of its own target" in line
+    assert all(sleeve in line for sleeve in only), (only, line)
