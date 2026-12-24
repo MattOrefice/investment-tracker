@@ -53,6 +53,7 @@ from src.household import (
 )
 from src.location_config import is_directable
 from src.prose_helpers import and_list
+from src.reconciliation import check_ledger_against_export
 # render_prose / escape_md reused from the Asset Location module so page 13 follows
 # the SAME rule: figures are templated from the live CSV and an unresolvable
 # placeholder raises; escape_md guards Streamlit's "$" math-mode swallow.
@@ -376,6 +377,24 @@ with col:
             "Total AUM ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
         },
     )
+
+    # Every figure on the ledger's own pages rests on its share counts, and the export is
+    # the broker's word on them.
+    _shares = check_ledger_against_export(positions_df, accounts_df, _as_of_date.isoformat())
+    if _shares.mismatches.empty:
+        st.caption(_shares.sentence)
+    else:
+        st.warning(_shares.sentence)
+        st.dataframe(
+            _shares.mismatches.rename(columns={
+                "ticker": "Ticker", "trade_shares": "Trade Ledger",
+                "position_qty": "Export", "diff": "Difference"}),
+            height="content",
+            width="stretch",
+            hide_index=True,
+            column_config={c: st.column_config.NumberColumn(format="%.3f")
+                           for c in ("Trade Ledger", "Export", "Difference")},
+        )
     st.divider()
 
 # ── Account Performance ────────────────────────────────────────────────────────

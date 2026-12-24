@@ -8,10 +8,12 @@ database's own codes ("no_exposure", "workplace_plan") to its reader.
 from __future__ import annotations
 
 import shutil
+import sqlite3
 from pathlib import Path
 
 import pytest
 
+from src.holdings import NO_TRADE_LEDGER
 from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
     SYNTHETIC_RESIDENCE, _personal_page, bootstrapped_book,
 )
@@ -77,6 +79,50 @@ def test_its_counts_are_counted_and_its_codes_are_words(
         assert code not in shown, code
     for word in ("none held", "underweight", "Workplace plan", "Roth IRA", "Advisor", "Self"):
         assert word in shown, word
+
+
+def _log(book: Path, trades: "list[tuple[str, float]]") -> None:
+    """Buys logged in the self-directed taxable account's ledger."""
+    with sqlite3.connect(book) as con:
+        account = con.execute("SELECT account_id FROM accounts WHERE pseudonym = 'acct_01'"
+                              ).fetchone()[0]
+        con.executemany("INSERT INTO trades (account_id, ticker, trade_date, action, shares, "
+                        "price) VALUES (?, ?, '2026-10-01', 'Buy', ?, 10.0)",
+                        [(account, ticker, shares) for ticker, shares in trades])
+
+
+def _share_table(at):
+    return next((d.value for d in at.dataframe if "Trade Ledger" in d.value.columns), None)
+
+
+@pytest.mark.parametrize("trades, said, table", [
+    # The synthetic export holds 200 shares of VGIT and 150 of IEMG in the account.
+    ([], f"The export's share counts are not checked against the trade ledger: {NO_TRADE_LEDGER}.",
+     None),
+    ([("VGIT", 200.0), ("IEMG", 149.996)],          # a reinvested lot's rounding is no gap
+     "Every holding in Individual Taxable (Self-Directed) has the same share count in the "
+     "trade ledger and in this export.", None),
+    ([("VGIT", 50.0), ("IEMG", 150.0)],             # a 4-for-1 split the ledger never saw
+     "1 of 2 holdings in Individual Taxable (Self-Directed) have", [["VGIT", 50.0, 200.0, -150.0]]),
+    ([("VGIT", 200.0), ("IEMG", 150.0), ("VOO", 3.0)],      # sold, and the sale not logged
+     "1 of 3 holdings in Individual Taxable (Self-Directed) have", [["VOO", 3.0, 0.0, 3.0]]),
+])
+def test_it_checks_the_trade_ledgers_shares_against_the_export(
+        monkeypatch, tmp_path, bootstrapped_book, trades, said, table):  # noqa: F811
+    """src/reconciliation.py had this check, with tests, and nothing on the site ran it:
+    a fund's split or a trade that was never logged left every figure built on the ledger
+    wrong with nothing said."""
+    from streamlit.testing.v1 import AppTest
+    import src.household as household
+    _app, copy = _personal_page(monkeypatch, bootstrapped_book, tmp_path, SYNTHETIC_RESIDENCE)
+    monkeypatch.setattr(household, "RETURNS_DIR", tmp_path / "nothing_here")
+    _log(copy, trades)
+    at = AppTest.from_file(str(ROOT / "pages" / "13_Household_View.py"), default_timeout=120)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert said in " ".join(str(e.value) for kind in (at.caption, at.warning) for e in kind)
+    shown = _share_table(at)
+    assert (None if shown is None else shown.values.tolist()) == table
 
 
 @pytest.mark.parametrize("name", ["household_performance.csv", "household_benchmarks.csv"])
