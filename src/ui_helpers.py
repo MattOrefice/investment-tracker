@@ -17,6 +17,12 @@ def table_height(rows: int) -> "str | int":
     return "content" if rows <= TABLE_ROWS_SHOWN else _ROW_PX * (TABLE_ROWS_SHOWN + 1) + 3
 
 
+# A dollar column with no cents: NumberColumn(**WHOLE_DOLLARS) over whole numbers, which
+# the caller rounds first, since the step drops a fraction rather than rounding it. A
+# printf format ("$%d") leaves out the commas and puts the minus after the sign.
+WHOLE_DOLLARS = {"format": "dollar", "step": 1}
+
+
 def render_footer() -> None:
     """Render the standard page footer with deployed build SHA (skipped when SHOW_BUILD_HASH is unset)."""
     caption = render_build_caption()

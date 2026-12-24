@@ -275,8 +275,8 @@ def _execute_confirm_dialog(
         use_container_width=True,
         hide_index=True,
         column_config={
-            "Price": st.column_config.NumberColumn(format="$%.2f"),
-            "Total": st.column_config.NumberColumn(format="$%.2f"),
+            "Price": st.column_config.NumberColumn(format="dollar"),
+            "Total": st.column_config.NumberColumn(format="dollar"),
             "Shares": st.column_config.NumberColumn(format="%.4f"),
         },
     )
@@ -383,7 +383,7 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                 "Rationale": st.column_config.TextColumn(disabled=True),
                 "Suggested $": st.column_config.NumberColumn(
                     "Suggested $",
-                    format="$%.2f",
+                    format="dollar",
                     min_value=0.0,
                     step=0.01,
                 ),
@@ -492,8 +492,8 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                 use_container_width=True,
                 hide_index=True,
                 column_config={
-                    "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="$%.2f"),
-                    "Price":            st.column_config.NumberColumn("Price",            format="$%.2f"),
+                    "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="dollar"),
+                    "Price":            st.column_config.NumberColumn("Price",            format="dollar"),
                     "Suggested Shares": st.column_config.NumberColumn("Suggested Shares", format="%.4f"),
                 },
             )
@@ -665,8 +665,8 @@ if rebal_cash > 0 and not _gap_note:
             use_container_width=True,
             hide_index=True,
             column_config={
-                "Price":            st.column_config.NumberColumn("Price",            format="$%.2f"),
-                "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="$%.2f"),
+                "Price":            st.column_config.NumberColumn("Price",            format="dollar"),
+                "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="dollar"),
                 "Suggested Shares": st.column_config.NumberColumn("Suggested Shares", format="%.4f"),
             },
         )

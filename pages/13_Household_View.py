@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header
+from src.ui_helpers import WHOLE_DOLLARS, render_page_header
 
 render_page_header()
 
@@ -330,13 +330,13 @@ with col:
 
     st.markdown("**SAA Sleeves** — drift vs. target")
     st.dataframe(
-        saa_tbl,
+        saa_tbl.round({"Actual ($)": 0}),
         height="content",
         use_container_width=True,
         hide_index=True,
         column_config={
             "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
-            "Actual ($)": st.column_config.NumberColumn(format="$%d"),
+            "Actual ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
             "Target (%)": st.column_config.NumberColumn(format="%.1f"),
             "Drift (pp)": st.column_config.NumberColumn(format="%.1f"),
         },
@@ -347,13 +347,13 @@ with col:
         "Held exposure that maps to no SAA target — not counted as drift."
     )
     st.dataframe(
-        off_tbl,
+        off_tbl.round({"Actual ($)": 0}),
         height="content",
         use_container_width=True,
         hide_index=True,
         column_config={
             "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
-            "Actual ($)": st.column_config.NumberColumn(format="$%d"),
+            "Actual ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
         },
     )
     st.divider()
@@ -369,12 +369,12 @@ with col:
     breakdown_df = build_account_breakdown(positions_df, accounts_df, securities_df)
 
     st.dataframe(
-        breakdown_df,
+        breakdown_df.round({"Total AUM ($)": 0}),
         height="content",
         use_container_width=True,
         hide_index=True,
         column_config={
-            "Total AUM ($)": st.column_config.NumberColumn(format="$%.0f"),
+            "Total AUM ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
         },
     )
     st.divider()
@@ -451,12 +451,12 @@ with col:
     st.markdown("**Top 5 Holdings by Value**")
     top5_df = build_top_holdings(positions_df, accounts_df, securities_df, n=5)
     st.dataframe(
-        top5_df,
+        top5_df.round({"$ Value": 0}),
         height="content",
         use_container_width=True,
         hide_index=True,
         column_config={
-            "$ Value":         st.column_config.NumberColumn(format="$%d"),
+            "$ Value":         st.column_config.NumberColumn(**WHOLE_DOLLARS),
             "% of Household":  st.column_config.NumberColumn(format="%.1f"),
         },
     )
@@ -464,12 +464,12 @@ with col:
     st.markdown("**Top 3 Issuers**")
     issuers_df = build_issuer_concentration(positions_df, n=3)
     st.dataframe(
-        issuers_df,
+        issuers_df.round({"$ Total": 0}),
         height="content",
         use_container_width=True,
         hide_index=True,
         column_config={
-            "$ Total":         st.column_config.NumberColumn(format="$%d"),
+            "$ Total":         st.column_config.NumberColumn(**WHOLE_DOLLARS),
             "% of Household":  st.column_config.NumberColumn(format="%.1f"),
         },
     )

@@ -37,3 +37,14 @@ def test_a_long_table_scrolls_and_a_short_one_does_not() -> None:
     assert table_height(12) == table_height(TABLE_ROWS_SHOWN) == "content"
     assert table_height(TABLE_ROWS_SHOWN + 1) == 35 * (TABLE_ROWS_SHOWN + 1) + 3
 
+
+def test_no_dollar_column_is_formatted_with_printf() -> None:
+    """A printf format puts the minus after the sign and leaves out the commas. "dollar" does
+    neither, and WHOLE_DOLLARS drops the cents."""
+    printf = [f"{p.name}:{n.lineno}" for p in PAGES
+              for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+              if isinstance(n, ast.Call) and ast.unparse(n.func).endswith("NumberColumn")
+              for k in n.keywords
+              if k.arg == "format" and isinstance(k.value, ast.Constant)
+              and str(k.value.value).startswith("$%")]
+    assert not printf, printf

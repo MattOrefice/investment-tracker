@@ -572,8 +572,8 @@ def render_fidelity_import():
         width="stretch",
         hide_index=True,
         column_config={
-            "Price":  st.column_config.NumberColumn(format="$%.2f"),
-            "Total":  st.column_config.NumberColumn(format="$%.2f"),
+            "Price":  st.column_config.NumberColumn(format="dollar"),
+            "Total":  st.column_config.NumberColumn(format="dollar"),
             "Shares": st.column_config.NumberColumn(format="%.4f"),
         },
     )
@@ -689,8 +689,8 @@ with tab_trades:
                 width='stretch',
                 hide_index=True,
                 column_config={
-                    "Price":       st.column_config.NumberColumn(format="$%.2f"),
-                    "Total Value": st.column_config.NumberColumn(format="$%.2f"),
+                    "Price":       st.column_config.NumberColumn(format="dollar"),
+                    "Total Value": st.column_config.NumberColumn(format="dollar"),
                     "Shares":      st.column_config.NumberColumn(format="%.3f"),
                 },
             )
