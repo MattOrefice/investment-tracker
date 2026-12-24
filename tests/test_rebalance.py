@@ -545,7 +545,7 @@ def test_interpret_status_all_in_band_names_closest():
     txt = interpret_rebalance_status(d)
     assert "within their tolerance bands" in txt
     assert "B is closest to breach" in txt
-    assert "1.0% of headroom" in txt
+    assert "1.0 percentage points over its target, in a band of ±2.0." in txt
 
 
 def test_closest_to_breach_uses_headroom_not_drift():

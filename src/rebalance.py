@@ -706,10 +706,12 @@ def interpret_rebalance_status(drift_df: pd.DataFrame) -> str:
         base = f"All {n} sleeves are within their tolerance bands."
         if c is None:
             return base
+        # In points of the portfolio, as the drift column beside it is: "-1.6% drift"
+        # and "0.4% of headroom" read as shares of the sleeve.
         return (
-            f"{base} {c['sleeve']} is closest to breach at {c['drift'] * 100:+.1f}% "
-            f"drift within its ±{c['band'] * 100:.1f}% band "
-            f"({c['headroom'] * 100:.1f}% of headroom remaining)."
+            f"{base} {c['sleeve']} is closest to breach: {abs(c['drift']) * 100:.1f} "
+            f"percentage points {'over' if c['drift'] > 0 else 'under'} its target, in a "
+            f"band of ±{c['band'] * 100:.1f}."
         )
 
     over  = out[out["Drift"] > 0]

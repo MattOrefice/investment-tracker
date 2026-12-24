@@ -309,9 +309,9 @@ with col:
                 # the hardcoded "9" was stale on the demo render.
                 _n_strategic = sum(1 for sc in sub_classes if sc["target_weight"] > 0)
                 _cash_note = (
-                    f"Operational cash: **${_cash_mv:,.0f}**, {_cash_pct:.1f}% of total. SPAXX "
-                    f"float, untargeted and outside the ex-cash SAA; the {_n_strategic} strategic "
-                    "sleeves above are shares of invested value."
+                    f"Operational cash: **${_cash_mv:,.0f}**, {_cash_pct:.1f}% of total, held in "
+                    f"SPAXX with no target. The {_n_strategic} sleeves' weights are shares of "
+                    "what is invested."
                 )
                 if _cash_nav:
                     _cash_note += f" The operational cash is {_cash_nav}."
@@ -390,6 +390,7 @@ with col:
                 help="Actual minus target in percentage points, computed before rounding, "
                      "so it can differ by 0.1 from the rounded columns."),
             "Band (±%)":  st.column_config.NumberColumn(format="%.0f", width="small"),
+            "Benchmark": st.column_config.TextColumn(width="medium"),
         },
     )
     # Sum the UNROUNDED policy weights, not the display-rounded column: twelve
