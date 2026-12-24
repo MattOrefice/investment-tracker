@@ -4,17 +4,13 @@ The trades table is the lot ledger. Each BUY row is one lot. SELLs are matched
 against open lots on a FIFO basis. DRIP reinvestments are persisted as separate
 lot rows with lot_source='drip'; discretionary trades carry lot_source='initial'.
 """
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 import pandas as pd
 
 from src.db import get_connection
 from src.prices import get_prices, total_return_series
-
-# IRS "more than one year" = strictly more than 365 calendar days.
-# Day 366 is the first day of long-term treatment.
-_LT_THRESHOLD_DAYS = 366
 
 # Minimum per-lot loss magnitude (dollars) to count as a harvest candidate.
 # Below this level, round-trip transaction friction typically exceeds the benefit.
@@ -28,14 +24,30 @@ def compute_days_held(purchase_date: date, as_of: date) -> int:
     return (as_of - purchase_date).days
 
 
-def compute_tax_status(days_held: int) -> str:
-    """Return 'LT' if days_held >= 366 (more than one year), else 'ST'."""
-    return "LT" if days_held >= _LT_THRESHOLD_DAYS else "ST"
+def long_term_from(purchase_date: date) -> date:
+    """The first day a sale of the lot is long-term: it has been held MORE than one year
+    (IRC § 1222).
+
+    The holding period starts the day after the purchase and is counted in calendar
+    months, so the lot turns long-term one calendar year after that day. That is 366 days
+    after the purchase as a rule, and 367 when a February 29 falls in between: a count of
+    366 for every lot called a lot long-term a day early in a leap year.
+    """
+    start = purchase_date + timedelta(days=1)
+    try:
+        return start.replace(year=start.year + 1)
+    except ValueError:                  # it starts on a February 29
+        return date(start.year + 1, 3, 1)
 
 
-def compute_days_to_lt(days_held: int) -> int:
-    """Calendar days until LT qualification; 0 for lots already qualifying."""
-    return max(0, _LT_THRESHOLD_DAYS - days_held)
+def compute_tax_status(purchase_date: date, as_of: date) -> str:
+    """'LT' when a sale on ``as_of`` is long-term, else 'ST'."""
+    return "LT" if as_of >= long_term_from(purchase_date) else "ST"
+
+
+def compute_days_to_lt(purchase_date: date, as_of: date) -> int:
+    """Calendar days until the lot is long-term; 0 for one that already is."""
+    return max(0, (long_term_from(purchase_date) - as_of).days)
 
 
 def compute_unrealized_gl(shares: float, cost_per_share: float, current_price: float) -> float:
@@ -294,8 +306,8 @@ def get_lot_inventory(as_of: Optional[str] = None, *, account_ids: "list[int]") 
     lots["days_held"] = lots["purchase_date"].apply(
         lambda d: compute_days_held(d, as_of_date)
     )
-    lots["tax_status"] = lots["days_held"].apply(compute_tax_status)
-    lots["days_to_lt"] = lots["days_held"].apply(compute_days_to_lt)
+    lots["tax_status"] = lots["purchase_date"].apply(lambda d: compute_tax_status(d, as_of_date))
+    lots["days_to_lt"] = lots["purchase_date"].apply(lambda d: compute_days_to_lt(d, as_of_date))
 
     # Cost basis
     lots["cost_basis_per_share"] = lots["price"]

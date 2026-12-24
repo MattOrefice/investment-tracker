@@ -99,7 +99,7 @@ st.caption(as_of_banner())
 with st.expander("How to read this page", expanded=False):
     st.markdown(
         "- **Top metrics**: what the lots cost, what they are worth, and the unrealized "
-        "gain or loss, split into short-term (held 365 days or less, taxed at ordinary "
+        "gain or loss, split into short-term (held a year or less, taxed at ordinary "
         "income rates) and long-term (held longer, taxed at the lower capital-gains "
         "rates).\n"
         "- **Harvest Candidate Pool**: the total unrealized loss on lots whose loss is "
@@ -598,8 +598,10 @@ with st.expander("Methodology", expanded=False):
         "(IRC § 1091). The loss is added to the cost of the shares bought.\n\n"
         "**Cost basis convention for DRIP lots**: DRIP reinvestments are persisted as "
         "separate lot rows using the payment-date closing price as cost basis, matching "
-        "Fidelity DRIP execution. Holding period begins on the payment date; long-term "
-        "qualification requires holding more than 365 calendar days (day 366+).\n\n"
+        "Fidelity DRIP execution.\n\n"
+        "**Holding period**: it starts the day after a lot is bought, or after a DRIP lot's "
+        "payment date, and the lot is long-term once it has been held for more than one "
+        "calendar year (IRC § 1222).\n\n"
         "**Replacement suggestions** are educational only; consult a tax advisor before "
         "trading on them."
     )
