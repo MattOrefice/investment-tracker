@@ -488,9 +488,7 @@ def compute_univariate_stats(
     # A volatility of exactly zero needs every return equal, which never_moves catches
     # first, so the division below never meets a zero.
     sharpe   = float("nan") if undefined else (ann_ret - rf_annual) / ann_vol
-    cum      = (1 + returns).cumprod()
-    roll_max = cum.cummax()
-    max_dd   = float((cum / roll_max - 1).min())
+    max_dd   = max_drawdown(returns)
     return {
         "ann_return":   ann_ret,
         "ann_vol":      ann_vol,
@@ -950,14 +948,11 @@ def compute_drawdown_sensitivity(
         cagr = float((1 + dr).prod() ** (TRADING_DAYS / n) - 1) if n > 0 else 0.0
         vol  = float(dr.std() * np.sqrt(TRADING_DAYS))
         shr  = (cagr - rf_annual) / vol if vol > 0 else 0.0
-        cum  = (1 + dr).cumprod()
-        mdd  = float((cum / np.maximum.accumulate(cum) - 1).min()) if n > 0 else 0.0
+        mdd  = max_drawdown(pd.Series(dr)) if n > 0 else 0.0
 
         mdd22 = float("nan")
         if len(stress) > 1:
-            dr22  = _port_series(w, stress, cols)
-            cum22 = (1 + dr22).cumprod()
-            mdd22 = float((cum22 / np.maximum.accumulate(cum22) - 1).min())
+            mdd22 = max_drawdown(pd.Series(_port_series(w, stress, cols)))
 
         rows.append({
             "BTC Alloc": f"{alpha:.1%}",
@@ -1451,13 +1446,14 @@ def max_drawdown(returns) -> float:
     the opposite sign convention, which is the confusion #276 exists to remove.
 
     NaN on an empty series rather than 0.0 — a zero drawdown is a real and very
-    different claim from an unmeasured one.
+    different claim from an unmeasured one. The value the returns start from, 1.0, is a
+    peak too: left out, a series that opened with a fall lost that first day's loss.
     """
     s = returns.dropna()
     if s.empty:
         return float("nan")
     cum = (1 + s).cumprod()
-    return float((cum / np.maximum.accumulate(cum) - 1).min())
+    return float((cum / cum.cummax().clip(lower=1.0) - 1).min())
 
 
 def drawdown_verb(mdd_without: float, mdd_with: float) -> str:
