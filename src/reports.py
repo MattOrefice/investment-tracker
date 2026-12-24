@@ -1523,6 +1523,21 @@ def _obs_date(series) -> "str | None":
         return None
 
 
+# The first quarter-end whose trade table prints a share count as the ledger holds it. The
+# table printed every count to the whole share, so a $170 purchase of VOO read "0" shares
+# at $513.35. The reports of quarters locked before this keep the counts their locks'
+# figures were recorded with (CLAUDE.md, "Locked figures"); a custom range has no lock.
+FRACTIONAL_SHARES_FROM = date(2026, 12, 31)
+
+
+def _shares_str(shares: float, start_date: str, end_date: str) -> str:
+    """A trade's share count, to four decimals with trailing zeros dropped."""
+    quarter = label_to_quarter_id(_format_period_label(start_date, end_date))
+    if quarter and date.fromisoformat(end_date) < FRACTIONAL_SHARES_FROM:
+        return f"{shares:.0f}"
+    return f"{shares:,.4f}".rstrip("0").rstrip(".")
+
+
 def _build_thesis_section(start_date: str, end_date: str, *, account_id: int) -> dict:
     """Theses (portfolio-wide) plus the period's Trades During Period.
 
@@ -1579,7 +1594,7 @@ def _build_thesis_section(start_date: str, end_date: str, *, account_id: int) ->
             "date":   f"{td.strftime('%b')} {td.day}, {td.year}",
             "ticker": t["ticker"],
             "action": t["action"].title(),
-            "shares": f"{float(t['shares']):.0f}",
+            "shares": _shares_str(float(t["shares"]), start_date, end_date),
             "price":  f"${price:.2f}" if price else "N/A",
             "cost":   f"${float(t['shares']) * price:,.0f}",
         })

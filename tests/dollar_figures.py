@@ -138,6 +138,10 @@ FIGURES: dict[str, dict[str, str]] = {
     "src/policy_backtest.py": {
         "$53,171": f"{SYNTHETIC}: the formatter's docstring example",
     },
+    "src/reports.py": {
+        "$170": _SEED,
+        "$513.35": f"{DEMO}: the price of the paper book's VOO purchase",
+    },
     "src/seed_paper_trades.py": {
         "$1,000": _SEED,
         "$1k": _SEED,
@@ -238,6 +242,10 @@ FIGURES: dict[str, dict[str, str]] = {
         f: _BOOK_FREE for f in (
             "$600", "$500", "$1100", "$400", "$300", "$1000", "$2000", "$800", "$200",
             "$0.01", "$100", "$50.89", "$0.05", "$0.15", "$5000", "$3900")},
+    "tests/test_report_trade_shares.py": {
+        "$170": _SEED,
+        "$513.35": f"{DEMO}: the price of the paper book's VOO purchase",
+    },
     "tests/test_reports.py": {f: _BOOK_FREE for f in ("$200", "$1,000", "$1,200", "$1,234")},
     "tests/test_returns.py": {f: _BOOK_FREE for f in ("$100", "$110", "$50", "$160", "$200")},
     "tests/test_seed.py": {"$1000": _SEED},
