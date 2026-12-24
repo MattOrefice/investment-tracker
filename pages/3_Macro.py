@@ -40,6 +40,8 @@ _C = {
 
 _CHART_H      = 280
 _CHART_H_CAPE = 320
+# Behind a label drawn on the plot, so the data under it does not run through the words.
+_LABEL_BG     = "rgba(250, 250, 250, 0.85)"
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -136,9 +138,12 @@ def _pctile_scope_note(pct, window_label: str, series: pd.Series) -> None:
 
 
 def _apply_style(fig: go.Figure, height: int = _CHART_H) -> go.Figure:
+    # A label beside the plot needs a margin to sit in. With none, every median, ±1σ and
+    # target label on this page was drawn past the figure's edge, where nobody saw it.
+    beside = [a.text for a in fig.layout.annotations if a.x == 1 and a.xanchor == "left"]
     fig.update_layout(
         height=height,
-        margin=dict(l=0, r=0, t=8, b=0),
+        margin=dict(l=0, r=max((8 + 5.5 * len(t) for t in beside), default=0), t=8, b=0),
         paper_bgcolor="white",
         plot_bgcolor="#FAFAFA",
         font=dict(color="#333333", size=12),
@@ -193,8 +198,30 @@ def _add_current_annotation(fig: go.Figure, val: float, label: str) -> None:
         line_width=1.5,
         annotation_text=label,
         annotation_position="top left",
-        annotation_font_size=9,
+        annotation_font_size=10,
         annotation_font_color=_C["current"],
+        annotation_bgcolor=_LABEL_BG,
+    )
+
+
+def _add_reference_line(fig: go.Figure, y: float, label: str, *, dash: str = "dash",
+                        away_from: "float | None" = None, side: str = "right") -> None:
+    """A grey line at ``y`` with its label.
+
+    By default the label sits right of the plot, in the margin _apply_style leaves for it.
+    A label too long for a margin goes at the line's left end: with ``away_from`` (the
+    current reading, whose own label is above its line there), on the far side of the
+    line from it, so the two never share a row.
+    """
+    position = "right"
+    if away_from is not None or side == "left":
+        below = away_from is not None and away_from >= y
+        position = "bottom left" if below else "top left"
+    fig.add_hline(
+        y=y, line_dash=dash, line_color=_C["ref"], line_width=1,
+        annotation_text=label, annotation_position=position,
+        annotation_font_size=10, annotation_font_color="#6B6B6B",
+        annotation_bgcolor=None if position == "right" else _LABEL_BG,
     )
 
 
@@ -929,11 +956,7 @@ with col:
             mode="lines", name="Core CPI YoY (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_cpi.add_hline(
-            y=2.0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=macro.INFLATION_TARGET_LINE,
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_cpi, 2.0, macro.INFLATION_TARGET_LINE, away_from=current_cpi)
         _add_current_annotation(
             fig_cpi, current_cpi,
             f"Current {current_cpi:.1f}% ({_ordinal(cpi_pctile_w)} pct, {cpi_scope_short})",
@@ -999,11 +1022,7 @@ with col:
             mode="lines", name="Breakeven (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_be.add_hline(
-            y=2.0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=macro.INFLATION_TARGET_LINE,
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_be, 2.0, macro.INFLATION_TARGET_LINE, away_from=current_be)
         _add_current_annotation(
             fig_be, current_be,
             f"Current {current_be:.2f}% ({_ordinal(be_pctile_w)} pct, {be_scope_short})",
@@ -1066,12 +1085,8 @@ with col:
             mode="lines", name="Real 10Y (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_r10.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = zero real yield (ZIRP era)",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(
+            fig_r10, 0, "0 = zero real yield (ZIRP era)", away_from=current_real10y)
         _add_current_annotation(
             fig_r10, current_real10y,
             f"Current {current_real10y:+.2f}% ({_ordinal(real10y_pctile_w)} pct, {real10y_scope_short})",
@@ -1136,12 +1151,8 @@ with col:
             mode="lines", name="10Y−2Y (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_yc.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = flat  |  above: normal  |  below: inverted",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(
+            fig_yc, 0, "0 = flat  |  above: normal  |  below: inverted", away_from=current_spread_bps)
         _add_current_annotation(
             fig_yc, current_spread_bps,
             f"Current {current_spread_bps:+.0f} bps ({_ordinal(yc_pctile_w)} pct, {yc_scope_short})",
@@ -1478,12 +1489,7 @@ with col:
             mode="lines", name="IG OAS (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ig.add_hline(
-            y=ig_median_bps,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {ig_median_bps:.0f} bps",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_ig, ig_median_bps, f"Median {ig_median_bps:.0f} bps")
         _add_current_annotation(
             fig_ig, current_ig,
             f"Current {current_ig:.0f} bps ({_ordinal(ig_pctile_w)} pct, {ig_since}+)",
@@ -1540,12 +1546,7 @@ with col:
             mode="lines", name="HY OAS (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_hy.add_hline(
-            y=hy_median_bps,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {hy_median_bps:.0f} bps",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_hy, hy_median_bps, f"Median {hy_median_bps:.0f} bps")
         _add_current_annotation(
             fig_hy, current_hy,
             f"Current {current_hy:.0f} bps ({_ordinal(hy_pctile_w)} pct, {hy_since}+)",
@@ -1600,12 +1601,7 @@ with col:
             mode="lines", name="CCC OAS (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ccc.add_hline(
-            y=ccc_median_bps,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {ccc_median_bps:.0f} bps",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_ccc, ccc_median_bps, f"Median {ccc_median_bps:.0f} bps")
         _add_current_annotation(
             fig_ccc, current_ccc,
             f"Current {current_ccc:.0f} bps ({_ordinal(ccc_pctile_w)} pct, {ccc_since}+)",
@@ -1657,12 +1653,8 @@ with col:
             mode="lines", name="NFCI",
             line=dict(color=_C["primary"], width=1.5),
         ))
-        fig_nfci.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = historical average  |  above: tighter  |  below: looser",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(
+            fig_nfci, 0, "0 = historical average  |  above: tighter  |  below: looser", away_from=current_nfci)
         _add_current_annotation(
             fig_nfci, current_nfci,
             f"Current {current_nfci:+.2f} ({_ordinal(nfci_pctile)} pct, full history)",
@@ -1756,24 +1748,11 @@ with col:
             mode="lines", name="CAPE",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_cape.add_hline(
-            y=cape_median,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {cape_median:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
-        fig_cape.add_hline(
-            y=cape_median + cape_std,
-            line_dash="dot", line_color=_C["ref"], line_width=1,
-            annotation_text=f"+1σ  {cape_median+cape_std:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
-        fig_cape.add_hline(
-            y=max(1.0, cape_median - cape_std),
-            line_dash="dot", line_color=_C["ref"], line_width=1,
-            annotation_text=f"-1σ  {cape_median-cape_std:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_cape, cape_median, f"Median {cape_median:.0f}×")
+        _add_reference_line(
+            fig_cape, cape_median + cape_std, f"+1σ  {cape_median+cape_std:.0f}×", dash="dot")
+        _add_reference_line(
+            fig_cape, max(1.0, cape_median - cape_std), f"-1σ  {cape_median-cape_std:.0f}×", dash="dot")
         _add_current_annotation(
             fig_cape, cape_val,
             f"Current {cape_val:.1f}× ({_ordinal(cape_pctile_w)} pct, {cape_scope_short}; "
@@ -1872,12 +1851,7 @@ with col:
             mode="lines", name="P/E (TTM)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ttm.add_hline(
-            y=ttm_median,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {ttm_median:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_ttm, ttm_median, f"Median {ttm_median:.0f}×")
         _add_current_annotation(
             fig_ttm, ttm_val,
             f"Current {ttm_val:.1f}× ({_ordinal(ttm_pctile_w)} pct, {ttm_scope_short})",
@@ -2064,19 +2038,9 @@ with col:
             mode="lines", name="ECY (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ecy.add_hline(
-            y=_ecy_median,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {_ecy_median:.1f}%",
-            annotation_position="right", annotation_font_size=10,
-        )
-        fig_ecy.add_hline(
-            y=0,
-            line_dash="dot", line_color="#CC4444", line_width=1,
-            annotation_text="0 = bonds match equities",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(fig_ecy, _ecy_median, f"Median {_ecy_median:.1f}%")
+        _add_reference_line(
+            fig_ecy, 0, "0 = bonds match equities", dash="dot", away_from=current_ecy)
         _add_current_annotation(
             fig_ecy, current_ecy,
             f"Current {current_ecy:.2f}% ({_ordinal(ecy_pctile_w)} pct, {ecy_scope_short})",
@@ -2152,18 +2116,8 @@ with col:
             mode="lines", name="12M return spread (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_us.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = parity",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
-        fig_us.add_hline(
-            y=mean_w,
-            line_dash="dot", line_color=_C["ref"], line_width=1,
-            annotation_text=f"{us_window} mean {mean_w:+.1f}%",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_us, 0, "0 = parity", away_from=current_spread_pp)
+        _add_reference_line(fig_us, mean_w, f"{us_window} mean {mean_w:+.1f}%", dash="dot")
         _add_current_annotation(
             fig_us, current_spread_pp,
             f"Current {spread_sign}{current_spread_pp:.1f}%",
@@ -2387,12 +2341,7 @@ with col:
             line=dict(color=_C["current"], width=2),
             connectgaps=True,
         ))
-        fig.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = factor flat over trailing year",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(fig, 0, "0 = factor flat over trailing year", side="left")
         _apply_style(fig)
         fig.update_layout(
             showlegend=True,
@@ -2540,11 +2489,7 @@ with col:
                 mode="lines", name="Value spread",
                 line=dict(color=_C["primary"], width=2),
             ))
-            fig_vs.add_hline(
-                y=_vs_median, line_dash="dash", line_color=_C["ref"], line_width=1,
-                annotation_text=f"Median {_vs_median:.2f}",
-                annotation_position="right", annotation_font_size=10,
-            )
+            _add_reference_line(fig_vs, _vs_median, f"Median {_vs_median:.2f}")
             _add_current_annotation(
                 fig_vs, _vs_cur,
                 f"Current {_vs_cur:.2f} ({_ordinal(_vs_pct)} pct)",
