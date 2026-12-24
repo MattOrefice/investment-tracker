@@ -459,7 +459,7 @@ with col:
                 "Sleeve": s.name,
                 "Target": f"{s.target * 100:.1f}%",
                 "Band": f"±{s.band * 100:.1f} pp",
-                "Fund": fund if len(s.mix) == 1 else f"{fund} ({share * 100:.0f}% of the sleeve)",
+                "Fund": fund if len(s.mix) == 1 else f"{fund} ({share * 100:.0f}%)",
                 "Series used": pb.series_used(fund, bt, spec),
                 "Measured over": (f"{pb.month_name(t.first)} to {pb.month_name(t.last)}"
                                   if t is not None and t.first else "—"),
@@ -473,7 +473,9 @@ with col:
             })
     stand_ins = pd.DataFrame(sleeve_rows).set_index("Sleeve")
     st.dataframe(stand_ins, width="stretch", height="content",
-                 column_config=figures_right(stand_ins))
+                 column_config=figures_right(stand_ins, {
+                     # "VNQ (60%)" was cut off after its first digit.
+                     "Fund": st.column_config.TextColumn(width=92)}))
     st.caption(
         "Hypothetical backtest inputs. Tracking statistics compare each fund with its "
         "proxy over the months the history file holds both; a dash marks a fund with no "
@@ -547,11 +549,16 @@ with col:
 
     # ── The data ─────────────────────────────────────────────────────────────
     st.subheader("The Data")
+    _files = "https://github.com/MattOrefice/investment-tracker/blob/main/data/backtest/"
     st.caption(
-        f"The results are computed from data/backtest/monthly_returns.csv, which runs "
-        f"through {pb.month_name(LAST)}; data/backtest/series.json names each proxy. "
-        f"Refresh it with `{pb.REFRESH_COMMAND}`, run with the network up and FRED_API_KEY "
-        "set, then review the diff and commit it."
+        f"The results are computed from [monthly_returns.csv]({_files}monthly_returns.csv), "
+        f"which runs through {pb.month_name(LAST)}; [series.json]({_files}series.json) names "
+        "each proxy. Both are in the public repository, and the page shows the same results "
+        "until they are refreshed."
+        # How to refresh them is for the one who can.
+        + ("" if IS_DEMO else
+           f" To do that, run `{pb.REFRESH_COMMAND}` with the network up and FRED_API_KEY "
+           "set, then review the diff and commit it.")
     )
 
     render_footer()

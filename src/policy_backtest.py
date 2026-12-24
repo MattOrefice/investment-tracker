@@ -51,8 +51,8 @@ from src.prose_helpers import and_list
 ROOT = Path(__file__).resolve().parent.parent
 HISTORY = ROOT / "data" / "backtest" / "monthly_returns.csv"
 SPEC = ROOT / "data" / "backtest" / "series.json"
-# The history's only writer, as the page names it: tools/refresh_backtest_history.py's
-# usage line.
+# The history's only writer, as the page names it on the personal book:
+# tools/refresh_backtest_history.py's usage line.
 REFRESH_COMMAND = "python tools/refresh_backtest_history.py"
 
 # The growth chart's starting amount, and the rolling chart's window in months.

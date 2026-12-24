@@ -698,7 +698,7 @@ def test_the_proxy_table_reads_the_policy_series_json_and_the_history_file(page)
             entry = spec["funds"][fund]
             proxy = entry.get("proxy")
             row = [f"{s.target * 100:.1f}%", f"±{s.band * 100:.1f} pp",
-                   fund if len(s.mix) == 1 else f"{fund} ({share * 100:.0f}% of the sleeve)"]
+                   fund if len(s.mix) == 1 else f"{fund} ({share * 100:.0f}%)"]
             if proxy:
                 row.append(f"{proxy} {_month(bt.returns.index[0])} to "
                            f"{_month(entry['proxy_until'])}, then {fund}")
@@ -767,8 +767,11 @@ def test_sources_and_method_are_expanders_under_the_sleeve_table_and_the_data_is
     last_heading = [n for n in shown if n.type == "subheader"][-1]
     assert last_heading.value == "The Data"
     last = _month(bt.returns.index[-1])
-    assert any(f"which runs through {last};" in c.value and f"`{pb.REFRESH_COMMAND}`" in c.value
-               for c in at.caption)
+    data = next(c.value for c in at.caption if f"which runs through {last};" in c.value)
+    for name in ("monthly_returns.csv", "series.json"):
+        assert f"/data/backtest/{name})" in data and (pb.HISTORY.parent / name).exists()
+    # A visitor cannot run the refresh, so the command is on the personal book's page alone.
+    assert pb.REFRESH_COMMAND not in data
 
 
 def test_the_method_cites_morningstar_with_its_date(page):
