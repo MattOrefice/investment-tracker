@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 
 from src import asset_evaluation as ae
 from src.asof import as_of_banner, today_et
+from src.charts import correlation_bars
 from src import macro
 from src.prices import is_valid_ticker
 from src.prose_helpers import a_or_an
@@ -213,25 +214,6 @@ def _section(title: str) -> None:
     st.subheader(f"{_SECTIONS.index(title) + 1}. {title}")
 
 
-def _correlation_bars(values: pd.Series) -> go.Figure:
-    """Each sleeve's correlation with one asset, highest first."""
-    v = values.sort_values()                     # a horizontal bar chart draws upward
-    fig = go.Figure(go.Bar(
-        x=v.values, y=list(v.index), orientation="h", marker_color="#2E4057",
-        text=[_c(x, "+") for x in v.values], textposition="outside", cliponaxis=False,
-        hovertemplate="%{y}: ρ = %{x:.2f}<extra></extra>",
-    ))
-    fig.add_vline(x=0, line_color="#9E9E9E", line_width=1)
-    fig.update_layout(
-        height=320, margin=dict(l=0, r=0, t=8, b=0),
-        paper_bgcolor="white", plot_bgcolor="#FAFAFA",
-        xaxis=dict(range=[min(-0.25, float(v.min()) - 0.2), 1.2], gridcolor="#EBEBEB",
-                   title="Full-sample correlation (ρ)"),
-        yaxis=dict(tickfont_size=11),
-    )
-    return fig
-
-
 # 1. Header
 col = st.container()
 with col:
@@ -326,7 +308,7 @@ with col:
                 avg_corr = float(per_sleeve.mean())
 
                 # (a) Per-sleeve correlation — the headline
-                st.plotly_chart(_correlation_bars(per_sleeve), width="stretch",
+                st.plotly_chart(correlation_bars(per_sleeve), width="stretch",
                                 config={"displayModeBar": False})
 
                 # (b) Average + verdict
@@ -545,7 +527,7 @@ with col:
     if corr.empty:
         st.info("Correlation data unavailable.")
     else:
-        st.plotly_chart(_correlation_bars(corr.reindex(ae.sleeve_names()).dropna()),
+        st.plotly_chart(correlation_bars(corr.reindex(ae.sleeve_names())),
                         width="stretch", config={"displayModeBar": False})
 
         # Prose paragraph

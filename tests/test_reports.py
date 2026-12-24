@@ -144,6 +144,35 @@ def test_cumulative_return_chart_has_y_tick_values():
     assert all("%" in t for t in yaxis.ticktext)
 
 
+def test_the_return_chart_leaves_room_for_its_dates():
+    """Its bottom margin was 0, so the report's chart printed without a date on it."""
+    fig = _build_cumulative_chart(_PV_PCT, _SP_PCT, _BL_PCT)
+    assert fig.layout.margin.b >= 25 and fig.layout.xaxis.showticklabels is not False
+
+
+def test_the_correlation_chart_reads_highest_first_with_a_value_on_every_bar():
+    from src.charts import correlation_bars
+    corr = pd.Series({"US Large Core": 0.301, "Core Fixed Income": -0.004, "TIPS": 0.07,
+                      "Emerging Markets": float("nan")})
+    fig = correlation_bars(corr)
+    bar = fig.data[0]
+    # Plotly draws the first bar at the bottom, so the highest is last.
+    assert list(bar.y) == ["Core Fixed Income", "TIPS", "US Large Core"]
+    assert list(bar.text) == ["+0.00", "+0.07", "+0.30"]
+    assert correlation_bars(corr * float("nan")).data[0].x is not None      # nothing to draw
+
+
+def test_the_correlation_caption_names_each_sleeve_once():
+    """It read "lowest: Core Fixed Income (-0.00). Core Fixed Income: -0.00."."""
+    caption = rpt._correlation_prose(pd.Series(
+        {"US Small Cap": 0.32, "US Large Core": 0.30, "TIPS": 0.07, "Core Fixed Income": -0.004}))
+    assert caption == ("Highest: US Small Cap (0.32); lowest: Core Fixed Income (0.00). "
+                       "US Large Core 0.30.")
+    caption = rpt._correlation_prose(pd.Series(
+        {"US Small Cap": 0.32, "US Large Core": 0.30, "TIPS": -0.07, "Core Fixed Income": 0.01}))
+    assert caption.endswith("US Large Core 0.30 and Core Fixed Income 0.01.")
+
+
 def test_cumulative_return_chart_does_not_swallow_errors():
     """Empty input must raise, not silently return an empty chart."""
     with pytest.raises(Exception):

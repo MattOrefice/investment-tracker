@@ -49,7 +49,9 @@ from src.cache import (
     label_to_quarter_id,
     snapshot_price_context,
 )
+from src.asset_evaluation import fmt_corr
 from src.benchmarks import blended_rule_note, get_custom_blended_series, get_sp500_series
+from src.charts import correlation_bars
 from src.config import IS_DEMO
 from src.db import get_connection
 from src.drip import distribution_gaps_for_holdings, drip_distribution_gap_notice
@@ -340,12 +342,12 @@ def _render_pdf(html_content: str) -> bytes:
         if pisa_result.err:
             raise RuntimeError(f"xhtml2pdf reported errors (code {pisa_result.err})")
         return buf.getvalue()
-    except ImportError:
+    except ImportError as exc:
         raise RuntimeError(
             "No PDF renderer available. "
             "On Linux: install weasyprint + packages.txt system libs. "
             "On Windows: pip install xhtml2pdf"
-        )
+        ) from exc
 
 
 # ── Chart helpers ─────────────────────────────────────────────────────────────
@@ -924,7 +926,8 @@ def _build_cumulative_chart(
     fig.update_layout(
         yaxis_title="Cumulative Return (%)", xaxis_title=None,
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-        margin=dict(l=60, r=0, t=40, b=0), height=290,
+        # The bottom margin holds the dates: at 0 the chart printed without any.
+        margin=dict(l=60, r=16, t=40, b=30), height=290,
         plot_bgcolor="white", paper_bgcolor="white",
         font=dict(family="sans-serif", size=10, color="#333"),
         yaxis=dict(gridcolor="#E8E8E8", zeroline=True, zerolinecolor="#CCC",
@@ -1724,6 +1727,17 @@ def _ratio_cell(value: float) -> str:
     return "—" if pd.isna(value) else f"{value:.2f}"
 
 
+def _correlation_prose(corr: pd.Series) -> str:
+    """The highest and the lowest sleeve, and the two a reader looks for, each named once.
+    It read "lowest: Core Fixed Income (-0.00). Core Fixed Income: -0.00."."""
+    top, low = corr.idxmax(), corr.idxmin()
+    text = (f"Highest: {top} ({fmt_corr(corr[top])}); "
+            f"lowest: {low} ({fmt_corr(corr[low])}).")
+    rest = [f"{s} {fmt_corr(corr[s])}" for s in ("US Large Core", "Core Fixed Income")
+            if s not in (top, low) and pd.notna(corr.get(s))]
+    return text + (f" {' and '.join(rest)}." if rest else "")
+
+
 def _build_asset_eval_section() -> dict:
     """Build the Asset Evaluation section — same source as pages/5_Asset_Evaluation.py.
 
@@ -1864,48 +1878,16 @@ def _build_asset_eval_section() -> dict:
     except Exception:
         result["unavailable"].append("univariate")
 
-    # 5b: Full-sample correlation heatmap
+    # 5b: Full-sample correlation with each sleeve
     corr: pd.Series = pd.Series(dtype=float)
     try:
         corr = ae.compute_full_sample_correlations(btc_ret, slv_ret)
         if not corr.empty:
-            _names = ae.sleeve_names()
-            fig_heat = go.Figure(go.Heatmap(
-                z=[[corr[s] for s in _names]],
-                x=_names,
-                y=["BTC"],
-                colorscale="RdYlGn",
-                zmid=0, zmin=-1, zmax=1,
-                text=[[f"{corr[s]:.2f}" for s in _names]],
-                texttemplate="%{text}",
-                showscale=True,
-            ))
-            fig_heat.update_layout(
-                height=200,
-                margin=dict(l=60, r=20, t=10, b=80),
-                paper_bgcolor="white", plot_bgcolor="white",
-                font=dict(family="sans-serif", size=9, color="#333"),
-            )
-            fig_heat.update_xaxes(tickangle=45)
-            result["corr_chart_b64"] = _chart_b64(fig_heat, 700, 200)
-
-            btc_spy_corr   = float(corr.get("US Large Core",     float("nan")))
-            fi_corr        = float(corr.get("Core Fixed Income", float("nan")))
-            highest_sleeve = corr.idxmax()
-            highest_val    = float(corr.max())
-            lowest_sleeve  = corr.idxmin()
-            lowest_val     = float(corr.min())
-
-            parts = []
-            if not np.isnan(btc_spy_corr):
-                parts.append(f"BTC full-sample correlation with US Large Core: {btc_spy_corr:.2f}.")
-            parts.append(
-                f"Highest sleeve: {highest_sleeve} ({highest_val:.2f}); "
-                f"lowest: {lowest_sleeve} ({lowest_val:.2f})."
-            )
-            if not np.isnan(fi_corr):
-                parts.append(f"Core Fixed Income: {fi_corr:.2f}.")
-            result["corr_prose"] = " ".join(parts)
+            fig_corr = correlation_bars(corr.reindex(ae.sleeve_names()), height=290)
+            fig_corr.update_layout(margin=dict(l=130, r=20, t=8, b=40),
+                                   font=dict(family="sans-serif", size=9, color="#333"))
+            result["corr_chart_b64"] = _chart_b64(fig_corr, 700, 290)
+            result["corr_prose"] = _correlation_prose(corr)
     except Exception:
         result["unavailable"].append("correlation")
 
