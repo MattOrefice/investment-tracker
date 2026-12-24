@@ -2,7 +2,7 @@
 
 Accounts are keyed by pseudonym; raw Fidelity account numbers are never
 stored or joined on (ingestion resolves them to pseudonyms). UI code renders
-display_name via get_account_display() and never surfaces the join key.
+display_name and never surfaces the join key.
 """
 from pathlib import Path
 
@@ -10,6 +10,10 @@ import pandas as pd
 
 from src.ingestion.fidelity import is_pending_activity
 
+# Fidelity's reported returns are typed in by hand, in private/ (gitignored). The files of
+# the same names in data/seed/ hold made-up figures that only show the format: the page
+# read those, and printed them under "Returns as reported by Fidelity".
+RETURNS_DIR = Path(__file__).resolve().parent.parent / "private"
 _PERF_COLS  = ["account_pseudonym", "return_type", "period", "return_pct", "si_start_date", "source"]
 _BENCH_COLS = ["benchmark_name", "period", "return_pct", "as_of_range", "source"]
 _PERF_PERIODS = ("1M", "3M", "YTD", "1Y", "3Y", "5Y", "SI")
@@ -455,6 +459,18 @@ def household_summary(
 
 # ── Presentation helpers (used by Household View page) ────────────────────────
 
+# A sleeve's standing against its target, as the drift table prints it.
+_STATUS_LABEL = {"no_exposure": "none held", "on_target": "on target",
+                 "underweight": "underweight", "overweight": "overweight"}
+
+# Account tax treatments and managers, as a table prints them.
+TAX_TREATMENT_LABEL = {
+    "taxable": "Taxable", "roth_ira": "Roth IRA", "traditional_ira": "Traditional IRA",
+    "workplace_plan": "Workplace plan", "hsa": "HSA", "other": "Other",
+}
+MANAGED_BY_LABEL = {"self": "Self", "external": "Advisor"}
+
+
 def build_drift_table(
     alloc_df: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -476,7 +492,7 @@ def build_drift_table(
         "Actual ($)":  saa["dollar_value"].round(0).astype(int),
         "Target (%)":  (saa["target_weight"] * 100).round(1),
         "Drift (pp)":  saa["drift_pp"].round(1),
-        "Rationale":   saa["rationale"],
+        "Status":      saa["rationale"].map(_STATUS_LABEL).fillna(saa["rationale"]),
     })
     off_tbl = pd.DataFrame({
         "Sleeve":          off["sleeve"].map(sleeve_display_name),
@@ -577,7 +593,7 @@ def build_strategic_comparison() -> pd.DataFrame:
         ("Fixed income role",     "Duration ballast (Treasury + TIPS)",         "Yield generation (credit, floating, HY)"),
         ("Fixed income duration", "Intermediate Treasury + TIPS",               "Mixed; mostly credit-spread risk"),
         ("Real assets",           "Strategic 10% (commodities + REIT)",         "Token gestures (gold + REIT)"),
-        ("Thematic",              "None (Phase 10 Asset Eval declined Bitcoin)", "Many small positions across themes"),
+        ("Thematic",              "None (Bitcoin was evaluated and declined)", "Many small positions across themes"),
         ("Single stocks",         "None",                                       "One position (employer stock)"),
         ("Active management",     "None",                                       "Hedged equity, multi-sector FI and GAOSX"),
         ("Tax-location",          "Designed-in",                                "Not the priority"),
@@ -1232,27 +1248,35 @@ def build_location_register(
 
 # ── Concentration panel ────────────────────────────────────────────────────────
 
+# A fund family by the words Fidelity's export prints for it, in the order they are tried.
+_ISSUER_WORDS = (
+    ("Vanguard", ("VANGUARD",)),
+    ("iShares / BlackRock", ("ISHARES", "BLACKROCK")),
+    ("JPMorgan", ("JPMORGAN", "JP MORGAN", "J.P. MORGAN", "J P MORGAN")),
+    ("Fidelity", ("FIDELITY",)),
+    ("Capital Group / American Funds", ("AMERICAN FUNDS",)),
+    ("Avantis", ("AVANTIS",)),
+    ("Schwab", ("SCHWAB",)),
+    ("Invesco", ("INVESCO",)),
+    ("State Street / SPDR", ("SPDR", "STATE STREET")),
+    ("Innovator", ("INNOVATOR",)),
+    ("Dimensional", ("DIMENSIONAL",)),
+    ("First Trust", ("FIRST TR",)),
+    ("Global X", ("GLOBAL X",)),
+    ("WisdomTree", ("WISDOMTREE",)),
+    ("ARK", ("ARK ETF",)),
+)
+_FIDELITY_CASH = ("SPAXX", "FDRXX", "FCASH")          # printed as "HELD IN MONEY MARKET"
+
+
 def _infer_issuer(description: str, symbol: str) -> str:
     """Infer fund family / issuer from holding description or symbol."""
     desc = str(description).upper()
-    if "VANGUARD" in desc:
-        return "Vanguard"
-    if "ISHARES" in desc or "BLACKROCK" in desc:
-        return "iShares / BlackRock"
-    if "JPMORGAN" in desc or "JP MORGAN" in desc or "J.P. MORGAN" in desc:
-        return "JPMorgan"
-    if "FIDELITY" in desc:
+    if str(symbol).rstrip("*") in _FIDELITY_CASH or desc.startswith("FID "):
         return "Fidelity"
-    if "AVANTIS" in desc:
-        return "Avantis"
-    if "SCHWAB" in desc:
-        return "Schwab"
-    if "INVESCO" in desc:
-        return "Invesco"
-    if "SPDR" in desc or "STATE STREET" in desc:
-        return "State Street / SPDR"
-    if "INNOVATOR" in desc:
-        return "Innovator"
+    for issuer, words in _ISSUER_WORDS:
+        if any(w in desc for w in words):
+            return issuer
     return "Other"
 
 
@@ -1303,7 +1327,7 @@ def build_issuer_concentration(
     Columns: Issuer, $ Total, % of Household
 
     The pending-activity line is cash with no issuer: it counts in the household
-    total and in no issuer's (#705).
+    total and in no issuer's (#705). What no family is named for ranks last, as "Other".
     """
     total_aum = float(positions_df["current_value"].sum())
     positions_df = positions_df[~positions_df["symbol"].map(is_pending_activity)]
@@ -1323,7 +1347,9 @@ def build_issuer_concentration(
         df.groupby("issuer")["current_value"]
         .sum()
         .reset_index()
-        .sort_values("current_value", ascending=False)
+        # "Other" is every family _infer_issuer does not name, not an issuer: it ranks last.
+        .assign(unnamed=lambda d: d["issuer"] == "Other")
+        .sort_values(["unnamed", "current_value"], ascending=[True, False])
         .head(n)
         .reset_index(drop=True)
     )
@@ -1396,7 +1422,7 @@ def methodology_note_markdown() -> str:
 
 
 def load_household_performance(csv_path) -> pd.DataFrame:
-    """Load manually-entered Fidelity performance figures from seed CSV.
+    """Load manually-entered Fidelity performance figures (RETURNS_DIR, or the sample).
 
     Returns a tidy DataFrame with columns:
         account_pseudonym, return_type, period, return_pct, si_start_date, source
@@ -1474,7 +1500,7 @@ def build_performance_table(
     })
     result["Managed By"] = (
         result["Managed By"]
-        .map({"self": "Self", "external": "Advisor"})
+        .map(MANAGED_BY_LABEL)
         .fillna(result["Managed By"])
     )
 
@@ -1489,7 +1515,7 @@ def build_performance_table(
     # Format return columns: "+N.NN%" or "—" for NaN
     for col in ("1M", "3M", "YTD", "1Y", "3Y", "5Y", "Since Inception"):
         result[col] = result[col].apply(
-            lambda x: "—" if (x is None or (isinstance(x, float) and pd.isna(x))) else f"+{x:.2f}%"
+            lambda x: "—" if (x is None or (isinstance(x, float) and pd.isna(x))) else f"{x:+.2f}%"
         )
     result["SI Start"] = result["SI Start"].apply(
         lambda x: "—" if (x is None or (isinstance(x, float) and pd.isna(x))) else str(x)
@@ -1498,8 +1524,15 @@ def build_performance_table(
     return result[["Account", "Managed By", "1M", "3M", "YTD", "1Y", "3Y", "5Y", "Since Inception", "SI Start"]]
 
 
+def accounts_without_returns(performance_table: pd.DataFrame) -> "list[str]":
+    """The accounts build_performance_table shows a dash for in every period."""
+    periods = ["1M", "3M", "YTD", "1Y", "3Y", "5Y", "Since Inception"]
+    blank = (performance_table[periods] == "—").all(axis=1)
+    return list(performance_table.loc[blank, "Account"])
+
+
 def load_household_benchmarks(csv_path) -> pd.DataFrame:
-    """Load household-vs-benchmark comparison data from seed CSV.
+    """Load household-vs-benchmark comparison data (RETURNS_DIR, or the sample).
 
     Returns a DataFrame with columns:
         benchmark_name, period, return_pct, as_of_range, source

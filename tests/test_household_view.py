@@ -500,3 +500,27 @@ def test_a_negative_return_keeps_its_own_sign():
     tbl = build_benchmark_table(pd.DataFrame(
         {"benchmark_name": ["A", "B", "C"], "return_pct": [-3.1, 4.0, float("nan")]}))
     assert list(tbl["1Y Return"]) == ["-3.10%", "+4.00%", "—"]
+
+
+@pytest.mark.parametrize("symbol, description, issuer", [
+    ("RFUTX", "American Funds 2060 Target Date Retirement Fd;R6", "Capital Group / American Funds"),
+    ("JEPQ", "J P MORGAN EXCHANGE TRADED FD NASDAQ EQT PREM", "JPMorgan"),
+    ("CIBR", "FIRST TR EXCHANGE TRADED FD II NASDAQ CYB ETF", "First Trust"),
+    ("BOTZ", "GLOBAL X FDS RBTCS ARTFL INTE", "Global X"),
+    ("SPAXX", "HELD IN MONEY MARKET", "Fidelity"),
+    ("31564E540", "FID FRDM INX 2065 T", "Fidelity"),
+    ("XYZ", "EXAMPLE CORP COM USD0.01", "Other"),
+])
+def test_an_issuer_is_read_from_the_words_the_export_prints(symbol, description, issuer):
+    from src.household import _infer_issuer
+    assert _infer_issuer(description, symbol) == issuer
+
+
+def test_what_has_no_named_issuer_ranks_last():
+    """"Other" led the table with nearly half the household: it held the largest single
+    fund, whose family the function did not know."""
+    from src.household import build_issuer_concentration
+    pos = pd.DataFrame({"symbol": ["X", "VOO", "IWB"], "current_value": [900.0, 50.0, 100.0],
+                        "description": ["UNKNOWN COMPANY", "VANGUARD S&P 500", "ISHARES RUSSELL 1000"]})
+    assert list(build_issuer_concentration(pos)["Issuer"]) == [
+        "iShares / BlackRock", "Vanguard", "Other"]

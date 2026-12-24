@@ -91,6 +91,10 @@
 - private/account_map.json is required for personal-mode Fidelity ingest
   (maps raw account numbers to pseudonyms). Gitignored — copy manually
   between machines, never commit.
+- private/household_performance.csv and private/household_benchmarks.csv hold
+  the returns the Household View prints, typed in from Fidelity. Without them
+  it says none are on file. Their namesakes in data/seed/ are made up and
+  only show the format.
 
 ## Tests
 - Live-data tests (FRED etc.) are marked @pytest.mark.live_data

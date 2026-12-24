@@ -1,7 +1,7 @@
-# SYNTHETIC illustrative household-vs-benchmark figures for the public demo -- NOT
-# real returns. Structure mirrors a Fidelity Performance-tab comparison; every value
-# is a made-up round number, ordered so the household lands between bond and equity
-# benchmarks (the narrative the page tells) without shipping a real track record.
+# SYNTHETIC illustrative household-vs-benchmark figures -- NOT real returns. Structure
+# mirrors a Fidelity Performance-tab comparison; every value is a made-up round number.
+# This file only shows the format: the Household View reads
+# private/household_benchmarks.csv, a copy of it holding the real figures.
 # All figures are 1-year trailing, period 2025-06-01 to 2026-05-31.
 benchmark_name,period,return_pct,as_of_range,source
 Household (time-weighted),1Y,12.00,2025-06-01 to 2026-05-31,Illustrative
