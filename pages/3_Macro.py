@@ -1439,7 +1439,7 @@ with col:
         ))
         _add_current_annotation(
             fig_rv, current_rv_bp,
-            f"Current {current_rv_bp:.0f} bp ({_ordinal(rv_pctile_w)} pct, {rv_scope_short})",
+            f"Current {current_rv_bp:.0f} bps ({_ordinal(rv_pctile_w)} pct, {rv_scope_short})",
         )
         _apply_style(fig_rv)
         fig_rv.update_yaxes(title_text="Annualized vol (bp)")
@@ -1448,8 +1448,8 @@ with col:
             _yr[0] = max(0.0, _yr[0])
             fig_rv.update_yaxes(range=_yr)
         st.plotly_chart(fig_rv, width='stretch')
-        st.metric("Rate Volatility (10Y Realized)", f"{current_rv_bp:.0f} bp")
-        _reading("10-year rate volatility", f"{current_rv_bp:.0f} bp", rv_pctile_w, rv_scope,
+        st.metric("Rate Volatility (10Y Realized)", f"{current_rv_bp:.0f} bps")
+        _reading("10-year rate volatility", f"{current_rv_bp:.0f} bps", rv_pctile_w, rv_scope,
                  rate_vol_21.index[-1], daily=True)
         st.caption(
             f"As of {rv_as_of} · {_ordinal(rv_pctile_w)} percentile of {rv_scope}  \n"

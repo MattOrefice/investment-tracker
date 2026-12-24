@@ -57,8 +57,8 @@ def test_a_credit_grade_names_no_cause(series, pctile) -> None:
 @pytest.mark.parametrize("pctile, level", [(85, "elevated"), (67, "moderate"), (12, "low")])
 def test_rate_volatility_says_its_grade_and_a_months_move(pctile, level) -> None:
     text = macro.rate_vol_reading(86.0, pctile, "the 10Y window")
-    assert text.startswith(f"Rate volatility at 86 bp (annualized) is {level}, at the ")
-    assert text.endswith("a month's move in the 10-year yield is about 25 bp.")   # 86 / √12
+    assert text.startswith(f"Rate volatility at 86 bps (annualized) is {level}, at the ")
+    assert text.endswith("a month's move in the 10-year yield is about 25 bps.")   # 86 / √12
 
 
 def test_a_negative_ecy_says_equities_yield_less_than_tips() -> None:

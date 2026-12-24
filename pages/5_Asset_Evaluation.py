@@ -547,15 +547,15 @@ with col:
         hi_lo_note = (f"The highest is with {highest_sleeve} ({_c(highest_val, '+')}) and the "
                       f"lowest with {lowest_sleeve} ({_c(lowest_val, '+')}). ")
 
+        # The figure, with no reading of it: "is near zero, which is consistent with
+        # Bitcoin offering some diversification relative to duration" printed whatever
+        # the correlation was (#425). Named once: as the lowest it was printed twice.
         fi_note = ""
-        if not np.isnan(fi_corr):
-            # The figure, with no reading of it: "is near zero, which is consistent with
-            # Bitcoin offering some diversification relative to duration" printed whatever
-            # the correlation was (#425).
-            fi_note = (
-                f"The Core Fixed Income correlation is {_c(fi_corr)}. As a full-sample "
-                "figure, it says nothing about behavior during equity stress. "
-            )
+        if (not np.isnan(fi_corr)
+                and "Core Fixed Income" not in (highest_sleeve, lowest_sleeve)):
+            fi_note = f"The Core Fixed Income correlation is {_c(fi_corr)}. "
+        fi_note += ("A full-sample correlation says nothing about behavior during equity "
+                    "stress, which sections 8 and 9 read. ")
 
         ra_note = ""
         if not np.isnan(ra_corr):

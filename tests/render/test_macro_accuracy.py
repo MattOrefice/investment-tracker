@@ -134,7 +134,7 @@ def test_gdp_is_labelled_by_its_quarter(macro_page):
 def test_rate_volatility_is_in_basis_points(macro_page):
     at, texts = macro_page
     rv = next(m for m in at.metric if m.label == "Rate Volatility (10Y Realized)")
-    assert str(rv.value).endswith(" bp") and "%" not in str(rv.value)
+    assert str(rv.value).endswith(" bps") and "%" not in str(rv.value)
     assert _any(texts, "Rate volatility at ") and not _any(texts, "% (annualized) is")
 
 

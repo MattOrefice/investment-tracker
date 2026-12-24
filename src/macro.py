@@ -1065,10 +1065,10 @@ def rate_vol_reading(annualized_bp: float, pctile: float, scope: str) -> str:
     carry, bid-ask spreads and active managers, which this series does not measure."""
     from src.prose_helpers import percentile_ordinal
     level = "elevated" if pctile > 70 else "moderate" if pctile > 30 else "low"
-    return (f"Rate volatility at {annualized_bp:.0f} bp (annualized) is {level}, at the "
+    return (f"Rate volatility at {annualized_bp:.0f} bps (annualized) is {level}, at the "
             f"{percentile_ordinal(pctile)} percentile of {scope}. At that pace, one standard "
             f"deviation of a month's move in the 10-year yield is about "
-            f"{annualized_bp / 12 ** 0.5:.0f} bp.")
+            f"{annualized_bp / 12 ** 0.5:.0f} bps.")
 
 
 def credit_reading(series: str, current_bps: float, pctile: float, since: str,

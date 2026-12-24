@@ -77,10 +77,16 @@ def test_the_page_ends_with_its_conclusion(page):
 
 
 def test_5b_states_the_bond_correlation_without_a_reading(page):
-    _, markdown, _ = page
+    at, markdown, _ = page
     text = " ".join(markdown)
-    assert re.search(r"The Core Fixed Income correlation is -?\d\.\d\d\. As a full-sample "
-                     r"figure, it says nothing about behavior during equity stress\.", text)
+    paragraph = next(t for t in markdown if "correlation with US Large Core since 2018" in t)
+    assert ("A full-sample correlation says nothing about behavior during equity stress, "
+            "which sections 8 and 9 read.") in paragraph
+    headings = [h.value for h in at.subheader]
+    assert "8. Drawdown Sensitivity" in headings
+    assert "9. Regime-Conditional Correlation" in headings
+    # Named once, whether it is the lowest or has a sentence of its own: it had both.
+    assert paragraph.count("Core Fixed Income") == 1, paragraph
     assert "which is consistent with Bitcoin offering some diversification" not in text
 
 
