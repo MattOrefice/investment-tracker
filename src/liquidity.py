@@ -164,8 +164,13 @@ def build_liquidity_ladder(
             "10% penalty + ordinary income on the whole withdrawal if before 59½")
     eg, _ = compute_embedded_gain(positions_df)
 
+    # One row an account and symbol, as the gains above are: the export prints a holding on
+    # two lines when part of it is on margin, and each line then owed the whole gain's tax.
+    held = positions_df.groupby(["pseudonym", "symbol"], as_index=False, sort=False)[
+        "current_value"].sum()
+
     merged = (
-        positions_df
+        held
         .merge(accounts_df[["pseudonym", "tax_treatment", "display_name"]], on="pseudonym", how="left")
         .merge(eg[["pseudonym", "symbol", "embedded_gain", "cost_basis", "gain_pct"]],
                on=["pseudonym", "symbol"], how="left")

@@ -193,6 +193,18 @@ def test_within_a_tier_the_order_is_cost_per_dollar_as_the_sell_plans_is():
     assert list(picks["symbol"]) == ["LARGE_CHEAP", "SMALL_DEAR"]
 
 
+def test_a_holding_on_two_lines_owes_its_gains_tax_once():
+    """The export prints a holding on two lines when part of it is on margin."""
+    accounts = pd.DataFrame([
+        {"pseudonym": "tax", "tax_treatment": "taxable", "display_name": "Taxable"}])
+    line = {"pseudonym": "tax", "symbol": "FUND", "cost_basis_total": 500.0}
+    positions = pd.DataFrame([{**line, "current_value": 1000.0, "total_gain_loss": 500.0},
+                              {**line, "current_value": 800.0, "total_gain_loss": 300.0}])
+    lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE)
+    assert lad["value"].tolist() == [1800.0] and lad["embedded_gain"].tolist() == [800.0]
+    assert lad["cost_to_cash"].tolist() == pytest.approx([800.0 * ltcg_rate(SYNTHETIC_TAX_PROFILE)])
+
+
 def test_liquidity_taxable_ranks_before_roth_basis_at_equal_cost():
     """Within a cost_to_cash tie in Tier 1, taxable holdings must sort AHEAD of the
     Roth contribution-basis tranche — not behind it just because the Roth tranche
