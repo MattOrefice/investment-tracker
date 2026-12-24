@@ -317,8 +317,7 @@ class TestBenchmarkAttributionSnapshot:
             "The active return intercept is statistically significant at the 5% level: a "
             "positive return after accounting for both the SAA benchmark and residual style "
             "exposures. "
-            "The regression table and the Interpretation section below give the full "
-            "alpha estimate with its confidence interval."
+            "The next paragraph gives the estimate with its confidence interval."
         )
         assert result == expected
 

@@ -2291,13 +2291,11 @@ def build_benchmark_prose(
     if bhb_period_label:
         _bf_clause = f"the Brinson-Fachler attribution {bhb_location} covers {bhb_period_label}"
     else:
-        _bf_clause = (
-            f"the Brinson-Fachler attribution {bhb_location} uses a report-period "
-            f"(single-quarter) window"
-        )
+        _bf_clause = (f"the Brinson-Fachler attribution {bhb_location} covers the window "
+                      "selected there")
     out.append(
         f"Note: this regression covers the since-inception window; {_bf_clause}. "
-        f"The top selection drivers differ by design, reflecting the longer window captured here."
+        "They read different spans, so their figures differ."
     )
 
     return out
@@ -2427,8 +2425,7 @@ def interpret_benchmark_attribution(result: dict) -> str:
         alpha_sentence = (
             f"The active return intercept is {significance_label(t_alpha)}: a {alpha_dir} "
             "return after accounting for both the SAA benchmark and residual style exposures. "
-            "The regression table and the Interpretation section below give the full "
-            "alpha estimate with its confidence interval."
+            "The next paragraph gives the estimate with its confidence interval."
         )
     else:
         alpha_sentence = (

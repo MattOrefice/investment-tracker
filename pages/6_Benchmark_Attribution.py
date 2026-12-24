@@ -96,24 +96,6 @@ with col:
         )
         st.stop()
 
-    # ── Factor definitions panel ─────────────────────────────────────────────
-    with st.container(border=True):
-        st.markdown("**Factor Definitions**")
-        st.markdown(
-            "| Factor | Definition |\n"
-            "|--------|------------|\n"
-            "| **Bench-RF** | Custom SAA-target-weighted blended benchmark excess return (vs risk-free) |\n"
-            "| **HML** | High Minus Low: value minus growth (Fama-French) |\n"
-            "| **SMB** | Small Minus Big: small-cap minus large-cap returns |\n"
-            "| **RMW** | Robust Minus Weak: high-profitability minus low-profitability |"
-        )
-        st.caption(
-            "This regression isolates *residual style tilts beyond the SAA policy benchmark*. "
-            "It is a selection-and-intra-sleeve-tilt model; the Brinson-Fachler "
-            "allocation/selection decomposition is on the Performance page."
-        )
-    st.divider()
-
     _BENCH_FACTORS = ["Bench-RF", "HML", "SMB", "RMW"]
 
     # ── Regression table ──────────────────────────────────────────────────────
@@ -169,7 +151,6 @@ with col:
            "Performance page." if _price_date else
            "The Performance page shows the latest stored prices.")
     )
-    st.caption(interpret_benchmark_attribution(result))
 
     st.divider()
 
@@ -195,10 +176,29 @@ with col:
         st.warning(benchmark_gap_notice(_bf_benchmark_gaps))
 
     st.subheader("Interpretation")
-    for sentence in build_benchmark_prose(result, bhb_top_selection=_bhb_top):
+    # What the table means, then the alpha's estimate and interval. The report's first
+    # paragraph lists the table's figures again, and the page does not repeat it.
+    st.write(interpret_benchmark_attribution(result))
+    for sentence in build_benchmark_prose(result, bhb_top_selection=_bhb_top)[1:]:
         st.write(sentence)
 
     st.divider()
+
+    # ── Factor definitions panel ─────────────────────────────────────────────
+    with st.container(border=True):
+        st.markdown("**Factor Definitions**")
+        st.markdown(
+            "| Factor | Definition |\n"
+            "|--------|------------|\n"
+            "| **Bench-RF** | The custom blended benchmark's return, at the SAA targets, less the risk-free rate |\n"
+            "| **HML** | High Minus Low: value minus growth (Fama-French) |\n"
+            "| **SMB** | Small Minus Big: small-cap minus large-cap returns |\n"
+            "| **RMW** | Robust Minus Weak: high-profitability minus low-profitability |"
+        )
+        st.caption(
+            "The regression isolates style tilts beyond the SAA policy benchmark's own. The "
+            "Brinson-Fachler split into allocation and selection is on the Performance page."
+        )
 
     # ── Methodology ───────────────────────────────────────────────────────────
     with st.expander("Methodology & Disclosure", expanded=False):
@@ -209,10 +209,8 @@ with col:
             "where SE_bps = HAC standard error of the intercept × 252 × 10,000. "
             "HAC SEs are authoritative: they correct for daily return autocorrelation. "
             "The CI applies to alpha only, not to factor betas. "
-            "A wide CI at this sample length reflects parameter uncertainty, "
-            f"not a methodological failure: the point estimate is unbiased, and the interval "
-            f"is wide because {result['T']} observations is a short window for risk-adjusted "
-            "return inference."
+            f"A wide CI reflects the sample: {result['T']} trading days is short for judging "
+            "a risk-adjusted return."
         )
         st.caption(
             f"Portfolio returns: the portfolio value series ({valuation_basis()[0]}). "
