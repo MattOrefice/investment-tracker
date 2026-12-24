@@ -48,6 +48,7 @@ from src.household import (
     build_benchmark_table,
     household_benchmark_sentence,
     accounts_without_returns,
+    ReturnsFileError,
     MANAGED_BY_LABEL,
     TAX_TREATMENT_LABEL,
 )
@@ -402,8 +403,17 @@ col = st.container()
 with col:
     st.subheader("Account Performance")
 
-    _perf_df = load_household_performance(_PERF_CSV)
-    if _perf_df.empty:
+    def _returns(load, path):
+        """(The file's returns, why they cannot be used or None.)"""
+        try:
+            return load(path), None
+        except ReturnsFileError as exc:
+            return pd.DataFrame(), str(exc)
+
+    _perf_df, _perf_problem = _returns(load_household_performance, _PERF_CSV)
+    if _perf_problem:
+        st.warning(escape_md(_perf_problem))
+    elif _perf_df.empty:
         st.info(
             "No returns are on file. To fill this section, copy "
             "`data/seed/household_performance.csv` and `data/seed/household_benchmarks.csv` "
@@ -431,19 +441,21 @@ with col:
             + (f" None on file for {and_list(_no_returns)}." if _no_returns else "")
         )
 
-        _bench_df = load_household_benchmarks(_BENCH_CSV)
-        _bench_tbl = build_benchmark_table(_bench_df)
-        if not _bench_tbl.empty:
+        _bench_df, _bench_problem = _returns(load_household_benchmarks, _BENCH_CSV)
+        if _bench_problem:
+            st.warning(escape_md(_bench_problem))
+        elif not _bench_df.empty:
             _spans = " and ".join(_bench_df["as_of_range"].dropna().astype(str).unique())
             st.markdown(f"**Household vs. benchmarks, one year ({_spans})**")
+            _bench_tbl = build_benchmark_table(_bench_df)
             st.dataframe(_bench_tbl, height="content", width="stretch", hide_index=True,
                          column_config=figures_right(_bench_tbl))
-        # Every figure, and which side of each index the household landed on, is read from
-        # the file: no return is typed in a tracked one.
-        _bench_read = household_benchmark_sentence(
-            dict(zip(_bench_df["benchmark_name"], _bench_df["return_pct"])))
-        if _bench_read:
-            st.markdown(_bench_read)
+            # Every figure, and which side of each index the household landed on, is read
+            # from the file: no return is typed in a tracked one.
+            _bench_read = household_benchmark_sentence(
+                dict(zip(_bench_df["benchmark_name"], _bench_df["return_pct"])))
+            if _bench_read:
+                st.markdown(_bench_read)
     st.divider()
 
 # ── Concentration ──────────────────────────────────────────────────────────────

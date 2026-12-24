@@ -211,6 +211,13 @@ with col:
             "neither is modeled. Pre-tax accounts remain locked (10% penalty + ordinary "
             "income) before 59½."
         )
+    elif _profile.get("problem"):
+        st.warning(escape_md(
+            "The Roth entries in `private/personal_profile.json` could not be read "
+            f"({_profile['problem']}), so the **whole Roth is shown as locked (Tier 3)**. "
+            "`date_of_birth` is a date written as 1990-01-31, and `roth_contribution_basis` "
+            "is a number."
+        ))
     else:
         st.info(
             "No Roth contribution basis is configured, so the **whole Roth is shown as "

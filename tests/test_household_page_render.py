@@ -67,6 +67,19 @@ def test_with_one_it_prints_that_files_figures_with_their_signs(
     assert "The household returned +12.00% over the year: it trailed S&P 500" in said
 
 
+def test_a_returns_file_it_cannot_use_is_not_called_missing(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    returns = tmp_path / "private"
+    returns.mkdir()
+    (returns / "household_performance.csv").write_text("account,return\nacct_01,1.0\n",
+                                                       encoding="utf-8")
+    at = _page(monkeypatch, tmp_path, bootstrapped_book, returns)
+    assert "No returns are on file." not in _said(at)
+    assert [w.value for w in at.warning] == [
+        "`private/household_performance.csv` has no column named account_pseudonym, "
+        "return_type, period, return_pct, si_start_date, and source."]
+
+
 def test_its_counts_are_counted_and_its_codes_are_words(
         monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
     at = _page(monkeypatch, tmp_path, bootstrapped_book, tmp_path / "nothing_here")

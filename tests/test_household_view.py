@@ -319,6 +319,40 @@ def test_load_performance_missing_file_returns_empty_df(tmp_path):
     ]
 
 
+def _returns_csv(tmp_path, text: str, name="household_performance.csv", encoding="utf-8"):
+    folder = tmp_path / "private"
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(text, encoding=encoding)
+    return folder / name
+
+
+_PERF_HEAD = "account_pseudonym,return_type,period,return_pct,si_start_date,source\n"
+
+
+@pytest.mark.parametrize("text, why", [
+    ("account,return_type,period,return_pct,si_start_date,source\nacct_01,TWR,1M,1.0,,x\n",
+     "`private/household_performance.csv` has no column named account_pseudonym."),
+    (_PERF_HEAD + "acct_01,TWR,1M,1.0,,x\nacct_01,TWR,3M,n/m,,x\n",
+     "`private/household_performance.csv` holds a return that is not a number: n/m."),
+    ("# only comments\n", "`private/household_performance.csv` could not be read as a CSV file"),
+])
+def test_a_returns_file_that_cannot_be_used_says_why(tmp_path, text, why):
+    """It read as an empty one, so a file with one wrong heading left the page saying that
+    no returns were on file."""
+    from src.household import ReturnsFileError, load_household_performance
+    with pytest.raises(ReturnsFileError) as err:
+        load_household_performance(_returns_csv(tmp_path, text))
+    assert str(err.value).startswith(why)
+
+
+def test_a_returns_file_saved_by_excel_with_percent_signs_reads(tmp_path):
+    from src.household import load_household_performance
+    path = _returns_csv(tmp_path, _PERF_HEAD + "acct_01,TWR,1M,+1.25%,,x\nacct_01,TWR,3M,-3.1%,,x\n"
+                                               "acct_01,TWR,YTD,--,,x\n", encoding="utf-8-sig")
+    got = load_household_performance(path)["return_pct"].tolist()
+    assert got[:2] == [1.25, -3.1] and pd.isna(got[2])
+
+
 def test_load_performance_seed_file_row_count():
     from src.household import load_household_performance
     df = load_household_performance(_PERF_CSV)

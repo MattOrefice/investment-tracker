@@ -98,12 +98,14 @@ def is_qualified_age(dob: date | None, as_of: date) -> bool:
 def load_roth_profile(is_demo: bool, as_of: date) -> dict:
     """Return the Roth profile for the liquidity model:
         {roth_contribution_basis: float, date_of_birth: date|None,
-         is_qualified_age: bool, source: str}
+         is_qualified_age: bool, source: str, problem: str|None}
 
     Demo mode returns the synthetic constants above. Personal mode reads
     private/personal_profile.json (keys: ``date_of_birth`` ISO string,
     ``roth_contribution_basis`` number); a missing or unparseable file returns a
     zero basis / None DOB (graceful — the whole Roth stays locked, as before).
+    ``problem`` is why an entry that is there could not be read, else None: without it a
+    mistyped date read as if nothing had been entered.
     ``is_qualified_age`` is computed from the DOB against ``as_of``.
     """
     if is_demo:
@@ -113,7 +115,10 @@ def load_roth_profile(is_demo: bool, as_of: date) -> dict:
             "date_of_birth": dob,
             "is_qualified_age": is_qualified_age(dob, as_of),
             "source": "demo-synthetic",
+            "problem": None,
         }
+
+    problem = None
 
     if _PROFILE_PATH.exists():
         try:
@@ -126,17 +131,19 @@ def load_roth_profile(is_demo: bool, as_of: date) -> dict:
                 "date_of_birth": dob,
                 "is_qualified_age": is_qualified_age(dob, as_of),
                 "source": "private/personal_profile.json",
+                "problem": None,
             }
-        except Exception:
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
             # Malformed file: fall through to the safe zero-basis default rather
             # than raising and taking the whole page down.
-            pass
+            problem = str(exc)
 
     return {
         "roth_contribution_basis": 0.0,
         "date_of_birth": None,
         "is_qualified_age": False,
-        "source": "absent",
+        "source": "invalid" if problem else "absent",
+        "problem": problem,
     }
 
 

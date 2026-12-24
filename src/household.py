@@ -9,6 +9,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.ingestion.fidelity import is_pending_activity
+from src.prose_helpers import and_list
 
 # Fidelity's reported returns are typed in by hand, in private/ (gitignored). The files of
 # the same names in data/seed/ hold made-up figures that only show the format: the page
@@ -1421,6 +1422,36 @@ def methodology_note_markdown() -> str:
 """
 
 
+class ReturnsFileError(ValueError):
+    """A returns file that is there and cannot be used. The message says which file and why,
+    as the Household View prints it."""
+
+
+def _returns_file(csv_path, columns: "list[str]") -> pd.DataFrame:
+    """The hand-typed returns file at ``csv_path``, in ``columns``: empty when there is no
+    file. "12.3%" reads as 12.3, since the figures are copied from a page that prints them
+    that way. A file that cannot be used raises: it used to read as if there were none, so
+    one wrong heading left the page saying that no returns were on file."""
+    p = Path(csv_path)
+    if not p.exists():
+        return pd.DataFrame(columns=columns)
+    name = f"`{p.parent.name}/{p.name}`"
+    try:
+        df = pd.read_csv(p, comment="#", encoding="utf-8-sig")
+    except (OSError, ValueError) as exc:
+        raise ReturnsFileError(f"{name} could not be read as a CSV file: {exc}") from exc
+    missing = [c for c in columns if c not in df.columns]
+    if missing:
+        raise ReturnsFileError(f"{name} has no column named {and_list(missing)}.")
+    typed = df["return_pct"].astype("string").str.strip().replace({"": pd.NA, "--": pd.NA,
+                                                                   "—": pd.NA})
+    df["return_pct"] = pd.to_numeric(typed.str.rstrip("%"), errors="coerce").astype(float)
+    wrong = typed[typed.notna() & df["return_pct"].isna()]
+    if len(wrong):
+        raise ReturnsFileError(f"{name} holds a return that is not a number: {wrong.iloc[0]}.")
+    return df[columns].copy()
+
+
 def load_household_performance(csv_path) -> pd.DataFrame:
     """Load manually-entered Fidelity performance figures (RETURNS_DIR, or the sample).
 
@@ -1428,16 +1459,10 @@ def load_household_performance(csv_path) -> pd.DataFrame:
         account_pseudonym, return_type, period, return_pct, si_start_date, source
 
     Empty return_pct cells remain NaN — they are not-reported, not zero.
-    Tolerates missing file — returns an empty DataFrame with correct columns.
+    A missing file is an empty DataFrame with the columns; one that is there and cannot be
+    used raises ReturnsFileError.
     """
-    p = Path(csv_path)
-    if not p.exists():
-        return pd.DataFrame(columns=_PERF_COLS)
-    try:
-        df = pd.read_csv(p, comment="#")
-        return df[_PERF_COLS].copy()
-    except Exception:
-        return pd.DataFrame(columns=_PERF_COLS)
+    return _returns_file(csv_path, _PERF_COLS)
 
 
 def build_performance_table(
@@ -1537,16 +1562,10 @@ def load_household_benchmarks(csv_path) -> pd.DataFrame:
     Returns a DataFrame with columns:
         benchmark_name, period, return_pct, as_of_range, source
 
-    Tolerates missing file — returns empty DataFrame with correct columns.
+    A missing file is an empty DataFrame with the columns; one that is there and cannot be
+    used raises ReturnsFileError.
     """
-    p = Path(csv_path)
-    if not p.exists():
-        return pd.DataFrame(columns=_BENCH_COLS)
-    try:
-        df = pd.read_csv(p, comment="#")
-        return df[_BENCH_COLS].copy()
-    except Exception:
-        return pd.DataFrame(columns=_BENCH_COLS)
+    return _returns_file(csv_path, _BENCH_COLS)
 
 
 def build_benchmark_table(benchmarks_df: pd.DataFrame) -> pd.DataFrame:
@@ -1576,7 +1595,6 @@ def household_benchmark_sentence(returns: "dict[str, float]") -> "str | None":
     equity benchmarks ... while exceeding both bond benchmarks", "and it does") around
     figures from the file, so a file with another result would have been contradicted, and
     a negative return printed "+-3.10%"."""
-    from src.prose_helpers import and_list
     names = _EQUITY_INDEXES + _BOND_INDEXES
     if any(pd.isna(returns.get(n)) for n in (_HOUSEHOLD_ROW, *names)):
         return None

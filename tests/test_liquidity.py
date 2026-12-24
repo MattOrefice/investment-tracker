@@ -11,6 +11,9 @@ import pytest
 from src.liquidity import build_liquidity_ladder, EARLY_WITHDRAWAL_PENALTY
 from src.location_config import ordinary_rate, ltcg_rate
 from tests.tax_profiles import SYNTHETIC_TAX_PROFILE
+from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
+    SYNTHETIC_RESIDENCE, _personal_page, bootstrapped_book,
+)
 
 
 # ── Combined-rate helpers must fail loud on an incomplete tax_profile ──────────
@@ -374,6 +377,42 @@ def test_personal_profile_income_is_read(monkeypatch, tmp_path):
     prof = pp.load_income_profile(is_demo=False)
     assert prof["ordinary_income"] == 123456.0 and prof["tax_year"] == 2027
     assert prof["source"] == "private/personal_profile.json"
+
+
+@pytest.mark.parametrize("body, problem", [
+    (None, None),                                              # no file: nothing was entered
+    ('{"date_of_birth": "1990-01-31", "roth_contribution_basis": 100}', None),
+    ('{"date_of_birth": "1/31/1990"}', "Invalid isoformat string: '1/31/1990'"),
+    ('{"roth_contribution_basis": "a lot"}', "could not convert string to float: 'a lot'"),
+])
+def test_a_roth_entry_that_cannot_be_read_is_not_called_absent(
+        monkeypatch, tmp_path, body, problem):
+    """A mistyped date read as if nothing had been entered, so the page asked for the
+    entry that was already there."""
+    from datetime import date
+    import src.personal_profile as pp
+    path = tmp_path / "personal_profile.json"
+    if body is not None:
+        path.write_text(body, encoding="utf-8")
+    monkeypatch.setattr(pp, "_PROFILE_PATH", path)
+    got = pp.load_roth_profile(is_demo=False, as_of=date(2026, 11, 2))
+    assert got["problem"] == problem
+    if problem:
+        assert got["source"] == "invalid" and got["roth_contribution_basis"] == 0.0
+
+
+def test_the_page_says_why_the_roth_entries_were_not_read(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    import src.personal_profile as pp
+    at, _copy = _personal_page(monkeypatch, bootstrapped_book, tmp_path, SYNTHETIC_RESIDENCE)
+    monkeypatch.setattr(pp, "load_roth_profile", lambda is_demo, as_of: {
+        "roth_contribution_basis": 0.0, "date_of_birth": None, "is_qualified_age": False,
+        "source": "invalid", "problem": "Invalid isoformat string: '1/31/1990'"})
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("could not be read (Invalid isoformat string: '1/31/1990')" in w.value
+               for w in at.warning)
+    assert not any("No Roth contribution basis is configured" in i.value for i in at.info)
 
 
 # ── Headroom is a budget, and unknown income must collapse it ──────────────────
