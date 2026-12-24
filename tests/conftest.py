@@ -335,6 +335,30 @@ def _no_live_marks_carried_between_tests(monkeypatch):
     monkeypatch.setattr(prices, "_LIVE_MARKS", {})
 
 
+def _forget_cached_pages() -> None:
+    """Drop what pages cached. Their loaders are keyed by date and not by the book behind
+    it, so a copy's figures would answer for the committed book."""
+    if "streamlit" in sys.modules:
+        import streamlit as st
+        st.cache_data.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_page_left_by_another_book(monkeypatch):
+    """A test that pointed the app at another book clears the pages' cache as it ends.
+
+    tests/render/test_coverage_markers_render.py renders Performance on a copy with
+    holdings unpriced. Its cached loads outlived it, and the next module in the same
+    process rendered the committed book from them: three checks failed in one order of
+    files and passed alone (December 2026). Asking for monkeypatch makes this end before
+    the patch is undone, so a changed DB_PATH can still be seen."""
+    import src.db as db
+    before = db.DB_PATH
+    yield
+    if db.DB_PATH != before:
+        _forget_cached_pages()
+
+
 @pytest.fixture(autouse=True)
 def _no_gap_fetch_failures_carried_between_tests():
     """Each test starts, and ends, with no failed gap fetch on record (#637).
@@ -1320,6 +1344,7 @@ def frozen_book_module(tmp_path_factory):
         pin_today(mp)
         yield point_at_frozen_book(mp, tmp_path_factory.mktemp("frozen_book"))
     unpin_leftovers()
+    _forget_cached_pages()
 
 
 @pytest.fixture(scope="module")
@@ -1329,3 +1354,4 @@ def frozen_clock_module():
         pin_today(mp)
         yield FROZEN_TODAY
     unpin_leftovers()
+    _forget_cached_pages()
