@@ -210,7 +210,7 @@ with col:
         )
 
     st.caption("Strategic positioning by dimension.")
-    st.dataframe(build_strategic_comparison(), height="content", use_container_width=True, hide_index=True)
+    st.dataframe(build_strategic_comparison(), height="content", width="stretch", hide_index=True)
     st.divider()
 
 # ── Toggles ────────────────────────────────────────────────────────────────────
@@ -334,7 +334,7 @@ with col:
     st.dataframe(
         saa_tbl.round({"Actual ($)": 0}),
         height="content",
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
@@ -351,7 +351,7 @@ with col:
     st.dataframe(
         off_tbl.round({"Actual ($)": 0}),
         height="content",
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
@@ -373,7 +373,7 @@ with col:
     st.dataframe(
         breakdown_df.round({"Total AUM ($)": 0}),
         height="content",
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "Total AUM ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
@@ -404,7 +404,7 @@ with col:
         accounts_df["pseudonym"].isin(positions_df["pseudonym"])
     ]
     _perf_tbl = build_performance_table(_perf_df, _active_accounts, return_type=_return_type)
-    st.dataframe(_perf_tbl, height="content", use_container_width=True, hide_index=True)
+    st.dataframe(_perf_tbl, height="content", width="stretch", hide_index=True)
     st.caption(
         "Returns as reported by Fidelity, not computed by this tool. "
         "Three accounts (Traditional IRA, HSA, secondary workplace plan) are not "
@@ -421,7 +421,7 @@ with col:
     _bench_df = load_household_benchmarks(_BENCH_CSV)
     _bench_tbl = build_benchmark_table(_bench_df)
     if not _bench_tbl.empty:
-        st.dataframe(_bench_tbl, height="content", use_container_width=True, hide_index=True)
+        st.dataframe(_bench_tbl, height="content", width="stretch", hide_index=True)
     # Figures are templated from the loaded benchmark CSV — never hardcoded — so the
     # narrative always matches the data on disk (and no real return literal is baked
     # into a tracked source file).
@@ -455,7 +455,7 @@ with col:
     st.dataframe(
         top5_df.round({"$ Value": 0}),
         height="content",
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "$ Value":         st.column_config.NumberColumn(**WHOLE_DOLLARS),
@@ -468,7 +468,7 @@ with col:
     st.dataframe(
         issuers_df.round({"$ Total": 0}),
         height="content",
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         column_config={
             "$ Total":         st.column_config.NumberColumn(**WHOLE_DOLLARS),

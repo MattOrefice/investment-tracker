@@ -307,7 +307,7 @@ with col:
                                   "Cost basis ($)": "${:,.2f}",
                                   "Est. realized gain/loss ($)": "${:,.2f}"}, na_rep="—"),
                 height=table_height(len(_pk)),
-                use_container_width=True, hide_index=True,
+                width="stretch", hide_index=True,
             )
             _m1, _m2 = st.columns(2)
             _m1.metric("Total raised", f"${plan.raised:,.2f}")
@@ -335,7 +335,7 @@ with col:
                                 "also_held_in": "Also held in"})
             .style.format({"Value ($)": "${:,.2f}", "Loss ($)": "${:,.2f}"}),
             height="content",
-            use_container_width=True, hide_index=True,
+            width="stretch", hide_index=True,
         )
         st.caption(
             "A wash sale occurs when you sell at a loss and, within "
@@ -375,7 +375,7 @@ with col:
                            "After the plan": "{:.1f}%", "Change (pts)": "{:+.1f}"},
                           na_rep="—"),
             height="content",
-            use_container_width=True, hide_index=True,
+            width="stretch", hide_index=True,
         )
         _held = set(positions_df["symbol"].astype(str))
         _blends = sorted(set(compositions_df["fund_symbol"].astype(str)) & _held)
@@ -419,7 +419,7 @@ with col:
         .format(_fmt, na_rep="—")
         .set_properties(subset=["Account"], **{"font-weight": "700"})   # Feature B — bold account
     )
-    st.dataframe(_sty, height=table_height(len(_disp)), use_container_width=True, hide_index=True)
+    st.dataframe(_sty, height=table_height(len(_disp)), width="stretch", hide_index=True)
     if (ladder["pending_netted"] > 0).any():
         st.caption(
             "Fidelity's **pending activity** line is cash in its account. A negative "

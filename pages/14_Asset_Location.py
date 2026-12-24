@@ -471,7 +471,7 @@ for group in _ordered_groups:
                     columns={"ticker": "Ticker", "sleeve": "Sleeve", "dollar": "Amount ($)"}
                 )
                 st.dataframe(
-                    disp, height=table_height(len(disp)), use_container_width=True, hide_index=True,
+                    disp, height=table_height(len(disp)), width="stretch", hide_index=True,
                     column_config={"Amount ($)": st.column_config.NumberColumn(format=DEPLOY_BUY_FORMAT)},
                 )
                 _sizing_note = (
@@ -525,7 +525,7 @@ for group in _ordered_groups:
                     "View page."
                 )
                 st.dataframe(
-                    _exhibit.round({"Gap ($)": 0}), height="content", use_container_width=True, hide_index=True,
+                    _exhibit.round({"Gap ($)": 0}), height="content", width="stretch", hide_index=True,
                     column_config={
                         "Target (%)":  st.column_config.NumberColumn(format="%.1f%%"),
                         "Current (%)": st.column_config.NumberColumn(format="%.1f%%"),
@@ -624,7 +624,7 @@ for group in _ordered_groups:
                 show = pd.concat([show, pd.DataFrame([_total])], ignore_index=True)
                 st.dataframe(
                     show.round({"Value ($)": 0, "Embedded Gain ($)": 0}),
-                    height=table_height(len(show)), use_container_width=True, hide_index=True,
+                    height=table_height(len(show)), width="stretch", hide_index=True,
                     column_config={
                         "Value ($)":           st.column_config.NumberColumn(**WHOLE_DOLLARS),
                         "Annual Benefit ($)":  st.column_config.NumberColumn(format="dollar"),
