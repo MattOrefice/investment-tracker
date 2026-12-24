@@ -634,33 +634,25 @@ with col:
     # ──────────────────────────────────────────────────────────────────────
     st.markdown("### Period Returns")
     st.caption(
-        "1M/3M/1Y are trailing 30/90/365-calendar-day windows from the anchor "
-        "date, not month-end anchored. YTD is Jan 1 to the anchor date; Since "
-        "Inception is the portfolio's full history."
+        "The 1-month, 3-month, and 1-year windows are the 30, 90, and 365 calendar days to "
+        "the latest close, not calendar months. Deposits and withdrawals are netted out at "
+        "the end of their day, so new money is never counted as return."
     )
 
-    c_left, c_right = st.columns([2, 5])
-    with c_left:
-        method = st.radio(
-            "TWR method",
-            ["Daily-linked", "Modified Dietz"],
-            horizontal=True,
-            help=(
-                "**Daily-linked TWR** chain-links daily sub-period returns with each "
-                "day's external cash flow netted out.  "
-                "**Modified Dietz** is an approximation that weights each external "
-                "flow by the fraction of the period it was invested. It is useful when "
-                "daily valuations aren't available and less precise when cash flows "
-                "are large or volatile.  With no mid-period flows the two methods "
-                "produce nearly identical results."
-            ),
-        )
-        st.caption(
-            "Returns net out recorded external cash flows (contributions and "
-            "withdrawals) with end-of-day flow timing, so deployed cash is not "
-            "counted as market return. The Dietz method uses Modified Dietz "
-            "flow weighting."
-        )
+    method = st.radio(
+        "TWR method",
+        ["Daily-linked", "Modified Dietz"],
+        horizontal=True,
+        help=(
+            "**Daily-linked TWR** chain-links daily sub-period returns with each "
+            "day's external cash flow netted out.  "
+            "**Modified Dietz** is an approximation that weights each external "
+            "flow by the fraction of the period it was invested. It is useful when "
+            "daily valuations aren't available and less precise when cash flows "
+            "are large or volatile.  With no mid-period flows the two methods "
+            "produce nearly identical results."
+        ),
+    )
     method_key = "daily" if method == "Daily-linked" else "modified_dietz"
 
     def _benchmark_period_return(series: pd.Series, period: str) -> float:
@@ -1027,9 +1019,9 @@ with col:
     naive, _naive_gaps = _load_naive_benchmark(start_val, _C, naive_kind)
     naive        = naive[naive.index <= _C_ts]   # settled frontier (C)
     _naive_label = (
-        f"{_6040} naive baseline ({naive_60_40_legs(', ')})"
+        f"a {_6040} baseline ({naive_60_40_legs(', ')})"
         if naive_kind == "60_40"
-        else "S&P 500 baseline (SPY total return)"
+        else "the S&P 500 (SPY total return)"
     )
     _naive_short = _6040 if naive_kind == "60_40" else "S&P 500"
 
@@ -1052,31 +1044,31 @@ with col:
     _wt_tips    = _require_saa_weight(_saa_sleeves, "TIPS")
     _wt_equity  = _require_saa_weight(_saa_parents, "Equity", kind="parent")
 
-    st.caption(
-        "**What the two stages measure.** Stage 1 (SAA design) captures the strategic-tilt "
-        f"contribution of the SAA itself. That covers the value allocation (VTV at "
-        f"{_wt_uslv*100:.0f}%), "
-        f"small-cap value (AVUV at {_wt_ussc*100:.0f}%), emerging markets "
-        f"({_wt_em*100:.0f}%), real assets ({_wt_real*100:.0f}%), TIPS "
-        f"({_wt_tips*100:.0f}%), and the overall ~{_wt_equity*100:.0f}/"
-        f"{_non_eq_pct*100:.0f} equity-vs-other-assets risk posture. It is measured as the "
-        f"SAA-blended benchmark's return spread over a {_naive_label}. "
-        + (f"Both blends are {blended_rule_note()}. " if naive_kind == "60_40"
-           else f"The SAA blend is {blended_rule_note()}. ")
-        + "This isolates what the allocation thesis itself contributed, separate from "
-        "execution. Stage 2 (Implementation, decomposed via Brinson-Fachler below) captures "
-        "two effects relative to the SAA's sleeve targets. The **allocation effect** is the "
-        "over- or underweight against SAA targets, driven mainly by drift, since this "
-        "portfolio is not rebalanced intra-quarter. The **selection effect** is the chosen "
-        "ETF's return against the sleeve benchmark's, typically near zero for passive ETF "
-        f"holdings. Stage 1 + Stage 2 = Portfolio return vs. {_naive_short} (algebra-checked "
-        "in the summary tiles). Brinson-Fachler holds one beginning-of-period weight snapshot "
-        "for the whole selected window. The decomposition is therefore most precise near a "
-        "quarter-length horizon, and its accuracy degrades over longer windows (YTD/1Y/SI) as "
-        "actual weights drift within the period. The Factor Profile page gives an independent "
-        "factor-loading view of the same strategic tilts: the HML, SMB, RMW, and CMA "
-        "loadings on the US sleeve regression."
+    st.markdown(
+        f"**Stage 1** is what the SAA's asset mix returned against {_naive_label}. "
+        "**Stage 2** is what holding these funds at these weights added to that mix or cost it. "
+        "Together they make the portfolio's active return against that baseline."
     )
+    with st.expander("What the two stages measure", expanded=False):
+        st.markdown(
+            "- **Stage 1, SAA design:** the SAA blend's return less the baseline's. It is the "
+            f"effect of the policy's tilts (VTV at {_wt_uslv*100:.0f}%, AVUV at "
+            f"{_wt_ussc*100:.0f}%, emerging markets at {_wt_em*100:.0f}%, real assets at "
+            f"{_wt_real*100:.0f}%, TIPS at {_wt_tips*100:.0f}%) and of holding "
+            f"{_wt_equity*100:.0f}% in equity, before any execution. "
+            + (f"Both blends are {blended_rule_note()}.\n" if naive_kind == "60_40"
+               else f"The SAA blend is {blended_rule_note()}.\n")
+            + "- **Stage 2, implementation:** the portfolio's return less the SAA blend's. "
+            "Brinson-Fachler splits it in two. The **allocation effect** is being over or under a "
+            "sleeve's target, mainly through drift, since the portfolio is not rebalanced within "
+            "a quarter. The **selection effect** is a sleeve's funds against its benchmark, and "
+            "is not zero for an index fund whose index is not the benchmark's, as with VTV "
+            "against IWD.\n"
+            "- **Precision:** Brinson-Fachler holds the weights at the window's start for the "
+            "whole window, so it is most precise over about a quarter and less so over YTD, 1Y, "
+            "and SI, as the actual weights drift.\n\n"
+            "The Factor Profile page reads the same tilts another way, as factor loadings."
+        )
 
     # Attribution anchors on the same settled frontier C as the rest of the page;
     # pv and naive are already clipped to C above, so the BF window (_load_attribution
@@ -1141,9 +1133,8 @@ with col:
         )
 
         st.caption(
-            f"Window: {PERIOD_LABEL[bf_period]}. "
-            f"Stages 1 and 2 are computed over the same window and sum to total active "
-            f"return vs. the {_naive_label}."
+            f"Window: {PERIOD_LABEL[bf_period]}, for both stages. They sum to the active "
+            f"return against {_naive_label}."
         )
 
         _ts1_bps = _ts["stage1"] * 10_000
