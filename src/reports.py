@@ -98,10 +98,26 @@ _PALETTE = {
 # Holding / benchmark ticker per sleeve, DERIVED from the DB so the maps describe
 # whatever book this process is pointed at (9 sleeves personal, 12 demo) rather
 # than freezing a taxonomy. Benchmark comes straight from asset_classes.
-# benchmark_ticker; holdings from the securities table (see sleeve_holdings —
-# Real Assets resolves to its commodity holding since VNQ is dual-role).
+# benchmark_ticker; holdings from the securities table.
 def sleeve_holding_ticker() -> dict[str, str]:
-    return {s: " / ".join(t) for s, t in _sleeve_holdings().items()}
+    """{sleeve: its funds, "VNQ / PDBC"}, for a sentence about the sleeve's own return.
+
+    sleeve_holdings() leaves out a fund that is also a leg of its sleeve's benchmark, since
+    the securities table cannot say whether such a ticker is held. The portfolio's trades
+    can: Real Assets holds VNQ beside PDBC, and the report and the Benchmark Attribution
+    page printed the two funds' return as PDBC's alone.
+    """
+    from src import policy
+    with get_connection() as conn:
+        traded = {r["ticker"] for r in conn.execute(
+            "SELECT DISTINCT ticker FROM trades WHERE account_id = ?",
+            (get_portfolio_account_id(),))}
+    holds = {sleeve: set(tickers) for sleeve, tickers in _sleeve_holdings().items()}
+    out: dict[str, list[str]] = {}
+    for ticker, sleeve in policy.sleeve_of_ticker().items():
+        if ticker in traded or ticker in holds.get(sleeve, ()):
+            out.setdefault(sleeve, []).append(ticker)
+    return {sleeve: " / ".join(tickers) for sleeve, tickers in out.items()}
 
 
 def sleeve_bench_ticker() -> dict[str, str]:
@@ -118,9 +134,9 @@ def _sleeve_driver_tickers(
     emitting a dash or the sleeve name where a ticker belongs (PDF #7: the in-domain
     default that renders a plausible-looking value instead of announcing absence).
 
-    A sleeve is absent from ``sleeve_holding_ticker()`` when it has no distinct holding
-    security — every security mapped to it is one of its own benchmark legs (Real Assets
-    survives only because PDBC is not one) or none is mapped. Logs a warning; because a
+    A sleeve is absent from ``sleeve_holding_ticker()`` when no security mapped to it is a
+    holding: none is mapped, or each is one of its own benchmark legs that the portfolio
+    has never traded. Logs a warning; because a
     server log is invisible in a Cloud render, callers ALSO surface the omission in the
     report so a driver never silently vanishes.
     """
@@ -1090,9 +1106,9 @@ def _build_attribution_section(start_date: str, end_date: str) -> dict:
         port_t, bench_t = tickers
         sel_bps  = r["selection_effect"] * 10_000
         sel_commentary.append(
-            f"{sleeve}: portfolio holding ({port_t}) returned {r['r_p']*100:.1f}% "
-            f"vs benchmark {bench_t} {r['r_b']*100:.1f}%, "
-            f"contributing {sel_bps:+.0f} bps selection effect"
+            f"{sleeve}: {port_t} returned {r['r_p']*100:.1f}% "
+            f"vs {r['r_b']*100:.1f}% for its benchmark, {bench_t}: "
+            f"{sel_bps:+.0f} bps of selection effect"
         )
 
     # Top allocation effect driver (only if >15 bps absolute)

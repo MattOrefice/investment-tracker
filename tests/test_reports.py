@@ -964,3 +964,19 @@ def test_an_incomplete_gap_check_is_stated_where_its_notice_would_have_gone(tmp_
     assert "not evidence that no gaps" in text, (
         "the notice does not block the all-clear reading, which is its entire purpose")
     assert "*" not in text, text
+
+
+def test_a_sleeve_is_named_by_every_fund_it_holds(monkeypatch, tmp_path):
+    """Real Assets holds VNQ and PDBC, and VNQ is also a leg of its benchmark, so the driver
+    sentence and the Benchmark Attribution page printed the sleeve's return as PDBC's alone
+    (December 2026). A benchmark leg the portfolio never traded is still no holding."""
+    from src.db import get_connection
+    from src.reports import sleeve_holding_ticker
+    from tests.conftest import point_at_frozen_book
+    point_at_frozen_book(monkeypatch, tmp_path)
+    holds = sleeve_holding_ticker()
+    assert set(holds["Real Assets"].split(" / ")) == {"VNQ", "PDBC"}
+    assert holds["US Large Core"] == "VOO", "SPY is the benchmark, not a holding"
+    with get_connection() as conn:
+        conn.execute("DELETE FROM trades WHERE ticker = 'VNQ'")
+    assert sleeve_holding_ticker()["Real Assets"] == "PDBC", "the trades decide"
