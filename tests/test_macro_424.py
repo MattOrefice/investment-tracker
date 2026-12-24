@@ -131,12 +131,12 @@ def test_outside_the_band_growth_is_still_set_against_the_cited_trend():
 # ── grades that name their span ───────────────────────────────────────────────
 
 @pytest.mark.parametrize("series, pctile, grade", [
-    ("IG", 10, "is tight against its history since Sep 2023, reflecting"),
-    ("IG", 45, "is near the median of its history since Sep 2023, consistent"),
-    ("IG", 80, "is elevated against its history since Sep 2023, reflecting"),
+    ("IG", 10, "is tight against its history since Sep 2023: investors are paid less"),
+    ("IG", 45, "is near the median of its history since Sep 2023."),
+    ("IG", 80, "is elevated against its history since Sep 2023: investors are paid more"),
     ("CCC", 10, "is tight against its history since Sep 2023: broad risk-on"),
-    ("CCC", 45, "is near the median of its history since Sep 2023, a moderate"),
-    ("CCC", 80, "is elevated against its history since Sep 2023. CCC widening"),
+    ("CCC", 45, "is near the median of its history since Sep 2023."),
+    ("CCC", 80, "is elevated against its history since Sep 2023. Stress tends"),
 ])
 def test_credit_grades_name_the_history_they_are_graded_on(series, pctile, grade):
     text = macro.credit_reading(series, 84.0, pctile, "Sep 2023")

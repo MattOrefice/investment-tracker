@@ -15,7 +15,7 @@ from tests.render.test_macro_accuracy import _any, macro_page  # noqa: F401  (fi
 def test_the_hy_spread_and_the_hy_ig_ratio_stand_alone(macro_page):
     _, texts = macro_page
     page = " ".join(texts)
-    assert re.search(r"(?:^| )HY spreads at \d+ bps\.(?: |$)", page)
+    assert re.search(r"The high-yield spread over Treasuries is \d+ bps\.", page)
     assert re.search(r"HY/IG ratio: \d+\.\d×\. FRED BAMLC0A0CM", page)
     for gone in ("mid-cycle range", "historically tight (below", "recessionary levels",
                  "stress zone", "neutral threshold", "mid-cycle norms", "tail-risk"):

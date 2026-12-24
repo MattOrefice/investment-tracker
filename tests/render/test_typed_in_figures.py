@@ -174,7 +174,8 @@ def test_negative_pairs_are_counted_not_called_the_only_ones():
 
 # ── percentiles as ordinals, articles by sound, units ─────────────────────────
 
-@pytest.mark.parametrize("pct, word", [(0.0, "0th"), (0.01, "1st"), (0.02, "2nd"),
+# A reading below every other is "1st", not "0th" (December 2026).
+@pytest.mark.parametrize("pct, word", [(0.0, "1st"), (0.01, "1st"), (0.02, "2nd"),
                                        (0.03, "3rd"), (0.05, "5th")])
 def test_the_ecy_percentile_is_an_ordinal(pct, word):
     from src.macro import interpret_excess_cape

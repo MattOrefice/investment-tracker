@@ -149,9 +149,9 @@ class TestCurveSpreadSnapshot:
         result = interpret_curve_spread(25.0)
         expected = (
             "The yield curve is flat at +25 bps: the 10Y−2Y spread is positive but "
-            "compressed. A flat curve reflects limited term premium and implies bond markets "
-            "expect short rates to remain near current levels; it warrants monitoring for "
-            "re-inversion."
+            "compressed. A flat curve pays little extra for lending for ten years rather than "
+            "two, which points to a thin term premium, lower policy rates expected further "
+            "out, or both. A fall of 25 bps would invert it."
         )
         assert result == expected
 
@@ -175,8 +175,9 @@ class TestHySpreadSnapshot:
     spread alone now. The three snapshots pin that."""
 
     @pytest.mark.parametrize("bps, expected", [
-        (250.0, "HY spreads at 250 bps."), (375.0, "HY spreads at 375 bps."),
-        (900.0, "HY spreads at 900 bps.")])
+        (250.0, "The high-yield spread over Treasuries is 250 bps."),
+        (375.0, "The high-yield spread over Treasuries is 375 bps."),
+        (900.0, "The high-yield spread over Treasuries is 900 bps.")])
     def test_each_former_branch(self, bps, expected):
         assert interpret_hy_spread(bps) == expected
 

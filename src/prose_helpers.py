@@ -116,6 +116,13 @@ def ordinal(n: float) -> str:
     return f"{n}{['th', 'st', 'nd', 'rd', 'th'][min(n % 10, 4)]}"
 
 
+def percentile_ordinal(pct: float) -> str:
+    """A percentile as its ordinal, from 1st to 99th. A reading below every other rounds
+    to 0 and one above every other to 100, and neither "0th" nor "100th percentile" is a
+    place in a history. The Macro page's ECY read "0th percentile" (December 2026)."""
+    return ordinal(min(99.0, max(1.0, pct)))
+
+
 def cape_valuation_sentence(value: float, as_of: str, pct: float,
                             earlier_years: "list[int]", read: str = "") -> str:
     """The SAA thesis's valuation sentence, from the CAPE reading and its history.

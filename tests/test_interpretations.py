@@ -138,7 +138,7 @@ class TestInterpretHySpread:
     @pytest.mark.parametrize("bps", [0.0, 250.0, 375.0, 525.0, 700.0, 900.0])
     def test_the_spread_stands_alone(self, bps):
         text = interpret_hy_spread(bps)
-        assert text == f"HY spreads at {bps:.0f} bps."
+        assert text == f"The high-yield spread over Treasuries is {bps:.0f} bps."
         for grade in ("tight", "normal", "mid-cycle", "elevated", "stress", "recession"):
             assert grade not in text.lower(), grade
 

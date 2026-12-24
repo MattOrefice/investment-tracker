@@ -24,6 +24,7 @@ from src.macro import (
 from src.market_snapshot import SECTOR_ETFS, WINDOWS, rank_sectors, trailing_returns
 from src.prices import get_prices
 from src.prose_helpers import cape_forty_sentence, cape_record_span, percentile_label
+from src.prose_helpers import percentile_ordinal as _ordinal
 from src.ui_helpers import render_footer, render_page_header
 render_page_header()
 
@@ -58,13 +59,6 @@ def _window_start(window: str) -> str:
     except ValueError:
         pass
     return "1800-01-01"  # Max
-
-
-def _ordinal(n: float) -> str:
-    n = int(round(n))
-    if 11 <= (n % 100) <= 13:
-        return f"{n}th"
-    return f"{n}{['th','st','nd','rd','th'][min(n % 10, 4)]}"
 
 
 def _non_us_equity_pct() -> str:
@@ -355,10 +349,9 @@ with col:
             f"Last updated: {_when(datetime.now().astimezone())}. "
             f"Data: FRED, and for CAPE {shiller.CREDIT}. "
             "Percentile basis varies by panel and is labeled on each. The "
-            "macro-indicator percentiles (growth, inflation, rates, the dollar) are window-relative, "
-            "and a panel's selector recomputes them against that window. The valuation "
-            "(CAPE/ECY full leg), factor-regime, value-spread, and financial-conditions "
-            f"percentiles are measured against full history. {credit}"
+            "macro-indicator percentiles (growth, inflation, rates, the dollar) are measured "
+            "against the window its selector picks, and the valuation, factor-regime, value-spread "
+            f"and financial-conditions percentiles against full history. {credit}"
         )
 
     with hdr_l:
@@ -1086,7 +1079,7 @@ with col:
             line=dict(color=_C["primary"], width=2),
         ))
         _add_reference_line(
-            fig_r10, 0, "0 = zero real yield (ZIRP era)", away_from=current_real10y)
+            fig_r10, 0, "0 = zero real yield", away_from=current_real10y)
         _add_current_annotation(
             fig_r10, current_real10y,
             f"Current {current_real10y:+.2f}% ({_ordinal(real10y_pctile_w)} pct, {real10y_scope_short})",
@@ -1316,7 +1309,9 @@ with col:
             f"{_ordinal(ff_pctile_w)} percentile of {ff_scope}"
         )
 
-        st.caption(_ff_interpretation(current_ff, ff_chg_bps))
+        st.caption(" ".join(filter(None, (
+            _ff_interpretation(current_ff, ff_chg_bps),
+            macro.policy_path_sentence(_yc_2y, current_ff)))))
         st.divider()
     else:
         _panel_error("Effective Federal Funds Rate", _dff_err, "retry_ff")
@@ -1397,36 +1392,10 @@ with col:
         st.caption(
             f"As of {rv_as_of} · {_ordinal(rv_pctile_w)} percentile of {rv_scope}  \n"
             "Rolling 21-day stdev of daily DGS10 changes, annualized (×√252), in basis points. "
-            "MOVE Index proxy; VXTLT (CBOE TLT vol) is not available via the price cache."
+            "It stands in for the MOVE index, which has no free source."
         )
 
-        if rv_pctile_w > 70:
-            _rv_interp = (
-                f"Rate volatility at {current_rv_bp:.0f} bp (annualized) is elevated, at the "
-                f"{_ordinal(rv_pctile_w)} percentile of {rv_scope}. "
-                "Elevated rate vol compresses carry strategies, widens bid-ask spreads in credit, "
-                "and creates an environment where active duration management adds more value "
-                "than passive carry harvesting."
-            )
-        elif rv_pctile_w > 30:
-            _rv_interp = (
-                f"Rate volatility at {current_rv_bp:.0f} bp (annualized) is moderate, at the "
-                f"{_ordinal(rv_pctile_w)} percentile of {rv_scope}. "
-                "Moderate rate vol is consistent with a stable rate environment where "
-                "passive duration earns carry without significant mark-to-market risk."
-            )
-        else:
-            _rv_interp = (
-                f"Rate volatility at {current_rv_bp:.0f} bp (annualized) is low, at the "
-                f"{_ordinal(rv_pctile_w)} percentile of {rv_scope}. "
-                "Low rate vol compresses manager dispersion in fixed income; "
-                "passive duration harvesting is sufficient and active duration management "
-                "adds limited edge in this environment."
-            )
-        st.caption(
-            _rv_interp + " "
-            "This matters when evaluating active FI manager performance."
-        )
+        st.caption(macro.rate_vol_reading(current_rv_bp, rv_pctile_w, rv_scope))
         st.divider()
     else:
         if _dgs10_err:
@@ -1458,8 +1427,8 @@ with col:
             "HY OAS can be tight while CCC OAS is elevated because the HY index is dominated by "
             "BB and B issuers (roughly 85% of HY index weight). CCC names are only ~12–15% of HY "
             "weight, so distress concentrated in the tail can leave headline HY spreads compressed "
-            "while CCC widens. The dispersion between HY and CCC is itself a leading indicator: "
-            "rising CCC spreads typically precede broader HY weakening by 6–12 months."
+            "while CCC widens. The gap between the two is worth watching for that reason: stress "
+            "tends to show in the weakest issuers first."
         )
 
     # ── IG Credit Spreads ────────────────────────────────────────────────────
