@@ -26,6 +26,7 @@ from src.factors import (
     fi_weights,
     intl_controls_note,
     intl_residual_reading_order,
+    intl_sources_list,
     regress_fi_sleeve,
     run_intl_tilt_regressions,
     run_sleeve_regressions,
@@ -78,23 +79,16 @@ with col:
             "returns flow into a single US-factor model.\n\n"
             "**Residual (labelled α in the academic model):** the return left unexplained by the "
             "factor loadings. It is **not** the amount by which the holding beat a portfolio you "
-            "could have bought. The Fama-French factors are long-short, gross-of-cost, "
-            "costlessly-rebalanced academic constructions. **No investable passive portfolio "
-            "matches them**, so a non-zero residual is expected before skill is ever in "
-            "question. A residual is weighed in this order, skill last and least. First comes "
-            "**sampling noise**: the 95% CI shown with each residual spans hundreds of bps at "
-            "~1 year of data. Then **universe / classification mismatch**: the fund's index and "
-            "the factor universe treat Korea and Canada differently. Then **construction "
-            "differences** between a real fund and the factors: net-of-withholding NAV vs gross "
-            "factors, long-only vs long-short, a microcap tail, stale cross-timezone pricing. "
-            "Only then, last and weighted least, comes **skill**. Each tilt fund is shown beside "
-            "a passive, "
-            "**Canada-matched control**: when the control carries a large residual too, the "
-            "residual is measuring construction, not selection.\n\n"
+            "could have bought: the Fama-French factors are long-short, gross of costs, and "
+            "rebalanced for free, and **no investable passive portfolio matches them**. So a "
+            "non-zero residual is expected before skill is in question. Weigh one in this "
+            "order: sampling noise, then a mismatch between the fund's countries and the "
+            "factors', then construction differences (fees, dividend withholding, long-only "
+            "holdings, a microcap tail), and skill last.\n\n"
             "**Factor loadings (β):** Mkt-RF captures market beta (>1 = more market risk than "
             "benchmark); positive HML = value tilt; positive SMB = small-cap tilt; "
             "positive RMW = profitability tilt; positive CMA = conservative-investment tilt. "
-            "At ~1 year of history the β loadings are more stable and more interpretable than "
+            "At this sample length the β loadings are more stable and easier to interpret than "
             "the residual.\n\n"
             "**Significance:** \\* p<0.10 · \\*\\* p<0.05 · \\*\\*\\* p<0.01. "
             "All standard errors are Newey-West HAC-corrected for heteroskedasticity and "
@@ -295,8 +289,11 @@ with col:
             "not the SAA attribution benchmarks (EFV, SCZ), which track MSCI EAFE and "
             "exclude Canada."
         )
-        st.info(intl_controls_note())
         st.markdown(intl_residual_reading_order())
+        with st.expander("Why EFV and SCZ are not the controls", expanded=False):
+            st.markdown(intl_controls_note())
+        with st.expander("Sources for the numbered claims", expanded=False):
+            st.markdown(intl_sources_list())
         st.divider()
 
         for _ft, _entry in _tilt_renderable.items():

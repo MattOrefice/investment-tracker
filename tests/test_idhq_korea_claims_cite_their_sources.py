@@ -31,7 +31,15 @@ from src import factors
 _DATE = re.compile(r"(January|February|March|April|May|June|July|August|September|October|"
                    r"November|December)( \d{1,2},)? 20\d\d")
 SOURCES = ("_SP_QUALITY_METHODOLOGY", "_SP_CLASSIFICATION", "_FRENCH_EMERGING_LIST",
-           "_FRENCH_COUNTRY_TABLE", "_MSCI_EM_FACTSHEET", "_MSCI_CONTROL_FACTSHEET")
+           "_FRENCH_COUNTRY_TABLE", "_MSCI_EM_FACTSHEET", "_MSCI_CONTROLS_FACTSHEETS")
+
+
+def _number(source: str) -> str:
+    """The bracketed number the page's list gives a document (December 2026: a claim cites
+    its number and factors.intl_sources_list prints each document once)."""
+    doc = getattr(factors, source).replace("his", "Ken French's", 1) if (
+        "FRENCH" in source) else getattr(factors, source)
+    return f"[{factors._TILT_SOURCES.index(doc) + 1}]"
 
 
 def _idhq_note() -> str:
@@ -44,7 +52,7 @@ def _idhq_note() -> str:
 def test_each_source_is_named_with_its_date_and_cited_in_the_note(name):
     source = getattr(factors, name)
     assert _DATE.search(source), (name, source)
-    assert source in _idhq_note(), name
+    assert _number(name) in _idhq_note(), name
 
 
 @pytest.mark.parametrize("claim, source", [
@@ -53,7 +61,7 @@ def test_each_source_is_named_with_its_date_and_cited_in_the_note(name):
     ("Ken French counts South Korea among the emerging markets", "_FRENCH_EMERGING_LIST"),
     ("leaves it out of his Developed ex-US factors", "_FRENCH_COUNTRY_TABLE"),
     ("MSCI classifies Korea as an Emerging Market", "_MSCI_EM_FACTSHEET"),
-    ("include Canada and not Korea", "_MSCI_CONTROL_FACTSHEET"),
+    ("include Canada and not Korea", "_MSCI_CONTROLS_FACTSHEETS"),
 ])
 def test_each_classification_claim_is_followed_by_its_source(claim, source):
     """The source sits in the claim's own sentence, after it, not elsewhere in the note."""
@@ -61,7 +69,7 @@ def test_each_classification_claim_is_followed_by_its_source(claim, source):
     assert claim in text, claim
     # A sentence ends at ". ", except inside "Ex-U.S. LargeMidCap".
     sentence_rest = re.split(r"(?<!U\.S)\. ", text[text.index(claim):])[0]
-    assert getattr(factors, source) in sentence_rest, (claim, sentence_rest)
+    assert _number(source) in sentence_rest, (claim, sentence_rest)
 
 
 def test_the_typed_weights_and_the_uncited_claims_are_gone():
