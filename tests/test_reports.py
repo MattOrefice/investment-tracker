@@ -980,3 +980,27 @@ def test_a_sleeve_is_named_by_every_fund_it_holds(monkeypatch, tmp_path):
     with get_connection() as conn:
         conn.execute("DELETE FROM trades WHERE ticker = 'VNQ'")
     assert sleeve_holding_ticker()["Real Assets"] == "PDBC", "the trades decide"
+
+
+@pytest.mark.parametrize("start, end, measured_from", [
+    ("2026-06-30", "2026-09-30", "2026-06-30"),   # as the Performance page asks for it
+    ("2026-07-01", "2026-09-30", "2026-06-30"),   # the same quarter, by its first day
+    ("2026-01-01", "2026-03-31", "2025-12-31"),
+    ("2026-07-02", "2026-09-30", "2026-07-02"),   # not a quarter
+    ("2025-07-01", "2026-09-30", "2025-07-01"),
+])
+def test_one_quarter_is_one_report(monkeypatch, start, end, measured_from):
+    """A quarter picked by its first day is the quarter's own report (December 2026)."""
+    import src.reports as rpt
+
+    class Asked(Exception):
+        pass
+
+    def summary(s, e):
+        raise Asked(s, e)
+
+    monkeypatch.setattr(rpt, "_build_executive_summary", summary)
+    monkeypatch.setattr(rpt, "is_quarter_complete", lambda _q: False)
+    with pytest.raises(Asked) as asked:
+        rpt.generate_quarterly_report_bytes(start, end)
+    assert asked.value.args == (measured_from, end)

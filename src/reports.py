@@ -439,6 +439,20 @@ def _format_period_label(start_date: str, end_date: str) -> str:
     return f"{s.strftime('%b')} {s.day}, {s.year} to {e.strftime('%b')} {e.day}, {e.year}"
 
 
+def _measured_from(start_date: str, end_date: str) -> str:
+    """The date a report's returns are measured from: ``start_date``'s close, or for a
+    quarter picked by its first day the close before it, as every quarter's is.
+
+    July 1 to September 30 is labelled Q3 and served from Q3's lock, but was measured from
+    July 1's close: a report titled "Q3 2026" that read 0.20% where the quarter's own
+    report, from June 30's close, reads -0.53%.
+    """
+    if not label_to_quarter_id(_format_period_label(start_date, end_date)):
+        return start_date
+    end = date.fromisoformat(end_date)
+    return (date(end.year, end.month - 2, 1) - timedelta(days=1)).isoformat()
+
+
 def _format_filename(start_date: str, end_date: str, period_label: str) -> str:
     """Orefice_Portfolio_2026Q1.pdf or Orefice_Portfolio_20260101_to_20260331.pdf"""
     if " " in period_label and period_label.split()[0].startswith("Q"):
@@ -2374,6 +2388,7 @@ def generate_quarterly_report_bytes(
     has_trades = trade_count > 0
 
     period_label = _format_period_label(start_date, end_date)
+    start_date = _measured_from(start_date, end_date)
 
     # Quarter-locking: use immutable snapshot prices for standard completed quarters so
     # that retroactive adj_close updates cannot shift historical report numbers.
