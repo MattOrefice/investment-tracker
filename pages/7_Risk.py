@@ -36,8 +36,8 @@ from src.risk import (
     scenario_insufficient_history_message,
     scenario_methodology_notes,
 )
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account)
+from src.ui_helpers import (demo_portfolio_phrase, figures_right, render_footer,
+                            render_page_header, require_portfolio_account)
 
 
 def _usd(v: float) -> str:
@@ -80,6 +80,8 @@ with col:
     _asof_slot.caption(as_of_banner())
     st.divider()
 
+    st.subheader("Factor Decomposition")
+
     with st.expander("How to read this section", expanded=False):
         st.markdown(
             "This decomposes the portfolio's **systematic risk** into five factor "
@@ -102,8 +104,6 @@ with col:
             "not purely security-specific noise. Sample size (n) and the date "
             "window are shown so the estimates can be judged in context."
         )
-
-    st.subheader("Factor Decomposition")
 
     inception = get_inception_date(account_id=get_portfolio_account_id())
     end_date  = today_et().isoformat()
@@ -225,7 +225,9 @@ with col:
                     "Risk − Weight": f"{divergence:+.1f} pp",
                     "Sleeve vol":  f"{s['vol'] * 100:.1f}%",
                 })
-            st.dataframe(pd.DataFrame(rc_rows).set_index("Sleeve"), height="content", width="stretch")
+            _rc_table = pd.DataFrame(rc_rows).set_index("Sleeve")
+            st.dataframe(_rc_table, height="content", width="stretch",
+                         column_config=figures_right(_rc_table))
 
             # The Euler summation, surfaced as the correctness proof.
             _rc_sum_pct = sum(s["risk_pct"] for s in rc["sleeves"]) * 100
@@ -301,10 +303,12 @@ with col:
             "Significance": sig_marker(p),
         })
 
+    _beta_table = pd.DataFrame(table_rows).set_index("Factor")
     st.dataframe(
-        pd.DataFrame(table_rows).set_index("Factor"),
+        _beta_table,
         height="content",
         width="stretch",
+        column_config=figures_right(_beta_table),
     )
     st.caption(
         SIG_LEGEND + " &nbsp;|&nbsp; "
@@ -377,14 +381,14 @@ with col:
 
     # The five side by side, then how each is built. The cards came first, so the
     # comparison sat two screens below the heading.
-    st.dataframe(
-        pd.DataFrame([{
-            "Scenario":           s["name"],
-            "What moves":         ", ".join(leg["native"] for leg in s["legs"]),
-            "Estimated impact":   f"{s['total_pct'] * 100:+.2f}%",
-            "Estimated $ impact": _usd(s["total_usd"]) if s["total_usd"] is not None else "—",
-        } for s in scen["scenarios"]]).set_index("Scenario"),
-        height="content", width="stretch")
+    _scenario_table = pd.DataFrame([{
+        "Scenario":           s["name"],
+        "What moves":         ", ".join(leg["native"] for leg in s["legs"]),
+        "Estimated impact":   f"{s['total_pct'] * 100:+.2f}%",
+        "Estimated $ impact": _usd(s["total_usd"]) if s["total_usd"] is not None else "—",
+    } for s in scen["scenarios"]]).set_index("Scenario")
+    st.dataframe(_scenario_table, height="content", width="stretch",
+                 column_config=figures_right(_scenario_table))
     st.caption(
         "In the risk-off case diversification works: a rate rally offsets part of the "
         "equity loss. In the 2022-style case it fails: rates and equity fall together and "

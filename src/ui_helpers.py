@@ -27,6 +27,32 @@ def to_cents(table, *columns):
     return table.assign(**{c: table[c].round(2) + 0.0 for c in columns})
 
 
+_FIGURE = re.compile(r"(?!\d{4}-\d\d-\d\d)[<+\-−]?\$?\d")          # and not a date
+
+
+def figures_right(table, config: "dict | None" = None) -> dict:
+    """``config``, a st.dataframe's column_config, with every text column of figures set
+    flush right, as Streamlit sets a column of numbers. A figure formatted before it
+    reached the table ("+0.747", "-7.4 pp", "85.8%") is text to Streamlit, which set it at
+    the left, so its digits did not line up with those above and below. A column whose
+    figures carry significance stars stays at the left, where the stars trail them."""
+    out = dict(config or {})
+    data = getattr(table, "data", table)             # a Styler holds its frame there
+    for column in data.columns:
+        shown = [v for v in data[column].dropna() if v not in ("", "—")]
+        if (column not in out and shown
+                and all(isinstance(v, str) and _FIGURE.match(v) and "*" not in v
+                        for v in shown)):
+            out[column] = st.column_config.TextColumn(alignment="right")
+    return out
+
+
+def loading_column() -> dict:
+    """The width of a regression table's loadings, for figures_right: its first row holds
+    the alpha with its interval ("-262 bps/yr [-701, +177]"), which a phone cut off."""
+    return {"Loading (β)": st.column_config.TextColumn(width="medium", alignment="right")}
+
+
 # A dollar column with no cents: NumberColumn(**WHOLE_DOLLARS) over whole numbers, which
 # the caller rounds first, since the step drops a fraction rather than rounding it. A
 # printf format ("$%d") leaves out the commas and puts the minus after the sign.

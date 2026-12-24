@@ -64,7 +64,7 @@ from src.tax_lots import open_lot_cost_basis
 from src.returns import clamped_period_bounds, period_bounds, period_return, period_window_predates_inception, twr_index
 from src.positioning import get_effective_duration, live_duration_sources
 from src.rebalance import compute_drift
-from src.ui_helpers import (demo_portfolio_phrase, jump_links, render_footer,
+from src.ui_helpers import (demo_portfolio_phrase, figures_right, jump_links, render_footer,
                             render_page_header, require_portfolio_account)
 render_page_header()
 
@@ -719,7 +719,7 @@ with col:
         subset=["vs S&P 500", "vs Blended"],
         **{"font-weight": "bold"},
     )
-    st.dataframe(styled, height="content", width='stretch')
+    st.dataframe(styled, height="content", width='stretch', column_config=figures_right(styled))
     if _any_suppressed:
         # Day count lives in the header banner, and the SI row names its own start
         # date — so this only has to explain the em-dashes.

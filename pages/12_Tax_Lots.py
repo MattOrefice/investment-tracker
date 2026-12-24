@@ -363,7 +363,7 @@ else:
             "Unrealized G/L %": st.column_config.NumberColumn(
                 "Unrealized G/L %", format="%.1f%%"
             ),
-            "Days to LT":       st.column_config.TextColumn("Days to LT"),
+            "Days to LT":       st.column_config.TextColumn("Days to LT", alignment="right"),
             "Tax Status":       st.column_config.TextColumn("Tax Status"),
             "Lot Source":       st.column_config.TextColumn("Lot Source"),
         },

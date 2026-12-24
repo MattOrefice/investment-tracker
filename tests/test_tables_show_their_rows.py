@@ -10,7 +10,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from src.ui_helpers import TABLE_ROWS_SHOWN, table_height
+from src.ui_helpers import TABLE_ROWS_SHOWN, figures_right, table_height
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = sorted((ROOT / "pages").glob("*.py"))
@@ -48,3 +48,20 @@ def test_no_dollar_column_is_formatted_with_printf() -> None:
               if k.arg == "format" and isinstance(k.value, ast.Constant)
               and str(k.value.value).startswith("$%")]
     assert not printf, printf
+
+
+def test_a_text_column_of_figures_is_set_flush_right_and_words_are_not() -> None:
+    import pandas as pd
+    import streamlit as st
+    table = pd.DataFrame({
+        "beta": ["+0.747", "-0.050", "—"], "usd": ["-$1", "$1.00", None],
+        "p": ["0.000", "<0.001", "0.331"], "stars": ["***", "", "*"],
+        "starred": ["+0.92***", "-0.05", "+0.21*"],
+        "moves": ["Rates +100bps", "Equity -20%", "Credit"],
+        "bought": ["2025-05-01", "2025-05-02", "2026-01-05"], "shares": [1.0, 2.0, 3.0]})
+    given = {"p": st.column_config.TextColumn("P", width="small")}
+    config = figures_right(table, given)
+    assert set(config) == {"beta", "usd", "p"}
+    assert config["beta"]["alignment"] == config["usd"]["alignment"] == "right"
+    assert config["p"] is given["p"], "a column the caller configured is left as it is"
+    assert set(figures_right(table.style)) == {"beta", "usd", "p"}

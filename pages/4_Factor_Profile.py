@@ -9,8 +9,8 @@ st.set_page_config(page_title="Factor Profile", layout="wide")
 
 from src.asof import as_of_banner, data_vintage, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO
-from src.ui_helpers import (jump_links, render_footer, render_page_header,
-                            require_portfolio_account)
+from src.ui_helpers import (figures_right, jump_links, loading_column, render_footer,
+                            render_page_header, require_portfolio_account)
 render_page_header()
 require_portfolio_account("Factor Profile")
 
@@ -186,7 +186,9 @@ with col:
                 "p-value":      fmt_p(p),
                 "Significance": sig_marker(p),
             })
-        st.dataframe(pd.DataFrame(rows).set_index("Factor"), height="content", width='stretch')
+        table = pd.DataFrame(rows).set_index("Factor")
+        st.dataframe(table, height="content", width='stretch',
+                     column_config=figures_right(table, loading_column()))
         st.caption(
             SIG_LEGEND + " &nbsp;|&nbsp; "
             f"Standard errors: Newey-West HAC &nbsp;|&nbsp; R² = {res['r_squared']:.3f} &nbsp; "
@@ -218,10 +220,12 @@ with col:
         st.dataframe(
             pd.DataFrame(rows).set_index("Factor"), height="content", width="stretch",
             column_config={
-                column: st.column_config.TextColumn(width=width)
+                column: st.column_config.TextColumn(width=width, alignment=side)
                 for name, _r in names
-                for column, width in ((name, "medium"), (f"{name} t", "small"),
-                                      (f"{name} p", "small"))})
+                # A p-value's stars trail it, so its digits line up at the left.
+                for column, width, side in ((name, "medium", "right"),
+                                            (f"{name} t", "small", "right"),
+                                            (f"{name} p", "small", "left"))})
         fits = " &nbsp;|&nbsp; ".join(
             f"{name.split()[0]}: R² = {r['r_squared']:.3f}, T = {r['T']} obs" for name, r in names)
         windows = ([_window(fund)] if _window(fund) == _window(control) else
@@ -264,14 +268,14 @@ with col:
                    _FI_HEADING)
     if len(_regressed) > 1:
         st.subheader("Loadings at a Glance")
-        st.dataframe(
-            pd.DataFrame([{
-                "Sleeve": name,
-                **{f: f"{r['betas'][f]:.2f}{sig_marker(r['p_values'][f])}" for f in _FACTORS},
-                "Residual (bps/yr)": f"{r['alpha_annual_bps']:+.0f}{sig_marker(r['p_alpha'])}",
-                "R²": f"{r['r_squared']:.2f}",
-            } for name, r in _regressed]).set_index("Sleeve"),
-            height="content", width="stretch")
+        _all_loadings = pd.DataFrame([{
+            "Sleeve": name,
+            **{f: f"{r['betas'][f]:+.2f}{sig_marker(r['p_values'][f])}" for f in _FACTORS},
+            "Residual (bps/yr)": f"{r['alpha_annual_bps']:+.0f}{sig_marker(r['p_alpha'])}",
+            "R²": f"{r['r_squared']:.2f}",
+        } for name, r in _regressed]).set_index("Sleeve")
+        st.dataframe(_all_loadings, height="content", width="stretch",
+                     column_config=figures_right(_all_loadings))
         st.caption(f"{SIG_LEGEND}. The US sleeve is read against the US factors and the others "
                    "against the Developed ex-US factors, so a loading compares across rows of "
                    "the same region. Every t-statistic and interval is below.")
@@ -437,10 +441,12 @@ with col:
                 "Significance": sig_marker(p),
             })
 
+        _fi_table = pd.DataFrame(fi_rows).set_index("Factor")
         st.dataframe(
-            pd.DataFrame(fi_rows).set_index("Factor"),
+            _fi_table,
             height="content",
             width='stretch',
+            column_config=figures_right(_fi_table, loading_column()),
         )
         st.caption(
             SIG_LEGEND + " &nbsp;|&nbsp; "

@@ -26,7 +26,7 @@ from src.market_snapshot import SECTOR_ETFS, WINDOWS, rank_sectors, trailing_ret
 from src.prices import get_prices
 from src.prose_helpers import cape_forty_sentence, cape_record_span, percentile_label
 from src.prose_helpers import percentile_ordinal as _ordinal
-from src.ui_helpers import jump_links, render_footer, render_page_header
+from src.ui_helpers import figures_right, jump_links, render_footer, render_page_header
 render_page_header()
 
 
@@ -713,8 +713,9 @@ with col:
     _glance_slot = st.empty()
 
     def _draw_glance() -> None:
-        _glance_slot.dataframe(pd.DataFrame(list(_glance.values())), hide_index=True,
-                               width="stretch", height="content")
+        _table = pd.DataFrame(list(_glance.values()))
+        _glance_slot.dataframe(_table, hide_index=True, width="stretch", height="content",
+                               column_config=figures_right(_table))
 
     def _reading(name: str, latest: str, pct: "float | None", within: str, on,
                  daily: bool = False) -> None:

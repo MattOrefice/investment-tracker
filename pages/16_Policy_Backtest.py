@@ -23,7 +23,7 @@ from src import policy_backtest as pb
 from src.benchmarks import naive_60_40_label, naive_60_40_legs
 from src.config import IS_DEMO
 from src.prose_helpers import and_list, escape_md
-from src.ui_helpers import jump_links, render_footer, render_page_header
+from src.ui_helpers import figures_right, jump_links, render_footer, render_page_header
 render_page_header()
 
 # The app's three-series palette and dashes (pages/2_Performance.py), so a line's
@@ -293,8 +293,9 @@ with col:
                     "Recovered": ("—" if e is None else pb.month_name(e.recovered)
                                   if e.recovered else f"Not by {pb.month_name(LAST)}"),
                 })
-        st.dataframe(pd.DataFrame(rows).set_index("Episode"), width="stretch",
-                     height="content")
+        episodes = pd.DataFrame(rows).set_index("Episode")
+        st.dataframe(episodes, width="stretch", height="content",
+                     column_config=figures_right(episodes))
         st.caption(
             f"Each series' deepest hypothetical fall reaching into {and_list([str(y) for y in years])}: "
             "from a month-end high (the peak) to the lowest month-end before that high is "
@@ -361,9 +362,10 @@ with col:
         table.append(row)
     # The Year column fits its longest label, about 6.5 pixels a character.
     labels = [r["Year"] for r in table]
-    st.dataframe(pd.DataFrame(table).set_index("Year"), width="stretch", height="content",
-                 column_config={"_index": st.column_config.Column(
-                     "Year", width=round(6.5 * max(map(len, labels))) + 24)})
+    by_year = pd.DataFrame(table).set_index("Year")
+    st.dataframe(by_year, width="stretch", height="content",
+                 column_config=figures_right(by_year, {"_index": st.column_config.Column(
+                     "Year", width=round(6.5 * max(map(len, labels))) + 24)}))
     st.caption(
         "Each calendar year's hypothetical return: the months the backtest holds in it, "
         f"compounded. The {naive_60_40_label()} is {naive_60_40_legs()}. The last two "
@@ -408,12 +410,13 @@ with col:
     st.plotly_chart(fig, width="stretch")
 
     if bt.simulation.rebalances:
-        st.dataframe(pd.DataFrame([
+        resets = pd.DataFrame([
             {"Month-end check": pb.month_name(r.month),
              "Sleeves outside their bands": ", ".join(r.triggers),
              "Turnover": pb.pct(r.turnover)}
-            for r in bt.simulation.rebalances]).set_index("Month-end check"),
-            width="stretch", height="content")
+            for r in bt.simulation.rebalances]).set_index("Month-end check")
+        st.dataframe(resets, width="stretch", height="content",
+                     column_config=figures_right(resets))
         st.caption(
             "Each hypothetical rebalance: the month-end check that found a sleeve outside "
             "its band, the sleeves outside, and the turnover, half the sum of each sleeve's "
@@ -468,8 +471,9 @@ with col:
                 "Correlation": (f"{t.correlation:.3f}"
                                 if t is not None and t.correlation is not None else "—"),
             })
-    st.dataframe(pd.DataFrame(sleeve_rows).set_index("Sleeve"), width="stretch",
-                 height="content")
+    stand_ins = pd.DataFrame(sleeve_rows).set_index("Sleeve")
+    st.dataframe(stand_ins, width="stretch", height="content",
+                 column_config=figures_right(stand_ins))
     st.caption(
         "Hypothetical backtest inputs. Tracking statistics compare each fund with its "
         "proxy over the months the history file holds both; a dash marks a fund with no "

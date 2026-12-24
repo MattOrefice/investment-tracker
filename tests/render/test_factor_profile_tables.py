@@ -37,7 +37,7 @@ def test_the_summary_holds_every_equity_regression(page, tilts):
     for entry in tilts.values():
         row, r = table.loc[f"{entry['sleeve']} ({entry['fund']})"], entry["fund_result"]
         for f in FACTORS:
-            assert row[f] == f"{r['betas'][f]:.2f}{sig_marker(r['p_values'][f])}"
+            assert row[f] == f"{r['betas'][f]:+.2f}{sig_marker(r['p_values'][f])}"
         assert row["Residual (bps/yr)"] == (
             f"{r['alpha_annual_bps']:+.0f}{sig_marker(r['p_alpha'])}")
 

@@ -140,3 +140,20 @@ def test_the_stage2_check_never_reads_negative_zero():
     assert line == "vs. Stage 2: ✓ +0.00 bps", line
     line, _ = stage2_reconciliation(-0.001, "2026-01-01", {"2026-02-02": 100.0})
     assert "vs. Stage 2: +0.00 bps, not comparable" in line, line
+
+
+def test_a_column_of_figures_sits_at_the_right(rendered):
+    """A figure formatted before it reaches its table is text to Streamlit, which set it at
+    the left: "+0.747" over "21.58" over "-7.4 pp" lined up by their first character. The
+    column that names each row of the Bitcoin drawdown table stays at the left."""
+    from src.ui_helpers import figures_right
+    aligned, left = 0, []
+    for page, (at, _texts) in rendered.items():
+        for d in at.dataframe:
+            config = json.loads(d.proto.columns or "{}")
+            for column in set(figures_right(d.value)) - {"BTC Alloc"}:
+                if config.get(column, {}).get("alignment") == "right":
+                    aligned += 1
+                else:
+                    left.append((page, column))
+    assert not left and aligned > 40, (left, aligned)

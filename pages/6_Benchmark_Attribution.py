@@ -26,8 +26,8 @@ from src.factors import (
     sig_marker,
 )
 from src.reports import build_bf_cross_reference, not_computed_sentence
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account)
+from src.ui_helpers import (demo_portfolio_phrase, figures_right, loading_column,
+                            render_footer, render_page_header, require_portfolio_account)
 render_page_header()
 require_portfolio_account("Benchmark Attribution")
 
@@ -118,10 +118,12 @@ with col:
             "Significance": sig_marker(p),
         })
 
+    _loadings = pd.DataFrame(table_rows).set_index("Factor")
     st.dataframe(
-        pd.DataFrame(table_rows).set_index("Factor"),
+        _loadings,
         height="content",
         width='stretch',
+        column_config=figures_right(_loadings, loading_column()),
     )
     st.caption(
         SIG_LEGEND + " &nbsp;|&nbsp; "
