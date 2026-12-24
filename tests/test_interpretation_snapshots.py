@@ -91,14 +91,14 @@ class TestExcessCapeSnapshot:
     """
 
     def test_extreme_low_branch(self):
-        """Bottom-decile ECY — extreme compression, muted forward return signal."""
+        """Bottom-decile ECY — extreme compression. MIGRATED in December 2026 with the
+        extreme-high branch: what each reading "historically" led to cited nothing."""
         result = interpret_excess_cape(0.48, 0.05)
         expected = (
             "ECY of 0.48% is at extreme compression: at the 5th percentile of the Jan 2003+ "
-            "history, equities offer essentially no real-yield premium over bonds. This "
-            "historically precedes muted forward equity returns; the Core Fixed Income and "
-            "TIPS sleeves are competitively priced relative to equities on a real-yield "
-            "basis."
+            "history, equities offer essentially no real-yield premium over bonds. The Core "
+            "Fixed Income and TIPS sleeves are competitively priced relative to equities on a "
+            "real-yield basis."
         )
         assert result == expected
 
@@ -113,12 +113,11 @@ class TestExcessCapeSnapshot:
         assert result == expected
 
     def test_extreme_high_branch(self):
-        """Top-decile ECY — unusually wide premium, historically undervalued signal."""
+        """Top-decile ECY — unusually wide premium."""
         result = interpret_excess_cape(5.00, 0.95)
         expected = (
             "ECY of 5.00% is unusually wide: at the 95th percentile of the Jan 2003+ history,"
-            " equities offer a large real-yield premium over bonds. This has historically "
-            "signalled materially undervalued equity markets."
+            " equities offer a large real-yield premium over bonds."
         )
         assert result == expected
 
@@ -133,14 +132,14 @@ class TestCurveSpreadSnapshot:
     """
 
     def test_inverted_branch(self):
-        """Deeply inverted curve — recession lead-time signal."""
+        """Deeply inverted curve. MIGRATED in December 2026: the record it states is the
+        San Francisco Fed's, with its range and its one false signal."""
         result = interpret_curve_spread(-100.0)
         expected = (
             "The yield curve is inverted at -100 bps: short-term rates exceed long-term "
-            "rates. Persistent inversion has preceded each of the last seven US recessions "
-            "with a 12–18 month lead time. Allocators watch the un-inversion (curve "
-            "steepening back above zero) as the signal that a cutting cycle is underway, not "
-            "the inversion itself."
+            "rates. An inversion came before every US recession in the six decades to 2018, "
+            "by anywhere from 6 to 24 months, and once came before none (San Francisco Fed, "
+            "Economic Letter 2018-07)."
         )
         assert result == expected
 

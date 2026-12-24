@@ -839,7 +839,10 @@ GDP_ABOVE_TREND: float = 3.5   # solidly above trend
 
 def interpret_excess_cape(value: float, percentile: float) -> str:
     """
-    Dynamic 1–2 sentence interpretation of the Excess CAPE Yield.
+    Dynamic 1–2 sentence interpretation of the Excess CAPE Yield. It says where the
+    reading stands and not what follows from it: "This historically precedes muted forward
+    equity returns" and "has historically signalled materially undervalued equity markets"
+    cited nothing, over a history that begins in 2003 (as CAPE's went, #627).
 
     Args:
         value:      ECY in percent (e.g. 0.48 means 0.48%).
@@ -859,9 +862,8 @@ def interpret_excess_cape(value: float, percentile: float) -> str:
                    "equities offer essentially no real-yield premium over bonds")
         return (
             f"ECY of {value:.2f}% is at extreme compression: at the {pct_label} percentile of "
-            f"the Jan 2003+ history, {premium}. "
-            "This historically precedes muted forward equity returns; the Core Fixed Income and "
-            "TIPS sleeves are competitively priced relative to equities on a real-yield basis."
+            f"the Jan 2003+ history, {premium}. The Core Fixed Income and TIPS sleeves are "
+            "competitively priced relative to equities on a real-yield basis."
         )
     elif percentile < ECY_LOW_PCT:
         return (
@@ -878,15 +880,12 @@ def interpret_excess_cape(value: float, percentile: float) -> str:
     elif percentile < ECY_EXTREME_HIGH_PCT:
         return (
             f"ECY of {value:.2f}% is above average at the {pct_label} percentile, indicating "
-            "equities offer a meaningful real-yield premium over bonds. "
-            "The international developed and US Large Value sleeves, trading at a discount "
-            "to US CAPE, benefit most from wide ECY readings."
+            "equities offer a meaningful real-yield premium over bonds."
         )
     else:
         return (
             f"ECY of {value:.2f}% is unusually wide: at the {pct_label} percentile of the "
-            "Jan 2003+ history, equities offer a large real-yield premium over bonds. "
-            "This has historically signalled materially undervalued equity markets."
+            "Jan 2003+ history, equities offer a large real-yield premium over bonds."
         )
 
 
@@ -914,6 +913,15 @@ def policy_path_sentence(two_year: "float | None", fed_funds: float) -> str:
             "rates over the next two years.")
 
 
+# What an inversion has meant. It read "Persistent inversion has preceded each of the last
+# seven US recessions with a 12–18 month lead time", cited to nothing; the letter's range is
+# wider, and it counts a false signal.
+_INVERSION_RECORD = (
+    "An inversion came before every US recession in the six decades to 2018, by anywhere "
+    "from 6 to 24 months, and once came before none (San Francisco Fed, Economic Letter "
+    "2018-07).")
+
+
 def interpret_curve_spread(value_bps: float) -> str:
     """Dynamic 1–2 sentence interpretation of the 10Y−2Y yield curve spread (in bps).
 
@@ -933,9 +941,7 @@ def interpret_curve_spread(value_bps: float) -> str:
         )
         return (
             f"The yield curve is inverted at {value_bps:+.0f} bps: short-term rates exceed long-term "
-            f"rates.{buffer} Persistent inversion has preceded each of the last seven US recessions with a "
-            "12–18 month lead time. Allocators watch the un-inversion (curve steepening back above "
-            "zero) as the signal that a cutting cycle is underway, not the inversion itself."
+            f"rates.{buffer} {_INVERSION_RECORD}"
         )
     elif value_bps < CURVE_FLAT:
         return (
