@@ -1665,9 +1665,40 @@ def build_benchmark_table(benchmarks_df: pd.DataFrame) -> pd.DataFrame:
     result = benchmarks_df[["benchmark_name", "return_pct"]].copy()
     result = result.rename(columns={"benchmark_name": "Benchmark"})
     result["1Y Return"] = result["return_pct"].apply(
-        lambda x: "—" if pd.isna(x) else f"+{x:.2f}%"
+        lambda x: "—" if pd.isna(x) else f"{x:+.2f}%"
     )
     return result[["Benchmark", "1Y Return"]].reset_index(drop=True)
+
+
+_HOUSEHOLD_ROW = "Household (time-weighted)"
+_EQUITY_INDEXES = ("S&P 500", "Dow Jones US Total Market", "MSCI ACWI ex USA")
+_BOND_INDEXES = ("Bloomberg US Aggregate Bond", "Bloomberg Municipal Bond")
+
+
+def household_benchmark_sentence(returns: "dict[str, float]") -> "str | None":
+    """Which indexes the household's one-year return beat and which it did not, read from
+    the figures; None unless every one is there. The page typed the verdict ("trailed US
+    equity benchmarks ... while exceeding both bond benchmarks", "and it does") around
+    figures from the file, so a file with another result would have been contradicted, and
+    a negative return printed "+-3.10%"."""
+    from src.prose_helpers import and_list
+    names = _EQUITY_INDEXES + _BOND_INDEXES
+    if any(pd.isna(returns.get(n)) for n in (_HOUSEHOLD_ROW, *names)):
+        return None
+    house = returns[_HOUSEHOLD_ROW]
+
+    sides = {"trailed": [], "matched": [], "beat": []}
+    for n in names:
+        gap = round(house - returns[n], 2)            # to the figures as they are printed
+        side = "beat" if gap > 0 else "trailed" if gap < 0 else "matched"
+        sides[side].append(f"{n} ({returns[n]:+.2f}%)")
+    verdict = "; ".join(f"it {verb} {and_list(rows)}" for verb, rows in sides.items() if rows)
+    text = f"The household returned {house:+.2f}% over the year: {verdict}."
+    if (all(returns[n] > house for n in _EQUITY_INDEXES)
+            and all(returns[n] < house for n in _BOND_INDEXES)):
+        text += (" Between the equity and the bond indexes is where a household that holds "
+                 "both, and real assets, lands when stocks have a strong year.")
+    return text
 
 
 # The sleeves of the advisor's fixed-income book, as the Household View's synthesis

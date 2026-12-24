@@ -545,3 +545,53 @@ def test_build_benchmark_table_household_row_first():
     # Synthetic seed value (audit #5): the real household return was replaced with an
     # obviously-round demo figure so no real track record ships in the repo.
     assert "+12.00%" in tbl.iloc[0]["1Y Return"]
+
+
+def _returns(household, sp500, us_total, acwi_ex_us, us_agg, munis) -> "dict[str, float]":
+    return {
+        "Household (time-weighted)": household, "S&P 500": sp500,
+        "Dow Jones US Total Market": us_total, "MSCI ACWI ex USA": acwi_ex_us,
+        "Bloomberg US Aggregate Bond": us_agg, "Bloomberg Municipal Bond": munis,
+    }
+
+
+def test_the_benchmark_sentence_says_what_the_figures_say():
+    """The page typed the verdict around figures it read from a file: the household "trailed
+    US equity benchmarks" and "exceeded both bond benchmarks", whatever the file held."""
+    from src.household import household_benchmark_sentence as sentence
+
+    between = sentence(_returns(12.0, 20.0, 19.0, 15.0, 5.0, 4.0))
+    assert between.startswith(
+        "The household returned +12.00% over the year: it trailed S&P 500 (+20.00%), Dow Jones "
+        "US Total Market (+19.00%), and MSCI ACWI ex USA (+15.00%); it beat Bloomberg US "
+        "Aggregate Bond (+5.00%) and Bloomberg Municipal Bond (+4.00%).")
+    assert "Between the equity and the bond indexes" in between
+
+    # Stocks fell and bonds rose: the household beat the one and trailed the other.
+    reversed_year = sentence(_returns(-3.1, -18.0, -19.0, -16.0, 5.0, 4.0))
+    assert "The household returned -3.10% over the year" in reversed_year
+    assert "it trailed Bloomberg US Aggregate Bond (+5.00%) and Bloomberg Municipal Bond" \
+        in reversed_year
+    assert "it beat S&P 500 (-18.00%)" in reversed_year
+    assert "strong year" not in reversed_year
+    assert "+-" not in reversed_year
+
+    best = sentence(_returns(30.0, 20.0, 19.0, 15.0, 5.0, 4.0))
+    assert "trailed" not in best and "beat S&P 500 (+20.00%)" in best
+
+    level = sentence(_returns(20.0, 20.0, 19.0, 15.0, 5.0, 4.0))
+    assert "it matched S&P 500 (+20.00%)" in level
+
+
+def test_the_benchmark_sentence_waits_for_every_figure():
+    from src.household import household_benchmark_sentence as sentence
+    assert sentence({}) is None
+    assert sentence(_returns(12.0, float("nan"), 19.0, 15.0, 5.0, 4.0)) is None
+
+
+def test_a_negative_return_keeps_its_own_sign():
+    """The table put a plus in front of every return: a loss of 3.1% read "+-3.10%"."""
+    from src.household import build_benchmark_table
+    tbl = build_benchmark_table(pd.DataFrame(
+        {"benchmark_name": ["A", "B", "C"], "return_pct": [-3.1, 4.0, float("nan")]}))
+    assert list(tbl["1Y Return"]) == ["-3.10%", "+4.00%", "—"]
