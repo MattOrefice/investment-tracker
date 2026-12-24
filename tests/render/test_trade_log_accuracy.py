@@ -67,7 +67,7 @@ def test_the_claim_names_the_trades_without_a_thesis(tmp_path, monkeypatch):
                       "ELSE title END WHERE thesis_id IN (7, 17)").rowcount
         assert m == 2
     claim = _claim(_render(tmp_path, monkeypatch, unlink))
-    assert "except 3 trades: the AVDV, AVIV and IDHQ trades carry no thesis." in claim, claim
+    assert "except 3 trades: the AVDV, AVIV, and IDHQ trades carry no thesis." in claim, claim
     assert ("2 active theses (International Developed and International Developed — VEA) "
             "name a sleeve this book no longer has.") in claim
 

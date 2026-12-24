@@ -11,7 +11,7 @@ st.set_page_config(page_title="Trade Log", layout="wide")
 from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
-from src.prose_helpers import escape_md
+from src.prose_helpers import and_list, escape_md
 from src.ui_helpers import render_footer, render_page_header, table_height, write_guard_toast, wide_page
 render_page_header()
 wide_page()
@@ -221,22 +221,18 @@ def _thesis_gaps(trades: list[dict]) -> "tuple[list[dict], list[str]]":
     return unlinked, stale
 
 
-def _join(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
 def _thesis_claim(unlinked: list[dict], stale: list[str]) -> str:
     claim = ("Every trade documents a position thesis, which rolls up to an investment "
              "view, which carries theme tags")
     if unlinked:
         tickers = list(dict.fromkeys(t["ticker"] for t in unlinked))
         n = len(unlinked)
-        claim += (f", except {n} trade{'s' if n != 1 else ''}: the {_join(tickers)} "
+        claim += (f", except {n} trade{'s' if n != 1 else ''}: the {and_list(tickers)} "
                   f"{'trades carry' if n != 1 else 'trade carries'} no thesis")
     claim += "."
     if stale:
         claim += (f" {len(stale)} active thes{'es' if len(stale) != 1 else 'is'} "
-                  f"({_join(stale)}) name{'' if len(stale) != 1 else 's'} a sleeve this "
+                  f"({and_list(stale)}) name{'' if len(stale) != 1 else 's'} a sleeve this "
                   "book no longer has.")
     return claim
 
@@ -288,8 +284,7 @@ with col:
             "completed as expected and position was unwound. Invalidated = the original "
             "analytical case was wrong. Exit conditions are expected unwind triggers; "
             "invalidation conditions are the scenarios that prove the original case analytically "
-            "wrong. A position can reach its exit without being invalidated, and vice versa. "
-            "Most thesis documentation systems collapse the two; this page keeps them separate.\n"
+            "wrong. A position can reach its exit without being invalidated, and vice versa.\n"
             "- **Themes**: allocator categories, not factor exposures. A position can express "
             "multiple thematic rationales simultaneously (e.g., REITs are both Drawdown "
             "protection and Regime change)."
@@ -699,8 +694,11 @@ with tab_trades:
                 with st.expander("Log a new trade"):
                     render_trade_form()
 
-        with st.expander("Import from Fidelity CSV"):
-            render_fidelity_import()
+            # A form that can write nothing, asking a visitor to the public demo for an
+            # account history, is not shown there.
+            if is_write_enabled():
+                with st.expander("Import from Fidelity CSV"):
+                    render_fidelity_import()
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -806,7 +804,7 @@ with tab_theses:
                 pos_rows.append({
                     "Sleeve":            sleeve_part,
                     "Ticker":            ticker_part,
-                    "Vehicle Rationale": (rat[:120] + "…") if len(rat) > 120 else rat,
+                    "Vehicle Rationale": rat,      # whole: a click on the cell opens it
                     "Conviction":        _stars(pt["conviction"]),
                     "Investment Thesis": pt.get("parent_title") or "—",
                 })
@@ -815,6 +813,9 @@ with tab_theses:
                 height="content",
                 width='stretch',
                 hide_index=True,
+                column_config={"Vehicle Rationale": st.column_config.TextColumn(
+                    width="large", help="Select a cell and press Enter, or double-click it, "
+                                        "to read the whole rationale.")},
             )
 
         with st.expander("Methodology", expanded=False):
@@ -848,14 +849,18 @@ with tab_themes:
         if not themes:
             st.info("No themes defined yet.")
         else:
+            # The thesis with the most themes, as the example. The text typed REITs, and
+            # "a dominant 78% equity allocation" beside a 79.6% target.
+            _tagged = [(len(t["theme_names"].split(", ")), t["title"], t["theme_names"])
+                       for t in data["inv_theses"]
+                       if t["status"] == "active" and t.get("theme_names")]
+            _n, _title, _names = max(_tagged, default=(0, "", ""))
             st.markdown(
-                "Themes are allocator categories, not return drivers. Each theme represents "
-                "a class of strategy rationale that a portfolio might want explicit exposure "
-                "to or explicit absence of. Institutional investors use the same framework "
-                "to classify manager mandates. A single position can express multiple "
-                "thematic rationales simultaneously: REITs provide both inflation-correlated "
-                "returns (Regime change) and equity-like diversification drag in a portfolio "
-                "with a dominant 78% equity allocation (Drawdown protection)."
+                "Themes are allocator categories, not return drivers: each is a reason a "
+                "portfolio might want an exposure, or want to go without it. One thesis can "
+                "carry several."
+                + (f" {_title}, for example, carries {and_list(_names.split(', '))}."
+                   if _n > 1 else "")
             )
             for theme in themes:
                 _t_active = theme.get("active_count") or 0
@@ -883,13 +888,10 @@ with tab_themes:
                 else:
                     st.caption("No linked theses.")
 
-                active_n = theme.get("active_count") or 0
+                # The active count is beside the theme's name.
                 closed_n = theme.get("closed_count") or 0
                 inv_n    = theme.get("inv_count") or 0
-                st.caption(
-                    f"{active_n} active theses  ·  "
-                    f"{closed_n} closed  ·  "
-                    f"{inv_n} invalidated"
-                )
+                if closed_n or inv_n:
+                    st.caption(f"{closed_n} closed  ·  {inv_n} invalidated")
                 st.divider()
 render_footer()
