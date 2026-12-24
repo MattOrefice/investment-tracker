@@ -22,7 +22,9 @@ from src.macro import (
     interpret_us_vs_intl_spread,
     window_start,
 )
-from src.market_snapshot import SECTOR_ETFS, WINDOWS, rank_sectors, trailing_returns
+from src.market_snapshot import (
+    SECTOR_ETFS, WINDOWS, missing_sectors_note, rank_sectors, trailing_returns,
+)
 from src.prices import get_prices
 from src.prose_helpers import cape_forty_sentence, cape_record_span, percentile_label
 from src.prose_helpers import percentile_ordinal as _ordinal
@@ -681,7 +683,8 @@ with col:
                         "This backtest uses hindsight-available data, so it is not a real-time signal."
                     )
         except Exception:
-            pass
+            logging.exception("the historical regime backtest failed")
+            st.caption("The historical regime backtest could not be computed.")
 
         with st.expander("Methodology", expanded=False):
             # The cuts as the classifier's rules, read from its constants (#606). Each
@@ -2327,6 +2330,9 @@ with col:
                 yaxis=dict(tickfont_size=11),
             )
             st.plotly_chart(_sec_fig, width="stretch", config={"displayModeBar": False})
+            _left_out = missing_sectors_note(_ranked)
+            if _left_out:
+                st.caption(_left_out)
 
             _best, _worst = _ranked.iloc[0], _ranked.iloc[-1]
             _b_col, _w_col = st.columns(2)

@@ -170,7 +170,8 @@ with col:
         _bf_price_gaps = _bf_df.attrs.get("price_gaps")
         _bf_benchmark_gaps = _bf_df.attrs.get("benchmark_gaps")
     except Exception:
-        pass
+        # The regression and its reading stand without it.
+        logging.exception("the Brinson-Fachler cross-reference failed")
 
     if _bf_price_gaps:
         st.warning(price_gap_notice(_bf_price_gaps))

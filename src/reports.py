@@ -328,11 +328,17 @@ def _render_pdf(html_content: str) -> bytes:
     """Try WeasyPrint (Linux/Cloud — full CSS support), fall back to xhtml2pdf (Windows)."""
     try:
         from weasyprint import HTML
-        result = HTML(string=html_content).write_pdf()
-        if result:
-            return result
-    except Exception:
-        pass  # Fall through to xhtml2pdf (handles Windows/no-GTK cases)
+    except (ImportError, OSError):
+        HTML = None                      # Windows, where its GTK libraries are not installed
+    if HTML is not None:
+        try:
+            result = HTML(string=html_content).write_pdf()
+            if result:
+                return result
+        except Exception:
+            # Logged: without it a page WeasyPrint cannot set reached the reader as "No PDF
+            # renderer available", with nothing anywhere to say why.
+            logging.exception("WeasyPrint could not render the report")
 
     # xhtml2pdf doesn't support @page margin boxes — strip them first
     try:
@@ -1855,6 +1861,12 @@ def _build_asset_eval_section() -> dict:
     except risk_free.RiskFreeUnavailable as exc:
         return {**_empty, "disposition": "failed",
                 "failure_reason": f"{type(exc).__name__}: {exc}"}
+
+    def _unavailable(part: str) -> None:
+        """Called from an except: the section says which part is missing, the log says why."""
+        logging.exception("asset_eval: its %s part could not be computed", part)
+        result["unavailable"].append(part)
+
     # Names its series and its averaging window, as the page does (#478 I09, I10): the
     # window is the returns' own dates, the line above this one in the section.
     result["rf_note"] = ("Risk-free rate: " + risk_free.describe(
@@ -1876,7 +1888,7 @@ def _build_asset_eval_section() -> dict:
                 })
             result["never_moves_note"] = ae.never_moves_note(uni_tbl)
     except Exception:
-        result["unavailable"].append("univariate")
+        _unavailable("univariate")
 
     # 5b: Full-sample correlation with each sleeve
     corr: pd.Series = pd.Series(dtype=float)
@@ -1889,7 +1901,7 @@ def _build_asset_eval_section() -> dict:
             result["corr_chart_b64"] = _chart_b64(fig_corr, 700, 290)
             result["corr_prose"] = _correlation_prose(corr)
     except Exception:
-        result["unavailable"].append("correlation")
+        _unavailable("correlation")
 
     # 5c: Rolling 60-day correlation (BTC vs SPY). The conclusion cites this series and
     # the marginal-Sharpe curve's range (#627), so it is built once both are read, below.
@@ -1932,7 +1944,7 @@ def _build_asset_eval_section() -> dict:
                 prose_parts.append(f"Post-2020 average: {ae.fmt_corr(post_avg)}.")
             result["rolling_prose"] = " ".join(prose_parts)
     except Exception:
-        result["unavailable"].append("rolling")
+        _unavailable("rolling")
 
     # 5f: Constrained MV analysis
     mv_result: dict = {}
@@ -1964,7 +1976,7 @@ def _build_asset_eval_section() -> dict:
             # A Sharpe ratio is not in basis points (audit item 9).
             result["delta_sharpe_con"] = f"{delta_sharpe_con:+.3f}"
     except Exception:
-        result["unavailable"].append("mv")
+        _unavailable("mv")
 
     # 5g: Marginal Sharpe curve
     try:
@@ -1990,7 +2002,7 @@ def _build_asset_eval_section() -> dict:
             )
             result["msc_chart_b64"] = _chart_b64(fig_msc, 700, 200)
     except Exception:
-        result["unavailable"].append("marginal_sharpe")
+        _unavailable("marginal_sharpe")
 
     # 5h: Drawdown sensitivity
     #
@@ -2047,7 +2059,7 @@ def _build_asset_eval_section() -> dict:
                     "BTC": ae.return_in_year(btc_ret)}
             result["dd_2022_note"] = ae.drawdown_2022_note(_r22, _port)
     except Exception:
-        result["unavailable"].append("drawdown")
+        _unavailable("drawdown")
 
     # 5j: Decision framework
     try:
@@ -2109,7 +2121,7 @@ def _build_asset_eval_section() -> dict:
         # here means one of those produced malformed data rather than raising.
         # Recorded under marginal_sharpe because that is what gates args_for, and
         # a silent pass here would restore exactly the defect #249 is about.
-        result["unavailable"].append("marginal_sharpe")
+        _unavailable("marginal_sharpe")
 
     # The loads succeeded, so this is not "failed" — but each analysis below has
     # its own try/except and any of them can come back empty. Keyed on what was

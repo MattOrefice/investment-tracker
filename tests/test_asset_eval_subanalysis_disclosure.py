@@ -228,7 +228,8 @@ def _stub_all_but(monkeypatch, raising: str | None):
 
 
 @pytest.mark.parametrize("fname", sorted(_KEY_OF))
-def test_each_sub_analysis_records_its_own_failure_and_only_its_own(monkeypatch, fname):
+def test_each_sub_analysis_records_its_own_failure_and_only_its_own(
+        monkeypatch, caplog, fname):
     """Independence, asserted in BOTH directions: the failing block records its key,
     and no other block records anything. One-directional assertion would pass for a
     builder that appended every key on any failure."""
@@ -237,6 +238,9 @@ def test_each_sub_analysis_records_its_own_failure_and_only_its_own(monkeypatch,
     assert out["unavailable"] == [_KEY_OF[fname]], (
         f"{fname} failing recorded {out['unavailable']!r}, expected exactly "
         f"[{_KEY_OF[fname]!r}]")
+    # And the log holds the reason, which the section does not print.
+    assert f"its {_KEY_OF[fname]} part could not be computed" in caplog.text
+    assert "Traceback" in caplog.text
 
 
 def test_nothing_is_recorded_when_nothing_raises(monkeypatch):

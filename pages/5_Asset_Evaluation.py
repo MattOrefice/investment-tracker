@@ -4,6 +4,8 @@ import streamlit as st
 
 st.set_page_config(page_title="Asset Evaluation", layout="wide")
 
+import logging
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -385,7 +387,8 @@ with col:
                                     "candidate couples to equities in stress."
                                 )
                     except Exception:
-                        pass
+                        logging.exception("the correlation by regime failed for %s", cand_ticker)
+                        st.caption(f"{cand_ticker}'s correlation by regime could not be computed.")
 
                 st.caption(
                     "Correlations look back, over equity trading days since 2018. The screen "

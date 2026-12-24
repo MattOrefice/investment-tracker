@@ -3,6 +3,8 @@ import streamlit as st
 
 st.set_page_config(page_title="Capital Deployment", layout="wide")
 
+import logging
+
 import pandas as pd
 from src.asof import as_of_banner, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
@@ -105,7 +107,7 @@ def _load_data(as_of: str) -> dict:
             if not p.empty:
                 prices[ticker] = float(p["close"].ffill().iloc[-1])
         except Exception:
-            pass
+            logging.exception("no price for %s", ticker)     # the page says it has none
 
     # Phase 38a — strategic weights are ex-cash; the operational-cash figures
     # live on sleeve_df.attrs. invested_value (total − cash) is the base for all
