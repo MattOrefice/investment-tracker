@@ -2,21 +2,21 @@
 from datetime import date, timedelta
 
 import pandas as pd
-import plotly.graph_objects as go
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 st.set_page_config(page_title="Correlations", layout="wide")
 
 from src import asset_evaluation as ae
-from src.asof import as_of_banner
+from src.asof import as_of_banner, today_et
 from src.factors import interpret_correlations
 from src.prices import get_prices
 from src.ui_helpers import render_footer, render_page_header
 render_page_header()
 
 
-TODAY = date.today().isoformat()
+TODAY = today_et().isoformat()
 
 # Canonical sleeve→benchmark mapping (single source of truth in asset_evaluation;
 # excludes Cash — near-zero variance distorts correlations). Resolved per page

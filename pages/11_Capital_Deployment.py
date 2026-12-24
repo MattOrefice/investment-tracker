@@ -177,7 +177,7 @@ with st.expander("How to read this page", expanded=False):
         "is illustrative only and no writes occur."
     )
 
-today = date.today().isoformat()
+today = today_et().isoformat()
 data = _load_data(today)
 sleeve_df = data["sleeve_df"]
 # The record itself, not just its rendered marker: the sizing functions need to

@@ -14,7 +14,7 @@ import plotly.graph_objects as go
 
 st.set_page_config(page_title="Risk", layout="wide")
 
-from src.asof import as_of_banner
+from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO
 from src.factors import SIG_LEGEND, fmt_p, sig_marker
 from src.holdings import (UnpricedHoldingError, get_current_market_value, get_inception_date,
@@ -106,7 +106,7 @@ with col:
     st.subheader("Factor decomposition")
 
     inception = get_inception_date(account_id=get_portfolio_account_id())
-    end_date  = date.today().isoformat()
+    end_date  = today_et().isoformat()
 
     @st.cache_data(ttl=3600, show_spinner=False)
     def _get_decomposition(inception_date: str, end: str) -> dict:

@@ -1,5 +1,4 @@
 """Asset Evaluation Framework — structured analysis for SAA candidate assets."""
-from datetime import date
 
 import streamlit as st
 
@@ -10,7 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from src import asset_evaluation as ae
-from src.asof import as_of_banner
+from src.asof import as_of_banner, today_et
 from src import macro
 from src.prices import is_valid_ticker
 from src.prose_helpers import a_or_an
@@ -20,7 +19,7 @@ _c = ae.fmt_corr
 render_page_header()
 
 
-TODAY = date.today().isoformat()
+TODAY = today_et().isoformat()
 
 
 # ── Cached data loaders ───────────────────────────────────────────────────────

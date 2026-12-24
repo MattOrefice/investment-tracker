@@ -7,7 +7,7 @@ import pandas as pd
 
 st.set_page_config(page_title="Factor Profile", layout="wide")
 
-from src.asof import as_of_banner, data_vintage, format_long_date
+from src.asof import as_of_banner, data_vintage, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO
 from src.ui_helpers import render_footer, render_page_header, require_portfolio_account
 render_page_header()
@@ -95,7 +95,7 @@ with col:
             "serial correlation (lag = ⌊4 × (T/100)^(2/9)⌋)."
         )
 
-    end_date  = date.today().isoformat()
+    end_date  = today_et().isoformat()
     inception = get_inception_date(account_id=get_portfolio_account_id())
 
     @st.cache_data(ttl=3600)

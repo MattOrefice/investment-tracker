@@ -1907,8 +1907,8 @@ with col:
             try:
                 _spx = get_prices(
                     PRICE_TICKER,
-                    (date.today() - timedelta(days=14)).isoformat(),
-                    date.today().isoformat(),
+                    (today_et() - timedelta(days=14)).isoformat(),
+                    TODAY,
                 )
                 _spx_price = float(_spx["close"].iloc[-1])
                 _spx_date  = str(_spx.index[-1])[:10]

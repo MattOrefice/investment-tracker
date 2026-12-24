@@ -470,8 +470,6 @@ def render_trade_form():
 # ────────────────────────────────────────────────────────────────────────────
 
 def render_fidelity_import():
-    from datetime import date as _imp_date
-
     from src.ingestion.fidelity import parse_fidelity_transactions
     from src.ingestion.trade_import import dedupe_against_existing, split_known_tickers
     from src.trade_writer import build_thesis_lookup, write_trades_batch
@@ -590,7 +588,7 @@ def render_fidelity_import():
             write_guard_toast()
             return
         thesis_lookup = build_thesis_lookup(data["pos_theses"])
-        today = _imp_date.today().isoformat()
+        today = today_et().isoformat()
         trades_list = [{
             "ticker":      l["ticker"],
             "trade_date":  l["trade_date"],

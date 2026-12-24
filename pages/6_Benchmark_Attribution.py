@@ -7,7 +7,7 @@ import pandas as pd
 
 st.set_page_config(page_title="Benchmark Attribution", layout="wide")
 
-from src.asof import as_of_banner, data_vintage, format_long_date
+from src.asof import as_of_banner, data_vintage, format_long_date, today_et
 from src.attribution import benchmark_gap_notice, brinson_fachler_period, price_gap_notice
 from src.benchmarks import blended_rule_note
 from src.cache import valuation_basis
@@ -67,7 +67,7 @@ with col:
             "section gives the reason."
         )
 
-    end_date  = date.today().isoformat()
+    end_date  = today_et().isoformat()
     _acct_id  = get_portfolio_account_id()
     inception = get_inception_date(account_id=_acct_id)
 

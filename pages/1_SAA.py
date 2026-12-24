@@ -3,11 +3,10 @@ import streamlit as st
 
 st.set_page_config(page_title="SAA", layout="wide")
 
-from datetime import date
 
 import pandas as pd
 import plotly.graph_objects as go
-from src.asof import as_of_banner
+from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO
 from src.db import get_connection
 from src.endowment_benchmarks import (CATEGORIES, PRINCETON, YALE, alternatives_share,
@@ -297,7 +296,7 @@ with col:
     _cash_nav = None
     _weights = None
     try:
-        _sw, _sw_cov = sleeve_weights_with_coverage(date.today().isoformat())
+        _sw, _sw_cov = sleeve_weights_with_coverage(today_et().isoformat())
         # Only an unresolved holding the ex-cash weights include distorts them (#660).
         # SPAXX is cash, outside their denominator: alone, it leaves the weights and the
         # band status exact, and only the operational cash is at its NAV (_cash_nav).
@@ -439,7 +438,7 @@ with col:
             # A sleeve benchmarked to a blend: its holdings' split against the blend's
             # legs, derived from the trades and prices (audit item 15c).
             try:
-                _legs = blend_split(sc["name"], date.today().isoformat())
+                _legs = blend_split(sc["name"], today_et().isoformat())
             except Exception:
                 _legs = None
             if _legs:
