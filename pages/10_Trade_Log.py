@@ -11,7 +11,7 @@ st.set_page_config(page_title="Trade Log", layout="wide")
 from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
-from src.ui_helpers import render_footer, render_page_header, write_guard_toast
+from src.ui_helpers import render_footer, render_page_header, table_height, write_guard_toast
 render_page_header()
 
 
@@ -569,6 +569,7 @@ def render_fidelity_import():
     } for l in to_import])
     st.dataframe(
         preview,
+        height=table_height(len(preview)),
         width="stretch",
         hide_index=True,
         column_config={
@@ -685,6 +686,7 @@ with tab_trades:
             df = pd.DataFrame(rows)
             st.dataframe(
                 df,
+                height=table_height(len(df)),
                 width='stretch',
                 hide_index=True,
                 column_config={
@@ -810,6 +812,7 @@ with tab_theses:
                 })
             st.dataframe(
                 pd.DataFrame(pos_rows),
+                height="content",
                 width='stretch',
                 hide_index=True,
             )

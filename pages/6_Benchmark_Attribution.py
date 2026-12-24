@@ -138,6 +138,7 @@ with col:
 
     st.dataframe(
         pd.DataFrame(table_rows).set_index("Factor"),
+        height="content",
         width='stretch',
     )
     st.caption(

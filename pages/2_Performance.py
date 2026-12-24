@@ -729,7 +729,7 @@ with col:
         subset=["vs S&P 500", "vs Blended"],
         **{"font-weight": "bold"},
     )
-    st.dataframe(styled, width='stretch')
+    st.dataframe(styled, height="content", width='stretch')
     if _any_suppressed:
         # Day count lives in the header banner, and the SI row names its own start
         # date — so this only has to explain the em-dashes.
@@ -1361,6 +1361,7 @@ with col:
             st.dataframe(
                 pd.DataFrame(tbl_data),
                 hide_index=True,
+                height="content",
                 width='stretch',
                 column_config={
                     "Port Wt":     st.column_config.NumberColumn("Port Wt",     format="%.1f%%"),
@@ -1534,6 +1535,7 @@ with col:
             st.dataframe(
                 pd.DataFrame(drift_rows),
                 hide_index=True,
+                height="content",
                 width='stretch',
                 column_config={
                     "Target":      st.column_config.NumberColumn("Target",      format="%.1f%%"),

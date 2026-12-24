@@ -4,6 +4,19 @@ import streamlit as st
 from src.build_info import render_build_caption
 
 
+# The most rows a table shows before it scrolls inside its own frame.
+TABLE_ROWS_SHOWN = 25
+_ROW_PX = 35             # Streamlit's own height for a table row, and for the header
+
+
+def table_height(rows: int) -> "str | int":
+    """The height= of a table that can run long: every row up to TABLE_ROWS_SHOWN, then
+    a scroll. A table of a fixed length (one row a sleeve, a factor, a scenario) passes
+    height="content". Left out, st.dataframe shows ten rows and hides the rest with no
+    mark that they exist, which cut two sleeves off every twelve-sleeve table."""
+    return "content" if rows <= TABLE_ROWS_SHOWN else _ROW_PX * (TABLE_ROWS_SHOWN + 1) + 3
+
+
 def render_footer() -> None:
     """Render the standard page footer with deployed build SHA (skipped when SHOW_BUILD_HASH is unset)."""
     caption = render_build_caption()

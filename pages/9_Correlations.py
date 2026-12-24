@@ -284,11 +284,11 @@ with col:
             notable_l, notable_r = st.columns(2)
             with notable_l:
                 st.caption("Most diversifying (lowest ρ)")
-                st.dataframe(lowest, hide_index=True, width="stretch",
+                st.dataframe(lowest, hide_index=True, height="content", width="stretch",
                              column_config=_corr_col_cfg)
             with notable_r:
                 st.caption("Most correlated (highest ρ)")
-                st.dataframe(highest, hide_index=True, width="stretch",
+                st.dataframe(highest, hide_index=True, height="content", width="stretch",
                              column_config=_corr_col_cfg)
 
             _corr_interp = interpret_correlations(corr, set(ae.equity_sleeve_names()))

@@ -15,7 +15,7 @@ st.set_page_config(page_title="Asset Location", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header
+from src.ui_helpers import render_page_header, table_height
 
 render_page_header()
 
@@ -469,7 +469,7 @@ for group in _ordered_groups:
                     columns={"ticker": "Ticker", "sleeve": "Sleeve", "dollar": "Amount ($)"}
                 )
                 st.dataframe(
-                    disp, use_container_width=True, hide_index=True,
+                    disp, height=table_height(len(disp)), use_container_width=True, hide_index=True,
                     column_config={"Amount ($)": st.column_config.NumberColumn(format=DEPLOY_BUY_FORMAT)},
                 )
                 _sizing_note = (
@@ -523,7 +523,7 @@ for group in _ordered_groups:
                     "View page."
                 )
                 st.dataframe(
-                    _exhibit, use_container_width=True, hide_index=True,
+                    _exhibit, height="content", use_container_width=True, hide_index=True,
                     column_config={
                         "Target (%)":  st.column_config.NumberColumn(format="%.1f%%"),
                         "Current (%)": st.column_config.NumberColumn(format="%.1f%%"),
@@ -621,7 +621,7 @@ for group in _ordered_groups:
                         _total[_c] = ""
                 show = pd.concat([show, pd.DataFrame([_total])], ignore_index=True)
                 st.dataframe(
-                    show, use_container_width=True, hide_index=True,
+                    show, height=table_height(len(show)), use_container_width=True, hide_index=True,
                     column_config={
                         "Value ($)":           st.column_config.NumberColumn(format="$%.0f"),
                         "Annual Benefit ($)":  st.column_config.NumberColumn(format="$%.2f"),

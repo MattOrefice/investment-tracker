@@ -225,7 +225,7 @@ with col:
                     "Risk − Weight": f"{divergence:+.1f} pp",
                     "Sleeve vol":  f"{s['vol'] * 100:.1f}%",
                 })
-            st.dataframe(pd.DataFrame(rc_rows).set_index("Sleeve"), width="stretch")
+            st.dataframe(pd.DataFrame(rc_rows).set_index("Sleeve"), height="content", width="stretch")
 
             # The Euler summation, surfaced as the correctness proof.
             _rc_sum_pct = sum(s["risk_pct"] for s in rc["sleeves"]) * 100
@@ -303,6 +303,7 @@ with col:
 
     st.dataframe(
         pd.DataFrame(table_rows).set_index("Factor"),
+        height="content",
         width="stretch",
     )
     st.caption(
@@ -396,7 +397,7 @@ with col:
             "Estimated impact":    f"{s['total_pct'] * 100:+.2f}%",
             "Estimated $ impact":  (_usd(s["total_usd"]) if s["total_usd"] is not None else "—"),
         })
-    st.dataframe(pd.DataFrame(summary_rows).set_index("Scenario"), width="stretch")
+    st.dataframe(pd.DataFrame(summary_rows).set_index("Scenario"), height="content", width="stretch")
     st.caption(
         "Risk-off is the diversification-works case: a flight-to-quality rate "
         "rally offsets part of the equity loss. The 2022-style regime is the "

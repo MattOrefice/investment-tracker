@@ -409,7 +409,7 @@ with col:
                                         "Correlation": lambda v: f"{v:.2f}" if not np.isnan(v) else "—",
                                         "N Obs": "{:.0f}",
                                     }),
-                                    hide_index=True, use_container_width=True,
+                                    hide_index=True, height="content", use_container_width=True,
                                 )
                                 st.caption(
                                     f"{cand_ticker} vs SPY Pearson correlation conditioned on the "
@@ -539,6 +539,7 @@ with col:
         }
         st.dataframe(
             display_tbl.style.format(fmt, na_rep="—"),
+            height="content",
             use_container_width=True,
         )
         # Why a row's Sharpe ratio, skewness and kurtosis are "—" when its returns never
@@ -711,6 +712,7 @@ with col:
                 "Difference":  "{:.2f}",
             }),
             hide_index=True,
+            height="content",
             use_container_width=True,
         )
 
@@ -769,6 +771,7 @@ with col:
                     "w/ BTC":  "{:.1%}",
                 }),
                 hide_index=True,
+                height="content",
                 use_container_width=True,
             )
 
@@ -824,6 +827,7 @@ with col:
                 "w/ BTC":  "{:.1%}",
             }),
             hide_index=True,
+            height="content",
             use_container_width=True,
         )
         st.caption(
@@ -960,6 +964,7 @@ with col:
                 "2022 MDD": "{:.1%}",
             }).apply(_tint_mdd_col, axis=None),
             hide_index=True,
+            height="content",
             use_container_width=True,
         )
 
@@ -1020,6 +1025,7 @@ with col:
                     "N Obs":       "{:.0f}",
                 }),
                 hide_index=True,
+                height="content",
                 use_container_width=True,
             )
 

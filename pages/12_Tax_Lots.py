@@ -31,7 +31,8 @@ from src.personal_profile import load_federal_tax, load_tax_residence
 from src.holdings import dividend_income, spaxx_modeled_income
 from src.prices import get_prices
 from src.config import get_demo_banner_text, IS_DEMO
-from src.ui_helpers import demo_portfolio_phrase, render_footer, render_page_header
+from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
+                            table_height)
 render_page_header()
 
 
@@ -348,6 +349,7 @@ else:
 
     st.dataframe(
         table,
+        height=table_height(len(table)),
         use_container_width=True,
         hide_index=True,
         column_config={
@@ -448,6 +450,7 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
 
         st.dataframe(
             pd.DataFrame(rows),
+            height=table_height(len(rows)),
             use_container_width=True,
             hide_index=True,
             column_config={
@@ -525,6 +528,7 @@ else:
     st.dataframe(
         # A fraction in the data; the column prints a percentage.
         rollup.assign(**{"Unrealized G/L %": rollup["Unrealized G/L %"] * 100}),
+        height="content",
         use_container_width=True,
         hide_index=True,
         column_config={

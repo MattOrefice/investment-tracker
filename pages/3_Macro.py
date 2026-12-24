@@ -1339,6 +1339,7 @@ with col:
     st.dataframe(
         pd.DataFrame(_fomc_data),
         hide_index=True,
+        height="content",
         use_container_width=True,
     )
     st.caption(

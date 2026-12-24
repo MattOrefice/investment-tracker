@@ -194,7 +194,7 @@ with col:
                 "p-value":      fmt_p(p),
                 "Significance": sig_marker(p),
             })
-        st.dataframe(pd.DataFrame(rows).set_index("Factor"), width='stretch')
+        st.dataframe(pd.DataFrame(rows).set_index("Factor"), height="content", width='stretch')
         st.caption(
             SIG_LEGEND + " &nbsp;|&nbsp; "
             f"Standard errors: Newey-West HAC &nbsp;|&nbsp; R² = {res['r_squared']:.3f} &nbsp; "
@@ -397,6 +397,7 @@ with col:
 
         st.dataframe(
             pd.DataFrame(fi_rows).set_index("Factor"),
+            height="content",
             width='stretch',
         )
         st.caption(

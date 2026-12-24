@@ -272,6 +272,7 @@ def _execute_confirm_dialog(
     }])
     st.dataframe(
         pd.concat([confirm_df, total_row], ignore_index=True),
+        height="content",
         use_container_width=True,
         hide_index=True,
         column_config={
@@ -388,6 +389,7 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                     step=0.01,
                 ),
             },
+            height="content",
             use_container_width=True,
             hide_index=True,
             key="contrib_editor",
@@ -492,6 +494,7 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
             shares_display = edited_df[["Ticker", "Sleeve", "Suggested $", "Suggested Shares", "Price"]].copy()
             st.dataframe(
                 shares_display,
+                height="content",
                 use_container_width=True,
                 hide_index=True,
                 column_config={
@@ -527,6 +530,7 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                 })
             st.dataframe(
                 pd.DataFrame(proj_rows),
+                height="content",
                 use_container_width=True,
                 hide_index=True,
                 column_config={
@@ -594,6 +598,7 @@ display = display[["Sleeve", "Actual Weight", "Target Weight", "Band", "Drift", 
 
 st.dataframe(
     display,
+    height="content",
     use_container_width=True,
     hide_index=True,
     column_config={
@@ -667,6 +672,7 @@ if rebal_cash > 0 and not _gap_note:
 
         st.dataframe(
             buy_df,
+            height="content",
             use_container_width=True,
             hide_index=True,
             column_config={
@@ -750,6 +756,7 @@ with st.expander("Methodology", expanded=False):
     st.dataframe(
         _band_tbl,
         hide_index=True,
+        height="content",
         use_container_width=True,
         column_config={
             "SAA target":     st.column_config.NumberColumn(format="%.2f%%"),

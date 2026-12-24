@@ -15,7 +15,7 @@ st.set_page_config(page_title="Liquidity", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header
+from src.ui_helpers import render_page_header, table_height
 
 render_page_header()
 
@@ -309,6 +309,7 @@ with col:
                 _pk.style.format({"Shares": "{:,.3f}", "Value ($)": "${:,.2f}",
                                   "Cost basis ($)": "${:,.2f}",
                                   "Est. realized gain/loss ($)": "${:,.2f}"}, na_rep="—"),
+                height=table_height(len(_pk)),
                 use_container_width=True, hide_index=True,
             )
             _m1, _m2 = st.columns(2)
@@ -336,6 +337,7 @@ with col:
                                 "value": "Value ($)", "loss": "Loss ($)",
                                 "also_held_in": "Also held in"})
             .style.format({"Value ($)": "${:,.2f}", "Loss ($)": "${:,.2f}"}),
+            height="content",
             use_container_width=True, hide_index=True,
         )
         st.caption(
@@ -375,6 +377,7 @@ with col:
             .style.format({"Policy target": "{:.1f}%", "Before": "{:.1f}%",
                            "After the plan": "{:.1f}%", "Change (pts)": "{:+.1f}"},
                           na_rep="—"),
+            height="content",
             use_container_width=True, hide_index=True,
         )
         _held = set(positions_df["symbol"].astype(str))
@@ -419,7 +422,7 @@ with col:
         .format(_fmt, na_rep="—")
         .set_properties(subset=["Account"], **{"font-weight": "700"})   # Feature B — bold account
     )
-    st.dataframe(_sty, use_container_width=True, hide_index=True)
+    st.dataframe(_sty, height=table_height(len(_disp)), use_container_width=True, hide_index=True)
     if (ladder["pending_netted"] > 0).any():
         st.caption(
             "Fidelity's **pending activity** line is cash in its account. A negative "
