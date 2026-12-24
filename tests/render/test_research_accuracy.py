@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 import src.db as db
@@ -67,7 +68,7 @@ def test_the_pdbc_card_states_what_its_prospectus_says(research):
     card = next(t for t in _texts(research) if t.startswith("The index DBC tracks"))
     assert "regulated investment company" in card and "Form 1099 instead of DBC's K-1" in card
     assert f"at {_er('PDBC') * 100:.2f}% against {_er('DBC') * 100:.2f}%" in card, card
-    assert "vs DBC" in text
+    assert "**PDBC** instead of DBC" in text
     for wrong in ("C-corp", "DJP", "Only broad commodity ETF", "iPath"):
         assert wrong not in text, wrong
 
@@ -83,41 +84,40 @@ def test_iemg_is_not_called_identical_to_eem(research):
     assert f"at {_er('IEMG') * 100:.2f}% against EEM's {_er('EEM') * 100:.2f}%" in card
 
 
-def _savings_after(at, ticker):
-    """The savings caption that follows a holding's comparison table."""
-    seq = []
+def _fund(at, ticker) -> "tuple[pd.Series, str]":
+    """A fund's row in the table of every fund, and the line that opens its rationale
+    (December 2026: each fund had a three-row table of its own and a caption under it)."""
+    table = next(d.value for d in at.dataframe if "Saves (bps)" in d.value.columns)
+    row = table.set_index("Fund").loc[ticker]
+    line = next(str(c.value) for c in at.caption if str(c.value).startswith(f"**{ticker}** ("))
+    return row, line
 
-    def walk(node):
-        t = getattr(node, "type", "")
-        if t == "dataframe":
-            seq.append(("df", node.value))
-        elif t == "caption":
-            seq.append(("cap", str(node.value)))
-        for c in (node.children.values() if isinstance(getattr(node, "children", None), dict) else []):
-            walk(c)
-    walk(at._tree)
-    for i, (kind, v) in enumerate(seq):
-        if kind == "df" and "Selected Holding" in v.columns and v.loc["Ticker", "Selected Holding"] == ticker:
-            nxt = next(c for k, c in seq[i + 1:] if k == "cap")
-            return v, nxt
-    raise AssertionError(f"no comparison table for {ticker}")
+
+def test_the_table_has_one_row_a_fund_and_its_targets_add_to_the_book(research):
+    table = next(d.value for d in research.dataframe if "Saves (bps)" in d.value.columns)
+    assert len(table) == 14 and table["Fund"].is_unique, table
+    assert table["Target"].sum() == pytest.approx(100.0, abs=0.01)
+    rationales = [e.label.split(":")[0] for e in research.expander if ": " in e.label]
+    assert rationales == list(table["Fund"]), "a rationale for each fund, in the table's order"
 
 
 def test_vnq_is_its_own_benchmark_and_pdbc_is_compared_with_dbc(research):
-    vnq, cap = _savings_after(research, "VNQ")
-    assert vnq.loc["Ticker", "Benchmark"] == "VNQ" and cap == "· Holding matches benchmark", cap
-    pdbc, cap = _savings_after(research, "PDBC")
-    assert pdbc.loc["Ticker", "Benchmark"] == "DBC"
-    assert pdbc.loc["Name", "Benchmark"] == "Invesco DB Commodity Index Tracking Fund"
+    vnq, line = _fund(research, "VNQ")
+    assert vnq["Benchmark"] == "VNQ" and vnq["Saves (bps)"] == 0
+    assert vnq["Sleeve"] == "Real Assets: REITs"
+    assert line == "**VNQ** (Vanguard Real Estate ETF, 0.12%) is its own benchmark.", line
+    pdbc, line = _fund(research, "PDBC")
     bps = round((_er("DBC") - _er("PDBC")) * 10_000)
-    assert cap == f"· Holding saves {bps} bps annually vs. benchmark", cap
+    assert pdbc["Benchmark"] == "DBC" and pdbc["Saves (bps)"] == bps
+    assert (f"against **DBC** (Invesco DB Commodity Index Tracking Fund, "
+            f"{_er('DBC') * 100:.2f}%): saves {bps} bps a year.") in line, line
 
 
 def test_spaxx_carries_its_expense_ratio(research):
-    spaxx, cap = _savings_after(research, "SPAXX")
-    assert spaxx.loc["Expense Ratio", "Selected Holding"] == "0.42%"
+    spaxx, line = _fund(research, "SPAXX")
     bps = round((0.0042 - _er("BIL")) * 10_000)
-    assert cap == f"· Holding costs {bps} bps more than benchmark", cap
+    assert spaxx["Fee"] == pytest.approx(0.42) and spaxx["Saves (bps)"] == -bps
+    assert line.endswith(f"costs {bps} bps more a year."), line
 
 
 def test_the_seed_source_and_both_committed_books_agree():
@@ -146,16 +146,17 @@ def test_a_sleeve_of_two_funds_names_each_fund_and_not_its_place_in_the_list():
     from pathlib import Path
 
     src = (Path(__file__).resolve().parents[2] / "pages" / "8_Research.py").read_text(encoding="utf-8")
-    wanted = {"_FUND_KIND", "_pair_label"}
+    wanted = {"_FUND_KIND", "_sleeve_label"}
     body = [n for n in ast.parse(src).body
             if (isinstance(n, ast.FunctionDef) and n.name in wanted)
             or (isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") in wanted)]
     ns: dict = {}
     exec(compile(ast.Module(body, type_ignores=[]), "page8", "exec"), ns)
-    label = ns["_pair_label"]
-    assert label("VNQ", 2) == "REITs (50% of sleeve)"
-    assert label("PDBC", 2) == "Commodities (50% of sleeve)"
-    assert label("VEA", 2) == "VEA (50% of sleeve)" and label("IEFA", 3) == "IEFA (33% of sleeve)"
+    label = ns["_sleeve_label"]
+    assert label("Real Assets", "VNQ", 2) == "Real Assets: REITs"
+    assert label("Real Assets", "PDBC", 2) == "Real Assets: Commodities"
+    assert label("International Core", "VEA", 2) == "International Core: VEA"
+    assert label("Real Assets", "VNQ", 1) == "Real Assets"
 
 
 def test_research_calls_the_bond_class_what_the_saa_page_calls_it():
@@ -163,7 +164,7 @@ def test_research_calls_the_bond_class_what_the_saa_page_calls_it():
 
     at = AppTest.from_file("pages/8_Research.py", default_timeout=120).run()
     assert not at.exception, at.exception
-    heads = [h.value for h in at.subheader]
+    heads = [m.value.removeprefix("#### ") for m in at.markdown if m.value.startswith("#### ")]
     assert "Fixed Income" in heads and "Income" not in heads, heads
     text = " ".join([c.value for c in at.caption] + [m.value for m in at.markdown])
     assert "Adds an accruals screen, a check on earnings quality" in text

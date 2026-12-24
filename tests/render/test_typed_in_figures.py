@@ -200,4 +200,4 @@ def test_a_or_an(n, article):
 def test_one_basis_point_is_singular(tmp_path_factory):
     _, text = _render("8_Research.py", tmp_path_factory)
     assert not re.search(r"(?<![\d.])1 bps", text)
-    assert "saves 1 bp annually" in text, "premise: the demo has a 1 bp saving"
+    assert "saves 1 bp a year" in text, "premise: the demo has a 1 bp saving"
