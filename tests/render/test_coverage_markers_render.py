@@ -350,7 +350,7 @@ def _assert_series_withheld(at) -> None:
     vals: dict = {}
     for lbl, v in f["pairs"]:
         vals.setdefault(lbl, []).append(v)
-    for lbl in ("vs. S&P 500 (since inception)", "vs. Custom Blended (since inception)",
+    for lbl in ("vs. S&P 500", "vs. Custom Blended",
                 "Stage 2: Implementation", "Track. Err", "Info Ratio", "Beta",
                 "Active Ret (ann.)"):
         assert vals[lbl] == [SUPPRESSED_TILE], (lbl, vals[lbl])

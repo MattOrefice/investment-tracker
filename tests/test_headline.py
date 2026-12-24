@@ -23,8 +23,8 @@ def test_the_figures_are_the_performance_pages(frozen_book_module):
     at = AppTest.from_file("pages/2_Performance.py", default_timeout=180).run()
     assert not at.exception, at.exception
     tiles = {m.label: m.value for m in at.metric}
-    assert f"{h.vs_sp500 * 10_000:+.0f} bps" == tiles["vs. S&P 500 (since inception)"]
-    assert f"{h.vs_blended * 10_000:+.0f} bps" == tiles["vs. Custom Blended (since inception)"]
+    assert f"{h.vs_sp500 * 10_000:+.0f} bps" == tiles["vs. S&P 500"]
+    assert f"{h.vs_blended * 10_000:+.0f} bps" == tiles["vs. Custom Blended"]
     summary = next(m.value for m in at.markdown if "cumulative TWR" in m.value)
     assert f"**{h.total_return * 100:.1f}%** cumulative TWR" in summary
     drift = next(d.value for d in at.dataframe if "Drift (bps)" in d.value.columns)

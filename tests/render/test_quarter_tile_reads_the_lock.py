@@ -43,10 +43,10 @@ def _tiles():
     # The benchmark returns moved from the tiles' deltas to captions (audit item 7), so
     # the tiles are read with the captions that carry them.
     tiles = {m.label: (m.value, m.delta) for m in at.metric if "Q2 2026" in m.label}
-    # The since-inception row's captions (" SI") are live and move with a revision.
+    # The since-inception row's captions are live and move with a revision.
     caps = tuple(str(c.value) for c in at.caption
                  if str(c.value).startswith(("S&P 500: ", "Blended: "))
-                 and not str(c.value).endswith(" SI"))
+                 and "since inception" not in str(c.value))
     return tiles, caps
 
 

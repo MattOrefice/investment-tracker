@@ -566,10 +566,11 @@ with col:
     # since-inception return as a delta, with a green arrow that read as a comparison;
     # that figure leads the summary line above. The benchmark returns are captions.
     m1.metric(f"{_PORTFOLIO_ACCT['display_name']} value", _tile(f"${current_mv:,.0f}"))
-    m2.metric("vs. S&P 500 (since inception)",    _series(_bps(alpha_sp)))
-    m2.caption(f"S&P 500: {_pct(sp500_si)} SI")
-    m3.metric("vs. Custom Blended (since inception)", _series(_bps(alpha_bl)))
-    m3.caption(f"Blended: {_pct(blended_si)} SI")
+    # The section's heading says since when; repeated here, a phone cut it off.
+    m2.metric("vs. S&P 500", _series(_bps(alpha_sp)))
+    m2.caption(f"S&P 500 since inception: {_pct(sp500_si)}")
+    m3.metric("vs. Custom Blended", _series(_bps(alpha_bl)))
+    m3.caption(f"Blended since inception: {_pct(blended_si)}")
     m4.metric(f"YTD return ({TODAY[:4]})",    _series(_pct(ytd_return)))
 
     st.caption(
