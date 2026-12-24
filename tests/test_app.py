@@ -18,9 +18,10 @@ def test_app_parses_without_syntax_error():
 
 
 def test_app_page_links_reference_existing_files():
-    """Every page path in st.page_link() calls in app.py must exist on disk."""
+    """Every page a landing card links to must exist on disk."""
     source = _APP.read_text(encoding="utf-8")
-    paths = re.findall(r'page_link\(["\']([^"\']+)["\']', source)
-    assert paths, "No page_link calls found in app.py — expected at least 4"
+    assert "st.page_link(script, label=name)" in source, "premise: the cards link by script"
+    paths = re.findall(r'\("(pages/[^"]+\.py)", "[^"]+",', source)
+    assert len(paths) >= 13, paths
     missing = [p for p in paths if not (_REPO / p).exists()]
     assert not missing, f"app.py page_link references non-existent files: {missing}"

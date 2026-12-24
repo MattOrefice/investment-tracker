@@ -1,4 +1,8 @@
 """Investment Analytics Tracker — entry point and router."""
+import html
+import logging
+import pathlib
+
 import streamlit as st
 
 st.set_page_config(
@@ -7,7 +11,7 @@ st.set_page_config(
     layout="wide",
 )
 
-from src.asof import as_of_banner
+from src.asof import as_of_banner, format_long_date
 from src.config import IS_DEMO
 from src.db import initialize_db
 from src.ui_helpers import render_footer, render_sidebar_footer, set_home_page
@@ -118,18 +122,6 @@ def _inject_global_styles():
             [data-testid="stMetricLabel"] { font-size: 0.8rem !important; }
             /* dataframes: slightly denser so more columns fit before scroll */
             [data-testid="stDataFrame"] { font-size: 0.85rem; }
-            /* landing endow classes (harmless globally — only exist on landing) */
-            .endow-title { font-size: 1.75rem !important; }
-            .endow-card-header { font-size: 1.25rem !important; }
-            .endow-card { margin-bottom: 0.75rem; }
-            .endow-intro { font-size: 0.95rem; }
-            /* cards STACK on mobile (no columns to equalize), so the desktop
-               3-line clamp just truncates body text mid-word — unclamp it */
-            .endow-card-body-clamp {
-                display: block;
-                -webkit-line-clamp: unset;
-                overflow: visible;
-            }
             /* Plotly modebar: hover-only on desktop, but persistently visible on
                touch viewports — hide on mobile (charts remain fully rendered;
                zoom/pan chrome is unusable on a phone anyway) */
@@ -157,6 +149,95 @@ def _sleeve_phrase() -> str:
         return "multi-sleeve"
 
 
+# Every page but Home by the sidebar's groups: its script, its name, and what it shows.
+_CARDS = {
+    "Portfolio": [
+        ("pages/1_SAA.py", "Strategic Asset Allocation",
+         "{sleeves} SAA policy with target weights and tolerance bands; the bands set when "
+         "rebalancing is warranted, and positions follow the targets."),
+        ("pages/2_Performance.py", "Performance",
+         "Time-weighted return against the blended SAA benchmark: summary, cumulative return "
+         "chart, and Brinson-Fachler attribution by period."),
+        ("pages/6_Benchmark_Attribution.py", "Benchmark Attribution",
+         "Portfolio excess return regressed on the blended benchmark and three style factors, "
+         "with Newey-West HAC standard errors. Alpha is what is left."),
+        ("pages/4_Factor_Profile.py", "Factor Profile",
+         "Fama-French five-factor regressions for the equity sleeves, and a TERM/CREDIT "
+         "decomposition for Fixed Income."),
+        ("pages/7_Risk.py", "Risk",
+         "The portfolio's volatility split by factor and by sleeve, and what five hypothetical "
+         "market shocks would do to it."),
+        ("pages/16_Policy_Backtest.py", "Policy Backtest",
+         "Hypothetical: today's targets and bands applied to monthly returns since 2006, beside "
+         "the S&P 500 and a 60/40 mix."),
+    ],
+    "Markets & Macro": [
+        ("pages/3_Macro.py", "Macro",
+         "Regime classification, with CAPE, ECY, the yield curve, credit spreads, labor, and "
+         "growth read against their historical percentiles."),
+        ("pages/9_Correlations.py", "Correlations",
+         "How closely the sleeves have moved together, over the past six weeks to a year, and "
+         "which pairs diversify."),
+        ("pages/8_Research.py", "Research",
+         "The fund chosen for each sleeve, its alternatives, and why: cost, index, and method."),
+        ("pages/5_Asset_Evaluation.py", "Asset Evaluation",
+         "A candidate-asset framework applied to Bitcoin: univariate statistics, "
+         "regime-conditional correlation with the SAA sleeves, and mean-variance contribution."),
+    ],
+    "Operations": [
+        ("pages/10_Trade_Log.py", "Trade Log",
+         "Every trade, and the position thesis and investment view behind it."),
+        ("pages/11_Capital_Deployment.py", "Capital Deployment",
+         "How to split new cash across the sleeves, and which have drifted outside their bands."),
+        ("pages/12_Tax_Lots.py", "Tax Lots",
+         "Each lot's cost, gain, and holding period, with candidates for tax-loss harvesting."),
+    ],
+}
+if not IS_DEMO:
+    _CARDS["Household"] = [
+        ("pages/13_Household_View.py", "Household View",
+         "Every account together against the SAA, looking through the funds of funds."),
+        ("pages/14_Asset_Location.py", "Asset Location",
+         "Which holdings sit in the wrong kind of account, and what moving each would save."),
+        ("pages/15_Liquidity.py", "Liquidity",
+         "What to sell first if cash is needed, and what it would cost in tax."),
+    ]
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _headline(today: str):
+    from src.headline import since_inception
+    return since_inception(today)
+
+
+def _render_headline(tiles) -> None:
+    """Fill the four tiles, or clear them when the figures cannot be computed: the landing
+    page is the way in, and shows whatever happens to a price feed."""
+    from src.asof import today_et
+    try:
+        h = _headline(today_et().isoformat())
+    except Exception:
+        logging.exception("the landing page's headline figures failed")
+        h = None
+    if h is None:
+        tiles.empty()
+        return
+
+    def bps(v: float) -> str:
+        return f"{round(v * 10_000) + 0:+,d} bps"
+
+    with tiles.container():
+        columns = st.columns(4)
+        columns[0].metric(f"Return since {format_long_date(h.since)}",
+                          f"{h.total_return * 100:+.1f}%")
+        columns[1].metric("vs. blended benchmark", bps(h.vs_blended))
+        columns[2].metric("vs. S&P 500", bps(h.vs_sp500))
+        columns[3].metric("Sleeves within band", f"{h.in_band} of {h.sleeves}")
+        st.caption(("A simulated paper-trade portfolio" if IS_DEMO else "The self-directed book")
+                   + f", time-weighted, through {format_long_date(h.through)}. Performance "
+                   "shows how each figure is built.")
+
+
 def _landing_page_render():
     st.markdown(
         """
@@ -166,15 +247,15 @@ def _landing_page_render():
         .endow-title {
             font-family: 'EB Garamond', Georgia, 'Times New Roman', serif !important;
             font-weight: 600;
-            font-size: 2.75rem;
-            color: #1e3a5f;
+            font-size: 2.75rem !important;
+            color: #1e3a5f !important;
             margin-bottom: 0.5rem;
             line-height: 1.15;
         }
         .endow-tagline {
             font-weight: 600;
             color: #1f2937;
-            margin-bottom: 1.25rem;
+            margin-bottom: 0.75rem;
         }
         .endow-byline {
             color: #1e3a5f;
@@ -182,76 +263,63 @@ def _landing_page_render():
         }
         .endow-recency {
             color: #6b7280;
-            font-style: italic;
-            margin-top: 0.25rem;
-        }
-        .endow-rule {
-            border: none;
-            border-top: 1px solid #e5e7eb;
-            margin: 1.75rem 0;
+            font-size: 0.875rem;
         }
         .endow-intro {
             color: #1f2937;
             line-height: 1.7;
         }
-
-        /* Equal-height cards: force Streamlit columns to be flex columns */
-        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
-            display: flex;
-            flex-direction: column;
-        }
-
-        .endow-card {
-            background-color: #f8fafb;
-            border-left: 3px solid #1e3a5f;
-            padding: 1rem 1.25rem;
-            flex: 1 1 auto;
-            display: flex;
-            flex-direction: column;
-        }
-        .endow-card-header {
+        .endow-section {
             font-family: 'EB Garamond', Georgia, 'Times New Roman', serif !important;
             font-weight: 600;
-            font-size: 1.5rem;
+            font-size: 1.5rem !important;
+            color: #1e3a5f !important;
+            padding: 0.5rem 0 0;
+        }
+
+        /* A card is a link: its name is the anchor, stretched over the whole card. */
+        .endow-card, [class*="st-key-endow-card-"] {
+            position: relative;
+            gap: 0.35rem;
+            height: 100%;
+            padding: 0.9rem 1rem 1rem;
+            background-color: #f8fafb;
+            border-left: 3px solid #1e3a5f;
+            transition: background-color 0.15s;
+        }
+        [class*="st-key-endow-card-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+        [class*="st-key-endow-card-"]:hover { background-color: #eaf0f6; }
+        [class*="st-key-endow-card-"]:focus-within { outline: 2px solid #1e3a5f; }
+        [class*="st-key-endow-card-"] :is([data-testid="stElementContainer"], [data-testid="stPageLink"], a) {
+            position: static;
+        }
+        [class*="st-key-endow-card-"] a[data-testid="stPageLink-NavLink"] {
+            padding: 0;
+            background: none;
+        }
+        [class*="st-key-endow-card-"] a[data-testid="stPageLink-NavLink"]::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+        }
+        .endow-card-header, [class*="st-key-endow-card-"] a[data-testid="stPageLink-NavLink"] p {
+            font-family: 'EB Garamond', Georgia, 'Times New Roman', serif !important;
+            font-weight: 600;
+            font-size: 1.2rem;
+            line-height: 1.25;
             color: #1e3a5f;
-            margin-top: 0;
-            margin-bottom: 0.5rem;
-            line-height: 1.2;
+            white-space: normal;
         }
         .endow-card-body {
             color: #374151;
-            font-size: 0.9375rem;
-            line-height: 1.55;
-            margin-bottom: 0;
-            flex: 1 1 auto;
-        }
-        .endow-card-body-clamp {
-            display: -webkit-box;
-            -webkit-line-clamp: 3;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-        }
-
-        /* Open buttons (st.page_link) */
-        a[data-testid="stPageLink-NavLink"] {
-            background-color: #1e3a5f;
-            color: #ffffff !important;
-            padding: 0.375rem 1rem;
-            border-radius: 0.375rem;
-            text-decoration: none;
-            font-weight: 500;
             font-size: 0.875rem;
-            line-height: 1.25;
-            display: inline-block;
-            transition: background-color 0.2s;
+            line-height: 1.5;
+            margin: 0;
         }
-        a[data-testid="stPageLink-NavLink"]:hover {
-            background-color: #152a48;
-        }
-        /* Force label text white — st.page_link renders label inside <p> */
-        a[data-testid="stPageLink-NavLink"] p,
-        a[data-testid="stPageLink-NavLink"] span {
-            color: #ffffff !important;
+        @media (max-width: 640px) {
+            .endow-title { font-size: 1.9rem !important; }
+            .endow-section { font-size: 1.3rem !important; }
+            .endow-intro { font-size: 0.95rem; }
         }
         </style>
         """,
@@ -263,11 +331,19 @@ def _landing_page_render():
         <h1 class="endow-title">Investment Analytics Tracker</h1>
         <p class="endow-tagline">Multi-asset portfolio analytics: performance attribution, factor regression, and macro regime monitoring.</p>
         <p><span class="endow-byline">Built by Matt Orefice, CFA</span></p>
-        <p class="endow-recency"><em>{as_of_banner()}</em></p>
-        <hr class="endow-rule">
+        <p class="endow-recency">{as_of_banner()}</p>
         """,
         unsafe_allow_html=True,
     )
+
+    # Filled last, so the cards are up while a freshly started server prices the book.
+    tiles = st.empty()
+    with tiles.container():
+        for column, label in zip(st.columns(4), (
+                "Return since inception", "vs. blended benchmark", "vs. S&P 500",
+                "Sleeves within band")):
+            column.metric(label, "…")
+        st.caption("Pricing the portfolio.")
 
     _sleeves = _sleeve_phrase()
     st.markdown(
@@ -276,102 +352,30 @@ def _landing_page_render():
         measures drift, attribution, and factor exposure against it. Returns are time-weighted and
         measured against a blended benchmark at the SAA targets. Per-sleeve Fama-French
         five-factor regressions with Newey-West HAC standard errors split excess return into
-        factor exposure and residual selection. A macro regime dashboard gives context on growth,
+        factor exposure and a residual. A macro regime dashboard gives context on growth,
         inflation, monetary policy, credit, valuation, and cross-asset returns; positions follow
         the SAA.</p>
-        <hr class="endow-rule">
+        <p class="endow-intro">Start with Strategic Asset Allocation for the policy, then
+        Performance for how it has done.</p>
         """,
         unsafe_allow_html=True,
     )
 
-    r1c1, r1c2, r1c3 = st.columns(3, vertical_alignment="top")
+    for group, cards in _CARDS.items():
+        st.markdown(f'<h2 class="endow-section">{html.escape(group)}</h2>',
+                    unsafe_allow_html=True)
+        per_row = 4 if len(cards) == 4 else 3
+        for start in range(0, len(cards), per_row):
+            columns = st.columns(per_row)
+            for column, (script, name, text) in zip(columns, cards[start:start + per_row]):
+                with column.container(key=f"endow-card-{pathlib.PurePath(script).stem}",
+                                      height="stretch"):
+                    st.page_link(script, label=name)
+                    st.markdown('<p class="endow-card-body">'
+                                f'{html.escape(text.format(sleeves=_sleeves))}</p>',
+                                unsafe_allow_html=True)
 
-    with r1c1:
-        st.markdown(
-            f"""
-            <div class="endow-card">
-                <h3 class="endow-card-header">Strategic Asset Allocation</h3>
-                <p class="endow-card-body endow-card-body-clamp">{_sleeves} SAA policy with target weights
-                and tolerance bands; the bands set when rebalancing is warranted, and positions
-                follow the targets.</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/1_SAA.py", label="Open")
-
-    with r1c2:
-        st.markdown(
-            """
-            <div class="endow-card">
-                <h3 class="endow-card-header">Performance</h3>
-                <p class="endow-card-body endow-card-body-clamp">Time-weighted return against the
-                blended SAA benchmark: summary, cumulative return chart, and Brinson-Fachler
-                attribution by period.</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/2_Performance.py", label="Open")
-
-    with r1c3:
-        st.markdown(
-            """
-            <div class="endow-card">
-                <h3 class="endow-card-header">Benchmark Attribution</h3>
-                <p class="endow-card-body endow-card-body-clamp">An OLS regression of portfolio excess
-                return on the custom blended benchmark and three style factors, with Newey-West HAC
-                standard errors. Alpha is the return left after benchmark beta and style tilts.</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/6_Benchmark_Attribution.py", label="Open")
-
-    r2c1, r2c2, r2c3 = st.columns(3, vertical_alignment="top")
-
-    with r2c1:
-        st.markdown(
-            """
-            <div class="endow-card">
-                <h3 class="endow-card-header">Factor Profile</h3>
-                <p class="endow-card-body endow-card-body-clamp">Fama-French five-factor regressions
-                for US Equity and International Core, and a TERM/CREDIT decomposition for Fixed Income.
-                Equity style and fixed-income duration views support them.</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/4_Factor_Profile.py", label="Open")
-
-    with r2c2:
-        st.markdown(
-            """
-            <div class="endow-card">
-                <h3 class="endow-card-header">Macro</h3>
-                <p class="endow-card-body endow-card-body-clamp">Regime classification, with CAPE, ECY,
-                the yield curve, credit spreads, labor, and growth read against their historical
-                percentiles.</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/3_Macro.py", label="Open")
-
-    with r2c3:
-        st.markdown(
-            """
-            <div class="endow-card">
-                <h3 class="endow-card-header">Asset Evaluation</h3>
-                <p class="endow-card-body endow-card-body-clamp">A candidate-asset framework applied to
-                Bitcoin: univariate statistics, regime-conditional correlation with the SAA sleeves,
-                and mean-variance contribution.</p>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.page_link("pages/5_Asset_Evaluation.py", label="Open")
-
+    _render_headline(tiles)
     render_footer()
 
 

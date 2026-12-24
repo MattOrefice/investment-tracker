@@ -424,8 +424,12 @@ def test_the_tool_and_the_app_run_one_rule(personal):
 
 def _fresh_personal_router(tmp_path, monkeypatch):
     """A personal book bootstrapped from nothing (a clean clone's first launch), with
-    one VOO purchase, SPY's closes for a week and VOO's without the Wednesday."""
+    one VOO purchase, SPY's closes for a week and VOO's without the Wednesday.
+
+    The landing page's tiles are left out: they price the whole book and its benchmarks,
+    which asks the provider for closes of its own (tests/test_headline.py)."""
     import src.bootstrap as bootstrap
+    monkeypatch.setattr("src.headline.since_inception", lambda _today: None)
     from tests.conftest import _pin_mode
     _pin_mode(monkeypatch, "personal")
     book = tmp_path / "data" / "tracker.db"
