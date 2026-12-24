@@ -1,4 +1,6 @@
 """Shared Streamlit UI helpers used across all pages."""
+import re
+
 import streamlit as st
 
 from src.build_info import render_build_caption
@@ -105,6 +107,18 @@ def wide_page() -> None:
     of prose and charts keeps the frame every page has, whose lines stay readable."""
     with st.container(key="endow-wide-page"):        # an empty container is not rendered
         st.markdown("<span></span>", unsafe_allow_html=True)
+
+
+def heading_anchor(heading: str) -> str:
+    """The id Streamlit gives a heading: "Inflation & Real Rates" is
+    #inflation-and-real-rates."""
+    return re.sub(r"[^a-z0-9]+", "-", heading.lower().replace("&", " and ")).strip("-")
+
+
+def jump_links(*headings: str) -> None:
+    """A line of links to a long page's own headings, under its opening captions. Each
+    name is a heading's text as the page prints it."""
+    st.caption("Jump to: " + " · ".join(f"[{h}](#{heading_anchor(h)})" for h in headings))
 
 
 def render_sidebar_footer() -> None:
