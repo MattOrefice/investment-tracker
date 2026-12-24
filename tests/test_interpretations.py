@@ -9,10 +9,6 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from src.macro import (
-    EXCESS_CAPE_CHEAP,
-    EXCESS_CAPE_FAIR,
-    EXCESS_CAPE_RICH,
-    EXCESS_CAPE_RICH_THRESHOLD,
     ECY_EXTREME_LOW_PCT,
     ECY_LOW_PCT,
     ECY_HIGH_PCT,

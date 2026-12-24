@@ -45,7 +45,7 @@ def _targets() -> "dict[str, float]":
         rows = conn.execute("SELECT name, target_weight, parent_id IS NULL FROM asset_classes"
                             ).fetchall()
     out: "dict[str, float]" = {}
-    for name, weight, is_parent in sorted(rows, key=lambda r: -r[2]):  # parents first
+    for name, weight, _is_parent in sorted(rows, key=lambda r: -r[2]):  # parents first
         out[name] = float(weight or 0.0)
     return out
 

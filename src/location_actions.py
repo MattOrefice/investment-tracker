@@ -825,7 +825,10 @@ def _deploy_placeholders(state: "dict | None") -> dict:
     if state is None:
         return dict.fromkeys(_DEPLOY_PLACEHOLDER_KEYS)
     lg = state["largest"]
-    pct = lambda f: f"{f * 100:.1f}%"
+
+    def pct(f: float) -> str:
+        return f"{f * 100:.1f}%"
+
     return {
         "value_exact": f"${state['cash']:,.2f}",
         "deploy_floor": _fmt_dollars(state["floor"]),

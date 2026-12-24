@@ -9,11 +9,11 @@ import pandas as pd
 from src.prices import get_prices, total_return_series
 from src.sleeve_config import sleeve_benchmarks as _derive_benchmarks
 
-# Coverage tolerance for benchmark components, mirroring the portfolio side's
-# _first_adj_price/_last_adj_price 5-day tolerance in src/attribution.py: a
-# component with no real price within this many days of each window bound is
-# an explicit data gap, never folded in as a flat/fabricated series. The end
-# bound matches the portfolio convention exactly (last price in [end-5, end]).
+# Coverage tolerance for benchmark components, mirroring the portfolio side's 5-day
+# tolerance (_last_on_or_before in src/attribution.py): a component with no real price
+# within this many days of each window bound is an explicit data gap, never folded in
+# as a flat/fabricated series. The end bound matches the portfolio convention exactly
+# (last price in [end-5, end]).
 # The START is based on the last close on or before the window's first day, as
 # the portfolio side is (#391): a window starting on a weekend or market holiday
 # begins from the prior close, found in the data, not from a calendar. It used to
@@ -73,7 +73,7 @@ def _component_series(
     came back empty, or a stale cache silently ends inside the window
     (get_prices swallows gap-fetch failures, so coverage is judged on the
     returned prices, not on whether the fetch raised). Mirrors the portfolio
-    side's _first_adj_price/_last_adj_price None contract in src/attribution.py.
+    side's None contract (_last_on_or_before in src/attribution.py).
     """
     date_range = pd.date_range(start=start_date, end=end_date, freq="D")
     if ticker == "SPAXX":

@@ -1146,7 +1146,9 @@ with col:
         _ts1_bps = _ts["stage1"] * 10_000
         _ts2_bps = _ts["stage2"] * 10_000
         _tot_bps = _ts["total"]  * 10_000
-        _sign = lambda v: "+" if v >= 0 else ""
+
+        def _sign(v: float) -> str:
+            return "+" if v >= 0 else ""
 
         # Descriptions as captions, not deltas: in the delta slot each carried a grey
         # up-arrow, including under a negative Stage 2 (2026-09-25 audit, item 7).

@@ -922,8 +922,7 @@ def test_bf_per_sleeve_returns_are_total_return(pytestconfig, tmp_path):
     so double-counted income (overstating each sleeve by ~its distribution yield,
     worst on the FI/high-yield sleeves). The single-ticker International Core
     sleeve (VEA) r_p must therefore EQUAL VEA's adj_close ratio over the window,
-    not exceed it by a dividend premium. _last_adj_price IS adjusted close (total
-    return), so the pre-fix "price-only" framing was wrong — that ratio already
+    not exceed it by a dividend premium. adj_close IS a total return price, so the pre-fix "price-only" framing was wrong — that ratio already
     includes dividends.
 
     The single-ticker developed-international sleeve is "International Core" (VEA).
@@ -940,8 +939,9 @@ def test_bf_per_sleeve_returns_are_total_return(pytestconfig, tmp_path):
     the live-data job would have kept the race.
     """
     import datetime
-    from src.attribution import brinson_fachler_period, _last_adj_price
+    from src.attribution import brinson_fachler_period
     from src.db import get_connection
+    from src.prices import get_prices
     from tests import first_principles as fp
     from tests.conftest import on_adjusted_levels
 
@@ -966,8 +966,8 @@ def test_bf_per_sleeve_returns_are_total_return(pytestconfig, tmp_path):
                 ex_dates = conn.execute(
                     "SELECT COUNT(*) FROM dividends WHERE ticker = 'VEA' AND ex_date > ? "
                     "AND ex_date <= ?", (INCEPTION, TODAY)).fetchone()[0]
-            p_start = _last_adj_price("VEA", INCEPTION)
-            p_end   = _last_adj_price("VEA", TODAY)
+            vea = get_prices("VEA", INCEPTION, TODAY)["adj_close"]     # one read (#304)
+            p_start, p_end = float(vea.iloc[0]), float(vea.iloc[-1])
     finally:
         conftest.unpin_leftovers()
 
@@ -993,8 +993,7 @@ def test_bf_per_sleeve_returns_are_total_return(pytestconfig, tmp_path):
 
     r_p_total_return = float(intl_rows["r_p"].iloc[0])
 
-    # BF values sleeves at adj_close (total return) using _last_adj_price on both
-    # ends. International Core is held via VEA only, so its BF r_p must equal
+    # BF values sleeves at adj_close (total return) on both ends. International Core is held via VEA only, so its BF r_p must equal
     # VEA's own adj_close ratio — no DRIP-share inflation layered on top.
     assert p_start and p_end and p_start > 0 and p_end > 0, "the frozen book prices VEA"
 
@@ -1066,43 +1065,26 @@ def test_bf_ex_cash_weights_and_cash_drag_attr():
 # silently_zero) for the portfolio side: brinson_fachler()'s internal algebra
 # check holds regardless of whether r_p is real, fabricated-0.0, or
 # fabricated-(-1.0), so it cannot catch a price-data gap — these tests instead
-# construct a genuine gap directly and check _first_adj_price/_last_adj_price/
-# brinson_fachler_period's behavior in response, which no test did before this.
+# construct a genuine gap directly and check brinson_fachler_period's behavior, and
+# its two price lookups', in response, which no test did before this.
 #
 # Each test's docstring states what the assertion would find against the
 # PRE-FIX code (return 0.0 with no log; a fabricated 0%/-100% row in bf_df
 # instead of exclusion) — that is the proof this tripwire actually catches the
 # bug, not just a description of the fix.
 
-def test_price_gap_helper_returns_none_not_zero(monkeypatch, caplog):
-    """_first_adj_price/_last_adj_price must return None — never a fabricated
-    0.0 — when a price cannot be found within the lookback window, and must log
-    a warning naming the ticker so the gap is debuggable rather than invisible.
-
-    PROVES the pre-fix bug: against the pre-fix code, both assertions below
-    fail — the helper returned 0.0 (a float, not None), and no warning was ever
-    logged anywhere in the module (grep-confirmed zero logging calls existed).
-    """
-    import logging
+def test_price_gap_lookups_return_none_not_zero():
+    """A price that is not there is None, never a fabricated 0.0: from an empty read, from
+    a read that raised (None), and from one whose only close is outside the window."""
+    import datetime
     import pandas as pd
     import src.attribution as attr_mod
 
-    def _empty_prices(ticker, start, end, *a, **k):
-        return pd.DataFrame()
-
-    monkeypatch.setattr(attr_mod, "get_prices", _empty_prices)
-
-    with caplog.at_level(logging.WARNING):
-        result_first = attr_mod._first_adj_price("GHOST", "2025-06-01")
-        result_last  = attr_mod._last_adj_price("GHOST", "2025-06-01")
-
-    assert result_first is None, f"expected None on a price gap, got {result_first!r}"
-    assert result_last is None, f"expected None on a price gap, got {result_last!r}"
-    assert any("GHOST" in rec.message for rec in caplog.records), (
-        "expected a logged warning naming the gapped ticker; none found — "
-        f"captured records: {[r.message for r in caplog.records]}"
-    )
-
+    old = pd.Series([10.0], index=[datetime.date(2025, 5, 20)])
+    for series in (pd.Series(dtype=float), None, old):
+        assert attr_mod._last_on_or_before(series, "2025-06-01") is None
+        assert attr_mod._on_first_session(series, "2025-06-02") is None
+    assert attr_mod._last_on_or_before(old, "2025-05-23") == 10.0
 
 
 def _without_rows_near(frame, day, window_days=5):

@@ -572,7 +572,7 @@ def scenario_methodology_notes(durations: Optional[dict] = None) -> list[str]:
     """Methodology / disclosure bullets for the scenario section."""
     durations = durations or _DEFAULT_DURATIONS
     return [
-        f"Mechanic: estimated P&L = Σ (factor beta × translated factor move), "
+        "Mechanic: estimated P&L = Σ (factor beta × translated factor move), "
         "reusing the same betas as the decomposition above; the scenario engine "
         "does not re-estimate anything.",
 

@@ -36,11 +36,6 @@ VALID_MODES = ("personal", "demo")
 # The mode a caller gets when they did not successfully ask for one.
 DEFAULT_MODE = "demo"
 
-MODE_LABELS = {
-    "personal": "Personal Portfolio",
-    "demo":     "Demo Portfolio",
-}
-
 
 def _read_secret(key: str) -> str | None:
     """Return a Streamlit secret, or None when secrets are genuinely unavailable.
@@ -139,10 +134,3 @@ def get_demo_banner_text() -> str:
         f"**Demo mode**: analytics computed on a paper-trade portfolio simulated from {demo_inception_month()}. "
         "Methodology and inference are real; positions are illustrative."
     )
-
-
-# Kept for backward compatibility; pages should prefer get_demo_banner_text().
-DEMO_BANNER_TEXT = (
-    "**Demo mode**: analytics computed on a paper-trade portfolio simulated from May 2025. "
-    "Methodology and inference are real; positions are illustrative."
-)

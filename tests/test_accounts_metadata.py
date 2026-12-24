@@ -201,42 +201,11 @@ def test_seed_idempotent(seeded_db):
     assert len(_household_rows(seeded_db)) == 7
 
 
-# ── get_account_display tests (keyed on pseudonym) ─────────────────────────────
-
 def _accounts_df(db_path):
     conn = sqlite3.connect(str(db_path))
     df = pd.read_sql_query("SELECT * FROM accounts", conn)
     conn.close()
     return df
-
-
-def test_get_account_display_no_account_number_key(seeded_db):
-    from src.household import get_account_display
-    result = get_account_display("acct_01", _accounts_df(seeded_db))
-    assert "account_number" not in result
-
-
-def test_get_account_display_correct_keys_and_values(seeded_db):
-    from src.household import get_account_display
-    result = get_account_display("acct_01", _accounts_df(seeded_db))
-    assert set(result.keys()) == {"pseudonym", "display_name", "tax_treatment", "managed_by"}
-    assert result["pseudonym"] == "acct_01"
-    assert result["managed_by"] == "self"
-    assert result["tax_treatment"] == "taxable"
-
-
-def test_get_account_display_unknown_returns_empty_strings(seeded_db):
-    from src.household import get_account_display
-    result = get_account_display("acct_does_not_exist", _accounts_df(seeded_db))
-    assert result == {"pseudonym": "", "display_name": "", "tax_treatment": "", "managed_by": ""}
-
-
-def test_get_account_display_workplace_uuid_account(seeded_db):
-    from src.household import get_account_display
-    result = get_account_display("acct_wkpl_02", _accounts_df(seeded_db))
-    assert result["pseudonym"] == "acct_wkpl_02"
-    assert result["managed_by"] == "external"
-
 
 
 def test_phase25_2_migration_does_not_re_add_account_number(tmp_path):

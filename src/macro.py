@@ -502,18 +502,10 @@ def clear_macro_cache() -> int:
         return cur.rowcount
 
 
-def get_recession_periods(start_date: str, end_date: str) -> list:
-    """
-    Convert USREC monthly indicator into (start, end) date tuples for chart shading.
-    USREC = 1 during NBER-dated recessions, 0 otherwise.
-    """
-    return recession_periods(get_series("USREC", start_date="1945-01-01"),
-                             start_date, end_date)
-
-
 def recession_periods(usrec: pd.Series, start_date: str, end_date: str) -> list:
-    """get_recession_periods from a USREC series the caller already holds: the Macro
-    page loads USREC within its wait and must not fetch it a second time without one."""
+    """(start, end) dates of the recessions in a USREC series (1 in an NBER-dated recession,
+    0 otherwise), for a chart's shading. The caller holds the series: the Macro page loads
+    USREC within its wait and must not fetch it a second time without one."""
     window = usrec.loc[start_date:end_date].dropna()
 
     periods: list = []
@@ -756,40 +748,6 @@ def regime_explanation(label: str | None, t10y2y: float | None,
     return ""
 
 
-def get_regime_signals(as_of_date: str | None = None) -> dict:
-    """
-    Fetch the most-recent USREC, T10Y2Y, and UNRATE values as of as_of_date.
-    Returns a dict with keys: usrec, t10y2y, unrate, label (from classify_regime;
-    None when the signals present cannot support a verdict).
-    """
-    from datetime import date as _date
-    end = as_of_date or _date.today().isoformat()
-
-    def _latest(series_id: str, start: str) -> float | None:
-        try:
-            s = get_series(series_id, start_date=start)
-            s = s.dropna()
-            s = s.loc[:end]
-            if s.empty:
-                return None
-            return float(s.iloc[-1])
-        except Exception:
-            return None
-
-    usrec  = _latest("USREC",   "1945-01-01")
-    t10y2y = _latest("T10Y2Y",  "1976-06-01")
-    unrate = _latest("UNRATE",  "1948-01-01")
-
-    return {
-        "usrec":   usrec,
-        "t10y2y":  t10y2y,
-        "unrate":  unrate,
-        # Dead code (no callers as of 2026-08-17) but kept consistent: the docstring
-        # must not promise a label the classifier may decline to give.
-        "label":   classify_regime(usrec, t10y2y, unrate).label,
-    }
-
-
 def compute_ecy_real(cape: float, real10y_pct: float) -> float:
     """Excess CAPE Yield from the 10-year real yield itself (DFII10, the TIPS yield):
     ECY = 100 / CAPE − real 10Y. The Macro page reads DFII10 for its real-yield panel
@@ -798,23 +756,7 @@ def compute_ecy_real(cape: float, real10y_pct: float) -> float:
     return (100.0 / cape) - real10y_pct
 
 
-def compute_ecy(cape: float, t10y_pct: float, t10yie_pct: float) -> float:
-    """
-    Excess CAPE Yield: equity earnings yield minus 10-year real bond yield.
-    ECY = (100 / CAPE) − (T10Y% − T10YIE%)
-    Positive = equities yield more than real bonds (equities cheaper relative to bonds).
-    All inputs and output are in percent (e.g., 2.5 means 2.5%).
-    """
-    return (100.0 / cape) - (t10y_pct - t10yie_pct)
-
-
 # ── Interpretation thresholds ──────────────────────────────────────────────────
-
-# ECY (all in percent, same units as compute_ecy output) — legacy absolute thresholds kept for tests
-EXCESS_CAPE_RICH_THRESHOLD: float = -2.0   # deeply negative → bonds substantially outyield equities
-EXCESS_CAPE_RICH: float             =  0.0   # near parity → limited equity premium
-EXCESS_CAPE_FAIR: float             =  2.0   # low-to-moderate premium → fair range
-EXCESS_CAPE_CHEAP: float            =  4.0   # high premium → equities cheap vs bonds
 
 # ECY percentile thresholds (0.0–1.0) — used by interpret_excess_cape for regime branching
 ECY_EXTREME_LOW_PCT:  float = 0.10   # bottom decile → extreme compression

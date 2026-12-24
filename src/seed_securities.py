@@ -1,6 +1,5 @@
 """Seed the securities table with Phase 2 ETF holdings and benchmarks."""
 import sys
-import sqlite3
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

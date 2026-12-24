@@ -562,8 +562,8 @@ else:
         _st_local = f" plus {escape_md(_rates['where'])}'s state and local ordinary rates"
         _lt_local = f" plus {escape_md(_rates['where'])}'s state and local gains rates"
         _local = (
-            f"The state and local rates are the tax residence's, read from the same "
-            f"profile as Liquidity and Asset Location: "
+            "The state and local rates are the tax residence's, read from the same "
+            "profile as Liquidity and Asset Location: "
             + "; ".join(f"{escape_md(j['name'])} {j['ordinary_rate'] * 100:g}% ordinary and "
                         f"{j['gains_rate'] * 100:g}% on gains ({escape_md(j['source'])}, "
                         f"{escape_md(j['source_date'])})"

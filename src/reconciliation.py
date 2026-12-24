@@ -78,16 +78,3 @@ def reconcile_account_shares(
                 "diff":         ts - pq,
             })
     return pd.DataFrame(rows, columns=["ticker", "trade_shares", "position_qty", "diff"])
-
-
-def account_shares_reconciled(
-    account_id: int,
-    positions_df: pd.DataFrame,
-    pseudonym: str,
-    as_of: str | None = None,
-    tol: float = 1e-4,
-) -> bool:
-    """True when the trade ledger and the broker positions agree for the account."""
-    return reconcile_account_shares(
-        account_id, positions_df, pseudonym, as_of=as_of, tol=tol
-    ).empty

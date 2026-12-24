@@ -772,8 +772,6 @@ with col:
         # selected is not the basis of the number, so the caption says what is.
         gdp_scope = (f"the {gdp_window} window" if not _gdp_pct.fell_back
                       else "the full series")
-        gdp_scope_short = (gdp_window if not _gdp_pct.fell_back
-                            else "full series")
         _pctile_scope_note(_gdp_pct, gdp_window, gdp_clean)
         gdp_data     = gdp_clean.loc[gdp_start:]
         _gdp_base = gdp_data[gdp_data.index.year != 2020] if gdp_yaxis == "Excl. 2020 outliers" else gdp_data
@@ -818,7 +816,6 @@ with col:
 
         ur_clean      = unrate.dropna()
         current_ur    = float(ur_clean.iloc[-1])
-        ur_since      = ur_clean.index[0].strftime("%b %Y")
         ur_1y_data    = ur_clean[ur_clean.index <= ONE_YR_AGO]
         ur_1y_ago     = float(ur_1y_data.iloc[-1]) if not ur_1y_data.empty else current_ur
         ur_chg        = (current_ur - ur_1y_ago) * 100
@@ -2212,7 +2209,6 @@ with col:
 
         dtwex_clean    = dtwexbgs.dropna()
         current_dtwex  = float(dtwex_clean.iloc[-1])
-        dtwex_as_of    = format_long_date(dtwex_clean.index[-1])
         dtwex_since    = dtwex_clean.index[0].strftime("%b %Y")
 
         dtwex_1y_chg   = macro.year_change_phrase(dtwex_clean, ONE_YR_AGO)

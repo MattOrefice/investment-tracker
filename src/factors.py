@@ -103,8 +103,6 @@ _BEME_URL          = _BASE_URL + "BE-ME_Breakpoints_CSV.zip"
 _BEME_CACHE        = _CACHE_DIR / "ff_beme_breakpoints.csv"
 _BEME_PCTILES      = list(range(5, 101, 5))  # 20 columns: p5, p10, …, p100
 
-_CACHE_PATH = _FACTOR_CONFIG["us"]["cache"]  # backward-compatible alias
-
 _FF_RETRY_DELAYS = (1, 3, 9)  # seconds between Ken French download retry attempts (tool-only)
 
 _FF5_FACTORS     = ["Mkt-RF", "SMB", "HML", "RMW", "CMA"]
@@ -2310,12 +2308,6 @@ def build_benchmark_methodology(result: Optional[dict]) -> list[str]:
     from src.benchmarks import blended_basket_legs
     from src.cache import valuation_basis
     basis, spaxx = valuation_basis()
-    T      = result["T"]      if result else "N/A"
-    L      = result["nw_lags"] if result else "N/A"
-    window = (
-        f"{_fmt_date(result['sample_start'])} to {_fmt_date(result['sample_end'])}"
-        if result else "N/A"
-    )
     return [
         f"R_p: daily portfolio total return ({basis}, {spaxx}). "
         "R_b: daily custom blended SAA benchmark return (target-weight "
@@ -2369,7 +2361,6 @@ def interpret_benchmark_attribution(result: dict) -> str:
         return "Benchmark attribution regression unavailable."
 
     b_bench = result["betas"]["Bench-RF"]
-    t_bench = result["t_stats"]["Bench-RF"]
     b_hml   = result["betas"]["HML"]
     t_hml   = result["t_stats"]["HML"]
     b_smb   = result["betas"]["SMB"]
@@ -2378,7 +2369,6 @@ def interpret_benchmark_attribution(result: dict) -> str:
     t_rmw   = result["t_stats"]["RMW"]
     a_bps   = result["alpha_annual_bps"]
     t_alpha = result["t_alpha"]
-    r2      = result["r_squared"]
 
     # Benchmark beta sentence — meaning only, no specific coefficient values
     if abs(b_bench - 1.0) < 0.10:

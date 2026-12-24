@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from src.macro import (
-    compute_ecy, percentile, window_pctile,
+    compute_ecy_real, percentile, window_pctile,
     classify_regime, _REGIME_LABELS, format_ur_delta,
 )
 
@@ -43,25 +43,25 @@ def test_the_cape_implied_return_formula_is_gone():
 # ── ECY tests ─────────────────────────────────────────────────────────────────
 
 def test_ecy_positive():
-    """CAPE=25, DGS10=3.0%, T10YIE=2.0% → ECY = 100/25 − (3.0−2.0) = 4.0 − 1.0 = 3.0%"""
-    assert abs(compute_ecy(25.0, 3.0, 2.0) - 3.0) < 1e-9
+    """CAPE=25, real 10-year=1.0% → ECY = 100/25 − 1.0 = 3.0%"""
+    assert abs(compute_ecy_real(25.0, 1.0) - 3.0) < 1e-9
 
 
 def test_ecy_negative():
-    """CAPE=40, DGS10=6.0%, T10YIE=2.0% → ECY = 100/40 − (6.0−2.0) = 2.5 − 4.0 = −1.5%"""
-    assert abs(compute_ecy(40.0, 6.0, 2.0) - (-1.5)) < 1e-9
+    """CAPE=40, real 10-year=4.0% → ECY = 100/40 − 4.0 = −1.5%"""
+    assert abs(compute_ecy_real(40.0, 4.0) - (-1.5)) < 1e-9
 
 
 def test_ecy_zero():
     """ECY = 0 when CAPE earnings yield exactly equals real bond rate."""
-    # CAPE=25 → earnings yield 4.0%; T10Y=6.0%, T10YIE=2.0% → real rate 4.0%
-    assert abs(compute_ecy(25.0, 6.0, 2.0) - 0.0) < 1e-9
+    # CAPE=25 → earnings yield 4.0%, the real rate
+    assert abs(compute_ecy_real(25.0, 4.0) - 0.0) < 1e-9
 
 
 def test_ecy_higher_cape_lower_value():
     """Higher CAPE reduces the earnings yield, lowering ECY all else equal."""
-    ecy_low_cape  = compute_ecy(20.0, 4.0, 2.0)   # earnings yield 5% → ECY 3%
-    ecy_high_cape = compute_ecy(40.0, 4.0, 2.0)   # earnings yield 2.5% → ECY 0.5%
+    ecy_low_cape  = compute_ecy_real(20.0, 2.0)   # earnings yield 5% → ECY 3%
+    ecy_high_cape = compute_ecy_real(40.0, 2.0)   # earnings yield 2.5% → ECY 0.5%
     assert ecy_low_cape > ecy_high_cape
 
 
@@ -758,7 +758,8 @@ def test_every_wired_panel_derives_both_scope_phrases():
     n_scope = src.count('_scope = (f"the ')
     n_short = src.count("_scope_short = (")
     assert n_scope == 13, f"{n_scope} panels derive a scope phrase, expected 13"
-    assert n_short == 13, f"{n_short} panels derive a short scope phrase, expected 13"
+    # GDP is drawn as bars with no label on the current reading, so it needs none.
+    assert n_short == 12, f"{n_short} panels derive a short scope phrase, expected 12"
     assert 'else "the full series")' in src and 'else "full series")' in src
 
 

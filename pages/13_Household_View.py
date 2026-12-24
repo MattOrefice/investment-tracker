@@ -108,10 +108,7 @@ _coordination_names = [n for p, n in zip(_present_accts["pseudonym"], _present_a
 
 _BLUE     = "#3D5A80"
 _BLUE_LT  = "rgba(61, 90, 128, 0.30)"
-_GRAY     = "#AEAEAE"
 _GRAY_DK  = "#6B6B6B"
-_GREEN    = "#2d6a4f"
-_RED      = "#c0392b"
 
 # ── Title ──────────────────────────────────────────────────────────────────────
 col = st.container()
@@ -322,13 +319,6 @@ with col:
         )
 
     saa_tbl, off_tbl = build_drift_table(alloc_df)
-
-    def _drift_color(val: float) -> str:
-        if val >= 1.0:
-            return f"color: {_RED}"
-        if val <= -1.0:
-            return f"color: {_RED}"
-        return f"color: {_GREEN}"
 
     st.markdown("**SAA Sleeves** — drift vs. target")
     st.dataframe(

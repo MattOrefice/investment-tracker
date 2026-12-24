@@ -25,7 +25,7 @@ from src.rebalance import (
 )
 from src.trade_writer import build_thesis_lookup, write_trades_batch
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account, write_guard_toast, wide_page)
+                            require_portfolio_account, wide_page)
 render_page_header()
 wide_page()
 require_portfolio_account("Capital Deployment")

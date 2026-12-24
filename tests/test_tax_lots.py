@@ -20,8 +20,6 @@ from src.tax_lots import (
     compute_tax_status,
     compute_unrealized_gl,
     compute_unrealized_gl_pct,
-    discretionary_trade_count,
-    drip_lot_count,
     get_sleeve_rollup,
     lot_count_label,
     summary_metrics,
@@ -483,17 +481,3 @@ def test_drip_toggle_off_zero_discretionary_lots():
     assert m["cost_basis_total"] == 0.0
 
 
-# ── Banner count helpers — require demo DB ────────────────────────────────────
-
-@pytest.mark.slow
-def test_discretionary_trade_count_demo_db():
-    """discretionary_trade_count() returns 11 against demo DB."""
-    import os
-    assert discretionary_trade_count() == 11
-
-
-@pytest.mark.slow
-def test_drip_lot_count_demo_db():
-    """drip_lot_count() returns 49 against demo DB."""
-    import os
-    assert drip_lot_count() == 49

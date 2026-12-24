@@ -52,85 +52,6 @@ def _load_fixtures():
     return positions_df, accounts_df, securities_df
 
 
-# ── build_location_flags ───────────────────────────────────────────────────────
-
-def _mock_location_data(symbol, tax_efficiency, tax_treatment, managed_by="external"):
-    pos = pd.DataFrame([{
-        "pseudonym": "MOCK_ACCT",
-        "symbol": symbol,
-        "description": f"{symbol} mock",
-        "current_value": 5000.0,
-    }])
-    acct = pd.DataFrame([{
-        "pseudonym": "MOCK_ACCT",
-        "display_name":   f"Mock {tax_treatment.title()} Account",
-        "tax_treatment":  tax_treatment,
-        "managed_by":     managed_by,
-    }])
-    sec = pd.DataFrame([{
-        "ticker":          symbol,
-        "name":            f"{symbol} Name",
-        "tax_efficiency":  tax_efficiency,
-        "sleeve_category": "mock_sleeve",
-    }])
-    return pos, acct, sec
-
-
-def test_location_flag_low_efficiency_in_taxable():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VNQ", "low", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 1, "Low-efficiency asset in taxable account should be flagged"
-    assert flags.iloc[0]["Symbol"] == "VNQ"
-    assert "Tax-inefficient" in flags.iloc[0]["Note"]
-
-
-def test_location_flag_high_efficiency_in_taxable_not_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VOO", "high", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 0, "High-efficiency asset in taxable account should NOT be flagged"
-
-
-def test_location_flag_high_efficiency_in_roth_ira_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VOO", "high", "roth_ira")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 1, "High-efficiency asset in Roth IRA should be flagged"
-    assert "VOO" in flags["Symbol"].values
-    assert "Mock Roth_Ira Account" in flags["Account"].values
-
-
-def test_location_flag_high_efficiency_in_traditional_ira_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VOO", "high", "traditional_ira")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 1
-
-
-def test_location_flag_low_efficiency_in_roth_not_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VGIT", "low", "roth_ira")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 0, "Low-efficiency in tax-advantaged is correct placement — no flag"
-
-
-def test_location_flag_account_column_uses_display_name():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VNQ", "low", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert "Account" in flags.columns
-    assert "MOCK_ACCT" not in flags.to_string(), "pseudonym join key must not appear in output"
-    assert "Mock Taxable Account" in flags["Account"].values
-
-
-def test_location_flag_medium_efficiency_not_flagged_anywhere():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("JEPQ", "medium", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 0, "Medium-efficiency assets are not flagged"
-
-
 # ── build_drift_table ──────────────────────────────────────────────────────────
 
 @pytest.fixture(scope="module")
@@ -223,22 +144,6 @@ def test_account_breakdown_has_7_rows():
     pos, acct, sec = _load_fixtures()
     result = build_account_breakdown(pos, acct, sec)
     assert len(result) == 7, f"Expected 7 account rows, got {len(result)}"
-
-
-# ── should_render_household ────────────────────────────────────────────────────
-
-def test_should_render_household_personal_mode(monkeypatch):
-    import src.config as cfg
-    monkeypatch.setattr(cfg, "is_demo", lambda: False)
-    from src.household import should_render_household
-    assert should_render_household() is True
-
-
-def test_should_render_household_demo_mode(monkeypatch):
-    import src.config as cfg
-    monkeypatch.setattr(cfg, "is_demo", lambda: True)
-    from src.household import should_render_household
-    assert should_render_household() is False
 
 
 # ── build_strategic_comparison ────────────────────────────────────────────────

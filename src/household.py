@@ -49,24 +49,6 @@ def exclude_non_household_positions(
     return positions_df[~positions_df["pseudonym"].isin(excluded)].copy()
 
 
-def get_account_display(pseudonym: str, accounts_df: pd.DataFrame) -> dict:
-    """Return display metadata for an account pseudonym.
-
-    Returns dict with keys: pseudonym, display_name, tax_treatment, managed_by.
-    All values are strings; empty strings are returned for unknown accounts.
-    """
-    match = accounts_df[accounts_df["pseudonym"] == pseudonym]
-    if match.empty:
-        return {"pseudonym": "", "display_name": "", "tax_treatment": "", "managed_by": ""}
-    row = match.iloc[0]
-    return {
-        "pseudonym":     str(row.get("pseudonym", "") or ""),
-        "display_name":  str(row.get("display_name", "") or ""),
-        "tax_treatment": str(row.get("tax_treatment", "") or ""),
-        "managed_by":    str(row.get("managed_by", "") or ""),
-    }
-
-
 def look_through_position(
     symbol: str,
     dollar_value: float,
@@ -583,63 +565,6 @@ def build_account_breakdown(
     return result[["Account", "Managed By", "Tax Treatment", "Dominant Sleeve", "Total AUM ($)"]]
 
 
-def build_location_flags(
-    positions_df: pd.DataFrame,
-    accounts_df: pd.DataFrame,
-    securities_df: pd.DataFrame,
-) -> pd.DataFrame:
-    """Flag holdings with suboptimal tax location.
-
-    Flags:
-      - tax_efficiency='low'  AND tax_treatment='taxable'
-        (tax-inefficient asset held in a taxable account)
-      - tax_efficiency='high' AND tax_treatment in ('traditional_ira', 'roth_ira')
-        (tax-efficient asset occupying scarce tax-advantaged space)
-
-    Returns a DataFrame with columns:
-        Holding, Symbol, Account, Tax Efficiency, Account Type, Note
-    Account column uses display_name, never the pseudonym join key.
-    """
-    sec = securities_df[["ticker", "name", "tax_efficiency"]].copy()
-    acct = (
-        accounts_df[["pseudonym", "display_name", "tax_treatment"]]
-        .dropna(subset=["pseudonym"])
-        .copy()
-    )
-
-    joined = (
-        positions_df
-        .merge(sec, left_on="symbol", right_on="ticker", how="left")
-        .merge(acct, on="pseudonym", how="left")
-    )
-
-    flags: list[dict] = []
-    for _, row in joined.iterrows():
-        te = row.get("tax_efficiency")
-        tt = row.get("tax_treatment")
-        if not te or not tt:
-            continue
-
-        note = None
-        if te == "low" and tt == "taxable":
-            note = "Tax-inefficient asset in taxable account"
-        elif te == "high" and tt in ("traditional_ira", "roth_ira"):
-            note = "Tax-efficient asset in tax-advantaged account"
-
-        if note:
-            flags.append({
-                "Holding":        str(row.get("name") or row.get("description") or row["symbol"]),
-                "Symbol":         row["symbol"],
-                "Account":        str(row.get("display_name") or ""),
-                "Tax Efficiency": te,
-                "Account Type":   tt,
-                "Note":           note,
-            })
-
-    cols = ["Holding", "Symbol", "Account", "Tax Efficiency", "Account Type", "Note"]
-    return pd.DataFrame(flags, columns=cols) if flags else pd.DataFrame(columns=cols)
-
-
 def build_strategic_comparison() -> pd.DataFrame:
     """Return the SAA-vs-advisor-book comparison table.
 
@@ -658,12 +583,6 @@ def build_strategic_comparison() -> pd.DataFrame:
         ("Tax-location",          "Designed-in",                                "Not the priority"),
     ]
     return pd.DataFrame(rows, columns=["Dimension", "SAA Framework", "Advisor Book"])
-
-
-def should_render_household() -> bool:
-    """Return True when running in personal mode (household data is available)."""
-    from src.config import is_demo
-    return not is_demo()
 
 
 # ── Sleeve display names ───────────────────────────────────────────────────────
@@ -1037,12 +956,10 @@ def _relocation_is_categorically_wrong(sleeve_key: str) -> bool:
     return sleeve_key in RELOCATION_IS_CATEGORICALLY_WRONG
 
 
-# ── Asset-location register & deploy view (Asset Location page) ─────────────────
+# ── Asset-location register (Asset Location page) ──────────────────────────────
 #
-# These generalize the tax-drag idea across four cases rather than one.
-# build_location_register sees four mislocation cases, not one, and carries a
-# realization-cost term; build_deploy_view ranks where new tax-advantaged cash
-# goes by an ordinal sleeve priority.
+# build_location_register sees four mislocation cases, not only tax drag, and carries a
+# realization-cost term.
 
 
 def compute_embedded_gain(positions_df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
@@ -1311,61 +1228,6 @@ def build_location_register(
         .reset_index(drop=True)
     )
     return out
-
-
-def build_deploy_view(
-    positions_df: pd.DataFrame,
-    accounts_df: pd.DataFrame,
-    securities_df: pd.DataFrame,
-    account_type: str,
-    account_pseudonym: str,
-    cash_amount: float,
-) -> pd.DataFrame:
-    """Rank deploy-candidate sleeves for one account, using its account-type map
-    (SLEEVE_PRIORITY_BY_ACCOUNT_TYPE[account_type]).
-
-    Sleeves are ranked ascending (1 = most deserving of that account's space).
-    Sleeves ABSENT from the account type's map are NOT deploy targets for it and
-    never appear — they are not coerced to a large number and sorted last.
-
-    Returns [sleeve, priority, current_value_in_account, rationale]. Sleeve level
-    only — no ticker is selected. Rationale is templated prose, never a return
-    claim.
-    """
-    from src.location_config import priority_map_for
-    priority = priority_map_for(account_type)
-    sba = compute_sleeve_by_account(positions_df, accounts_df, securities_df)
-    in_acct = (
-        sba[sba["pseudonym"] == account_pseudonym]
-        .set_index("sleeve_category")["current_value"].to_dict()
-    )
-
-    rows: list[dict] = []
-    for sleeve, prio in priority.items():
-        cur = float(in_acct.get(sleeve, 0.0))
-        disp = sleeve_display_name(sleeve)
-        if cur > 0:
-            rationale = (
-                f"Priority {prio} deploy rank. Account already holds ${cur:,.0f} "
-                f"in {disp} — adding here builds on an existing position."
-            )
-        else:
-            rationale = (
-                f"Priority {prio} deploy rank. No current {disp} exposure — a "
-                f"candidate home for the ${cash_amount:,.0f} of new cash."
-            )
-        rows.append({
-            "sleeve":                   disp,
-            "priority":                 prio,
-            "current_value_in_account": round(cur, 2),
-            "rationale":                rationale,
-        })
-
-    cols = ["sleeve", "priority", "current_value_in_account", "rationale"]
-    out = pd.DataFrame(rows, columns=cols)
-    if out.empty:
-        return out
-    return out.sort_values(["priority", "sleeve"]).reset_index(drop=True)
 
 
 # ── Concentration panel ────────────────────────────────────────────────────────

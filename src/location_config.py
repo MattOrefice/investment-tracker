@@ -976,16 +976,6 @@ ACCOUNT_SHELTER_PRIORITY: dict[str, int] = {
     "taxable":         3,
 }
 
-# Account types whose sales are NOT a taxable event (in-shelter moves are free).
-TAX_ADVANTAGED_TREATMENTS = frozenset(
-    {"roth_ira", "hsa", "traditional_ira", "workplace_plan"}
-)
-
-
-def priority_map_for(account_type: str) -> dict[str, int]:
-    """The sleeve→rank map for an account type ({} if the type is unknown)."""
-    return SLEEVE_PRIORITY_BY_ACCOUNT_TYPE.get(account_type, {})
-
 
 def sleeve_priority(account_type: str, sleeve: str) -> int | None:
     """Deploy rank of a sleeve in an account type, or None if it is not a deploy
@@ -993,11 +983,6 @@ def sleeve_priority(account_type: str, sleeve: str) -> int | None:
     must NOT coerce it to a large number and sort it last.
     """
     return SLEEVE_PRIORITY_BY_ACCOUNT_TYPE.get(account_type, {}).get(sleeve)
-
-
-def account_shelter_priority(tax_treatment: str) -> int | None:
-    """Shelter priority for an account tax_treatment, or None if unknown."""
-    return ACCOUNT_SHELTER_PRIORITY.get(tax_treatment)
 
 
 def _require_rate(tax_profile: dict[str, float], key: str) -> float:

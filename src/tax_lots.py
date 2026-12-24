@@ -503,21 +503,3 @@ def summary_metrics(lots: pd.DataFrame) -> dict:
         "unrealized_st_net": lots.loc[lots["tax_status"] == "ST", "unrealized_gl"].sum(),
         "unrealized_lt_net": lots.loc[lots["tax_status"] == "LT", "unrealized_gl"].sum(),
     }
-
-
-def discretionary_trade_count() -> int:
-    """Count of non-DRIP trades (lot_source != 'drip') in the trades table."""
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) FROM trades WHERE COALESCE(lot_source, 'initial') != 'drip'"
-        ).fetchone()
-    return int(row[0]) if row else 0
-
-
-def drip_lot_count() -> int:
-    """Count of DRIP lots (lot_source = 'drip') in the trades table."""
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) FROM trades WHERE lot_source = 'drip'"
-        ).fetchone()
-    return int(row[0]) if row else 0

@@ -14,7 +14,6 @@ import pytest
 
 from src.household import (
     build_location_register,
-    build_deploy_view,
     build_account_breakdown,
     compute_embedded_gain,
     sleeve_display_name,
@@ -107,24 +106,7 @@ def test_taxable_move_has_positive_cost_and_payback():
     assert a["payback_months"] is not None and a["payback_months"] > 0
 
 
-# ── build_deploy_view: absent sleeve excluded, not sorted last ─────────────────
-
-def test_deploy_view_excludes_absent_sleeve():
-    pos, acct, sec = _fixture()
-    dv = build_deploy_view(pos, acct, sec, "roth_ira", "acct_roth", 1000.0)
-    roth_map = SLEEVE_PRIORITY_BY_ACCOUNT_TYPE["roth_ira"]
-    # Sleeves absent from the roth map are not deploy targets -> never appear.
-    for absent in ("cash", "hedged_equity", "core_fi_treasury", "intl_developed"):
-        assert sleeve_display_name(absent) not in set(dv["sleeve"]), f"{absent} leaked into deploy view"
-    # And nothing is coerced to a huge sentinel and sorted last.
-    assert dv["priority"].notna().all(), "no deploy row may have a null priority"
-    assert dv["priority"].max() <= max(roth_map.values()), (
-        "an absent sleeve appears to have been sorted last via a large sentinel"
-    )
-    # Every sleeve shown maps back to a real roth-map key.
-    known = {sleeve_display_name(s) for s in roth_map}
-    assert set(dv["sleeve"]).issubset(known)
-
+# ── sleeve_priority: an absent sleeve has no rank, not the last one ─────────────
 
 def test_absent_priority_is_none_not_lowest():
     # Absent from an account type's map -> None (not a deploy target), distinct
@@ -135,12 +117,6 @@ def test_absent_priority_is_none_not_lowest():
     assert sleeve_priority("roth_ira", "us_small_value") == 1             # rank 1 = small VALUE (AVUV)
     assert sleeve_priority("roth_ira", "us_small_core") == 6              # broad small-core: a real (low) rank
     assert sleeve_priority("taxable", "us_large_core") == 1               # account-conditional
-
-
-def test_deploy_view_sorted_by_priority_ascending():
-    pos, acct, sec = _fixture()
-    dv = build_deploy_view(pos, acct, sec, "roth_ira", "acct_roth", 1000.0)
-    assert list(dv["priority"]) == sorted(dv["priority"]), "deploy view must be priority-ascending"
 
 
 # ── compute_embedded_gain: exclude NaN, never zero-fill ────────────────────────

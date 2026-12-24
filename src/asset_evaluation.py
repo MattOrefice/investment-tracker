@@ -11,7 +11,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from src.macro import FREDStillFetching, classify_regime, get_series
+from src.macro import FREDStillFetching, get_series
 from src.prices import get_prices, total_return_series
 from src.prose_helpers import percentile_ordinal
 
@@ -581,8 +581,8 @@ def through_line(ends: "dict[str, str | None]", start: str = SAMPLE_START) -> st
     if missing:
         groups.append(f"{_names(missing)} with no close stored")
     return (f"{head}. Its series do not all end on one day: " + "; ".join(groups) + ". "
-            f"A figure over the whole sample runs through the last day the series it "
-            f"reads share.")
+            "A figure over the whole sample runs through the last day the series it "
+            "reads share.")
 
 
 def price_gap_note(candidate: str = "BTC-USD", screened: str = "", *,
@@ -894,7 +894,6 @@ def compute_marginal_sharpe_curve(
     combined["BTC"] = cand_a
     mu  = combined.mean().values
     cov = combined.cov().values
-    n   = len(sleeves_list)
 
     rows = []
     for alpha in allocations:
