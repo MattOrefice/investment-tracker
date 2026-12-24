@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 
 from src.config import IS_DEMO
-from src.ui_helpers import WHOLE_DOLLARS, render_page_header
+from src.ui_helpers import WHOLE_DOLLARS, render_page_header, wide_page
 
 render_page_header()
 
@@ -25,6 +25,8 @@ if IS_DEMO:
     st.title("Household View")
     st.info("Household aggregation is available in personal mode only.")
     st.stop()
+
+wide_page()
 
 # ── Personal-mode imports ──────────────────────────────────────────────────────
 from src.db import get_connection
@@ -112,7 +114,7 @@ _GREEN    = "#2d6a4f"
 _RED      = "#c0392b"
 
 # ── Title ──────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Household View")
     st.caption("All accounts aggregated against the Strategic Asset Allocation")
@@ -151,7 +153,7 @@ with col:
     st.divider()
 
 # ── KPI header ─────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Total AUM",     f"${summary['total_aum']:,.0f}")
@@ -162,7 +164,7 @@ with col:
     st.divider()
 
 # ── Strategic Comparison ───────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Strategic Comparison — SAA vs Advisor Book")
     st.caption(
@@ -212,7 +214,7 @@ with col:
     st.divider()
 
 # ── Toggles ────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     tc1, tc2 = st.columns(2)
     with tc1:
@@ -241,7 +243,7 @@ alloc_df = compute_household_allocation(
 )
 
 # ── SAA Drift Chart ────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Actual vs. Target — SAA Sleeves")
 
@@ -293,7 +295,7 @@ with col:
     st.divider()
 
 # ── Drift Table ────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Drift Detail")
 
@@ -359,7 +361,7 @@ with col:
     st.divider()
 
 # ── By-Account Breakdown ───────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("By-Account Breakdown")
     st.caption(
@@ -380,7 +382,7 @@ with col:
     st.divider()
 
 # ── Account Performance ────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Account Performance")
 
@@ -444,7 +446,7 @@ with col:
     st.divider()
 
 # ── Concentration ──────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Concentration")
 
@@ -479,7 +481,7 @@ with col:
     st.divider()
 
 # ── Methodology Note ───────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander("Methodology note — household asset location", expanded=False):
         # Resolve the note's figures from the live CSV (never hardcoded). off-SAA is

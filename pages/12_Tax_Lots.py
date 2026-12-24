@@ -33,8 +33,9 @@ from src.prices import get_prices
 from src.prose_helpers import escape_md
 from src.config import get_demo_banner_text, IS_DEMO
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            table_height)
+                            table_height, wide_page)
 render_page_header()
+wide_page()
 
 
 TODAY = today_et().isoformat()   # New York's date, as every rendered date is (#443)

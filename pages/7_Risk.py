@@ -61,7 +61,7 @@ _FACTOR_LABEL = {
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Risk")
     st.caption(

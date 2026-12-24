@@ -119,7 +119,7 @@ def _require_weight(rows, name: str, *, kind: str = "sleeve") -> float:
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Strategic Asset Allocation")
     st.caption("Target weights, tolerance bands, and rationale")
@@ -131,7 +131,7 @@ with col:
     st.divider()
 
 # ── Investment thesis ──────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Investment Thesis")
     _equity_wt   = _require_weight(parents, "Equity", kind="parent")
@@ -223,7 +223,7 @@ with col:
     st.divider()
 
 # ── Top-level allocation chart ──────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     fig = go.Figure()
     for p in parents:
@@ -278,7 +278,7 @@ with col:
     st.divider()
 
 # ── Sub-class table ────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Sleeve Allocation")
     st.caption(
@@ -426,7 +426,7 @@ with col:
     st.divider()
 
 # ── Rationale expanders ────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Rationale")
     for sc in sub_classes:
@@ -445,7 +445,7 @@ with col:
     st.divider()
 
 # ── Endowment comparison panel ─────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Endowment Context")
     st.markdown(

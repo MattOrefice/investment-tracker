@@ -6,7 +6,8 @@ named the undivided "International Developed" sleeve. Writing theses for the til
 sleeves is authoring, so the claim said what the data held. Item 15e wrote the three
 theses, and #406 item 4 rewrote the two international ones for the sleeves the book
 has, so on the demo the claim is now plain; the exception paths are exercised on
-copies. The tab row also sat outside the content column that every tab's body used.
+copies. The tab row also sat outside the content column that every tab's body used; one
+frame holds every page since December 2026 (tests/test_page_frame.py).
 """
 from __future__ import annotations
 
@@ -96,22 +97,3 @@ def test_the_demo_book_documents_every_trade(tmp_path, monkeypatch):
     claim = _claim(_render(tmp_path, monkeypatch))
     assert claim == ("Every trade documents a position thesis, which rolls up to an "
                      "investment view, which carries theme tags.")
-
-
-def test_the_tabs_sit_in_the_content_column(tmp_path, monkeypatch):
-    at = _render(tmp_path, monkeypatch)
-
-    def path_to_tabs(node, path):
-        kind = getattr(node, "type", type(node).__name__)
-        if kind == "tab_container":
-            return path
-        children = getattr(node, "children", None)
-        for child in (children.values() if isinstance(children, dict) else []):
-            found = path_to_tabs(child, path + [kind])
-            if found is not None:
-                return found
-        return None
-
-    path = path_to_tabs(at._tree, [])
-    assert path is not None, "premise: the page has tabs"
-    assert path[-1] == "column", path

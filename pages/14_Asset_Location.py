@@ -15,7 +15,7 @@ st.set_page_config(page_title="Asset Location", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import WHOLE_DOLLARS, render_page_header, table_height
+from src.ui_helpers import WHOLE_DOLLARS, render_page_header, table_height, wide_page
 
 render_page_header()
 
@@ -26,6 +26,8 @@ if IS_DEMO:
     st.title("Asset Location")
     st.info("Asset location analysis is available in personal mode only.")
     st.stop()
+
+wide_page()
 
 # ── Personal-mode imports ──────────────────────────────────────────────────────
 from datetime import date
@@ -254,7 +256,7 @@ def _summary_line(group: dict, resolved: dict, reg_rows: pd.DataFrame) -> str:
 
 
 # ── Title ──────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Asset Location")
     st.caption(
@@ -338,7 +340,7 @@ with col:
     st.divider()
 
 # ── KPIs ────────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     k1, k2, k3 = st.columns(3)
     k1.metric("Idle Roth cash", f"${_kpi_idle_roth:,.0f}")
@@ -399,7 +401,7 @@ for group in _ordered_groups:
     _card = (deploy_card_text(group, _deploy_tier, resolved)
              if group["key"] == "deploy_roth_cash" else None)
 
-    _, col, _ = st.columns([1, 8, 1])
+    col = st.container()
     with col:
         if _status(group) != _prev_status:
             _n = _bucket_counts[_status(group)]
@@ -642,7 +644,7 @@ for group in _ordered_groups:
         st.divider()
 
 # ── Assumptions ─────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander("Assumptions", expanded=False):
         # Every rate here is read from the profile the register was built with
@@ -782,7 +784,7 @@ with col:
 # cite each document with its date; a tax year with no row shows none, never another
 # year's. Built by location_actions.ideal_location_reference, so CI can read it.
 _reference = ideal_location_reference(_tax_profile["tax_year"])
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander(_reference["title"], expanded=False):
         st.markdown(_reference["table"])

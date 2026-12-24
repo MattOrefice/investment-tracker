@@ -174,7 +174,7 @@ POLICY_STATS = bt.statistics[pb.POLICY]
 # ── The disclosure, above everything ─────────────────────────────────────────
 st.info(pb.disclosure(bt, spec, IS_DEMO))
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Policy Backtest (hypothetical)")
     st.caption(f"This book's SAA policy beside the {_SERIES_LABEL[pb.SP500]} and the "

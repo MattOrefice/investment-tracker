@@ -42,7 +42,7 @@ from src.reports import not_computed_sentence
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Factor Profile")
     st.caption(

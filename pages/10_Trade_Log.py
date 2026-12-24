@@ -12,8 +12,9 @@ from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
 from src.prose_helpers import escape_md
-from src.ui_helpers import render_footer, render_page_header, table_height, write_guard_toast
+from src.ui_helpers import render_footer, render_page_header, table_height, write_guard_toast, wide_page
 render_page_header()
+wide_page()
 
 
 STATUS_COLOR = {
@@ -251,7 +252,7 @@ if IS_DEMO:
     st.info(get_demo_banner_text())
 
 # ── Header ────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Trade Log & Theses")
     st.caption(_thesis_claim(_unlinked, _stale_theses))
@@ -300,7 +301,7 @@ with col:
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 # Inside the content column, like everything above them: the tab row spanned the full
 # width while each tab's body sat in the column (audit item 10).
-_, _tabs_col, _ = st.columns([1, 8, 1])
+_tabs_col = st.container()
 with _tabs_col:
     tab_trades, tab_theses, tab_themes = st.tabs(["Trades", "Theses", "Themes"])
 

@@ -100,6 +100,13 @@ def render_page_header() -> None:
             st.page_link(home, label="← Investment Analytics Tracker")
 
 
+def wide_page() -> None:
+    """Widen this page's frame for its tables (app.py's stylesheet reads the mark). A page
+    of prose and charts keeps the frame every page has, whose lines stay readable."""
+    with st.container(key="endow-wide-page"):        # an empty container is not rendered
+        st.markdown("<span></span>", unsafe_allow_html=True)
+
+
 def render_sidebar_footer() -> None:
     """Persistent contact footer at the bottom of the sidebar on every page.
 
@@ -107,7 +114,6 @@ def render_sidebar_footer() -> None:
     page-specific sidebar widgets.
     """
     with st.sidebar:
-        st.markdown("---")
         st.markdown(
             "**Matt Orefice, CFA**  \n"
             "[mattorefice0@gmail.com](mailto:mattorefice0@gmail.com)  \n"

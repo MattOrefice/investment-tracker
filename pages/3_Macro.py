@@ -321,10 +321,10 @@ def _load_value_spread_series() -> pd.Series:
 
 # ── page ──────────────────────────────────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
 
-    st.markdown("## Macro Dashboard")
+    st.title("Macro Dashboard")
     st.caption(
         "Macro indicators across growth, inflation, monetary policy, credit, valuation, "
         "and cross-asset performance. They are reference data; positions follow the SAA."

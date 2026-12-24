@@ -50,18 +50,50 @@ else:
 
 
 def _inject_global_styles():
-    """Inject one site-wide mobile stylesheet, ONCE, at the router (runs before
-    every page via app.py's top-to-bottom rerun).
+    """Inject one site-wide stylesheet, ONCE, at the router (runs before every page via
+    app.py's top-to-bottom rerun).
 
-    Mobile-only: every rule lives inside @media (max-width: 640px), so desktop
-    rendering is pixel-identical — these rules override the desktop CSS only at
-    small viewports. Selectors are STABLE (data-testid attributes, .block-container,
-    and the landing .endow-* classes) — never st-emotion-cache-* hashes, which
-    change every Streamlit release.
+    The first block is the page frame. Every page drew its own by putting its content in
+    the middle of three columns, inside Streamlit's wide padding: on a laptop the header
+    and the demo banner ran 110px past the content on each side, and the content had a
+    little over half the window. One centered column holds all three now, and running text
+    stops at a readable measure inside it while charts and tables take the whole width.
+
+    The second block is the phone. Selectors are STABLE (data-testid attributes,
+    .block-container, and the landing .endow-* classes) — never st-emotion-cache-*
+    hashes, which change every Streamlit release.
     """
     st.markdown(
         """
         <style>
+        [data-testid="stMain"] .block-container {
+            max-width: 68rem;
+            margin: 0 auto;
+            padding: 3.75rem 2.5rem 4rem;
+        }
+        /* a page of wide tables asks for more (ui_helpers.wide_page) */
+        [data-testid="stMain"] .block-container:has(.st-key-endow-wide-page) {
+            max-width: 90rem;
+        }
+        /* neither that mark nor a stylesheet's own element takes a line */
+        [data-testid="stLayoutWrapper"]:has(> .st-key-endow-wide-page),
+        [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style:only-child) {
+            display: none;
+        }
+        [data-testid="stMain"] [data-testid="stMarkdownContainer"] > :is(p, ul, ol) {
+            max-width: 100ch;
+        }
+        [data-testid="stMain"] [data-testid="stAlert"] [data-testid="stMarkdownContainer"] > * {
+            max-width: none;
+        }
+        [data-testid="stMain"] h1 { font-size: 2.25rem; }
+        [data-testid="stMain"] hr { margin: 1.25rem 0; }
+        /* a caption under a figure belongs to it */
+        [data-testid="stElementContainer"]:has([data-testid="stMetric"])
+            + [data-testid="stElementContainer"]:has([data-testid="stCaptionContainer"]) {
+            margin-top: -0.75rem;
+        }
+
         @media (max-width: 640px) {
             /* viewport breathing room — wide-layout padding eats a 390px screen */
             .block-container {
@@ -73,7 +105,15 @@ def _inject_global_styles():
             h1 { font-size: 1.65rem !important; }
             h2 { font-size: 1.35rem !important; }
             h3 { font-size: 1.15rem !important; }
-            /* metric rows stack natively; size the values for one column */
+            h4 { font-size: 1.02rem !important; }
+            /* a row of figures: two to a line, where each took a line of its own */
+            [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]):not(:has([data-testid="stPlotlyChart"], [data-testid="stDataFrame"])) > [data-testid="stColumn"] {
+                min-width: calc(50% - 0.5rem) !important;
+                flex: 1 1 calc(50% - 0.5rem) !important;
+            }
+            /* a table's toolbar shows on hover; a touch screen shows it always, on top of
+               the text above the table */
+            [data-testid="stElementToolbar"] { display: none !important; }
             [data-testid="stMetricValue"] { font-size: 1.4rem !important; }
             [data-testid="stMetricLabel"] { font-size: 0.8rem !important; }
             /* dataframes: slightly denser so more columns fit before scroll */

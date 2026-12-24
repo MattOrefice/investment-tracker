@@ -15,7 +15,7 @@ st.set_page_config(page_title="Liquidity", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header, table_height
+from src.ui_helpers import render_page_header, table_height, wide_page
 
 render_page_header()
 
@@ -23,6 +23,8 @@ if IS_DEMO:
     st.title("Liquidity")
     st.info("The liquidity hierarchy is available in personal mode only.")
     st.stop()
+
+wide_page()
 
 from src.db import get_connection
 from src.household_data import load_latest_positions
@@ -136,7 +138,7 @@ def _pct(x):
 _AGE = "59½" if QUALIFIED_WITHDRAWAL_AGE == 59.5 else f"{QUALIFIED_WITHDRAWAL_AGE:g}"
 
 # ── Title ──────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 10, 1])
+col = st.container()
 with col:
     st.title("Liquidity — if you need cash")
     st.caption(

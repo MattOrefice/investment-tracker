@@ -12,9 +12,7 @@ Verifies:
 """
 from __future__ import annotations
 
-import importlib
 import pathlib
-from unittest.mock import MagicMock, patch
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGES_DIR = REPO_ROOT / "pages"
@@ -93,13 +91,10 @@ def test_navigation_has_three_sections():
 # ── Test 6: render_page_header importable ────────────────────────────────────
 
 def test_render_page_header_exists():
-    with patch.dict("sys.modules", {"streamlit": MagicMock()}):
-        mod = importlib.import_module("src.ui_helpers")
-        importlib.reload(mod)
-        assert hasattr(mod, "render_page_header"), (
-            "render_page_header not found in src.ui_helpers"
-        )
-        assert callable(mod.render_page_header)
+    # Not reloaded under a mock Streamlit, as it was: when an earlier test had loaded the
+    # module, the mock stayed in it, and every page a later test rendered had no header.
+    from src.ui_helpers import render_page_header
+    assert callable(render_page_header)
 
 
 # ── Test 7: every inner page calls render_page_header ────────────────────────

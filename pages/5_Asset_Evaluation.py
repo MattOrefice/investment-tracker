@@ -194,7 +194,7 @@ def _load_recession_periods() -> list:
 # ── Page ─────────────────────────────────────────────────────────────────────
 
 # 1. Header
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Asset Evaluation Framework")
     st.caption("Worked five-step framework applied to Bitcoin as a candidate for SAA inclusion.")
@@ -202,7 +202,7 @@ with col:
     st.divider()
 
 # 2. How to read this page + framework methodology preamble
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander("How to read this page", expanded=False):
         st.markdown(
@@ -267,7 +267,7 @@ with col:
     st.divider()
 
 # 2.5 Candidate Correlation Screen (generic — any ticker)
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.header("Candidate Correlation Screen")
     st.caption(
@@ -430,7 +430,7 @@ with col:
     st.divider()
 
 # 3. Case Study header
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.header("Case Study: Bitcoin")
     st.caption(
@@ -485,7 +485,7 @@ def _stored_fred_note() -> "str | None":
 
 _fred_note = _stored_fred_note()
 if _fred_note:
-    _, col, _ = st.columns([1, 8, 1])
+    col = st.container()
     with col:
         st.info(_fred_note)
 
@@ -493,14 +493,14 @@ if _fred_note:
 # date. Cached as the series are, so the note describes the data the figures came from.
 _gap_note = _load_price_gap_note(cand_ticker)
 if _gap_note:
-    _, col, _ = st.columns([1, 8, 1])
+    col = st.container()
     with col:
         st.info(_gap_note)
 
 data_ok = not btc_ret.empty and not slv_ret.empty
 
 if not data_ok:
-    _, col, _ = st.columns([1, 8, 1])
+    col = st.container()
     with col:
         st.warning(
             "Price data unavailable. Check the internet connection or API rate limits. "
@@ -511,7 +511,7 @@ if not data_ok:
 
 # ── 5a. Univariate statistics ─────────────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5a. Univariate Statistics")
 
@@ -551,7 +551,7 @@ with col:
 
 # ── 5b. Full-sample correlation heatmap ───────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5b. Full-Sample Correlation vs SAA Sleeves")
 
@@ -632,7 +632,7 @@ with col:
 
 # ── 5c. Rolling 60-day BTC-SPY correlation ────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5c. Rolling 60-Day Correlation: BTC vs SPY")
 
@@ -686,7 +686,7 @@ with col:
 
 # ── 5d. Robustness: weekly correlations ───────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5d. Robustness: Daily vs Weekly Correlations")
 
@@ -736,7 +736,7 @@ with col:
 
 # ── 5e. MV optimization — unconstrained ───────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5e. Mean-Variance: Unconstrained Tangency")
 
@@ -799,7 +799,7 @@ with col:
 
 # ── 5f. MV optimization — constrained ────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5f. Mean-Variance: Constrained Tangency (max 25%)")
 
@@ -869,7 +869,7 @@ with col:
 
 # ── 5g. Marginal Sharpe curve ─────────────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5g. Marginal Sharpe Contribution")
 
@@ -942,7 +942,7 @@ with col:
 
 # ── 5h. Drawdown sensitivity ──────────────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5h. Drawdown Sensitivity")
 
@@ -1009,7 +1009,7 @@ with col:
 
 # ── 5i. Regime-conditional correlation ───────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5i. Regime-Conditional Correlation")
 
@@ -1039,7 +1039,7 @@ with col:
 
 # ── 5j. Decision framework summary ───────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("5j. Decision Framework Summary")
 
@@ -1120,7 +1120,7 @@ with col:
 
 # ── 6. Methodology expander ───────────────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander("Methodology", expanded=False):
         st.markdown(

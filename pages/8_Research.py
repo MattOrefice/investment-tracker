@@ -195,7 +195,7 @@ if IS_DEMO:
     st.info(get_demo_banner_text())
 
 # ── Header ─────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Security Research")
     st.caption("Candidate ETFs by asset class: holdings vs. benchmarks")
@@ -297,7 +297,7 @@ with col:
     st.divider()
 
 # ── Sleeve sections ─────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     current_parent = None
 

@@ -173,9 +173,9 @@ def _corr_heatmap(corr: pd.DataFrame, title: str) -> go.Figure:
 
 # ── page ──────────────────────────────────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
-    st.markdown("## Sleeve Correlations")
+    st.title("Sleeve Correlations")
     st.caption(
         "Rolling pairwise correlations between SAA sleeve benchmarks. "
         "Low or negative correlations indicate diversification. "
