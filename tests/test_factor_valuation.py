@@ -135,11 +135,14 @@ def test_interpret_low_percentile_richly_priced():
     assert "absent" in txt
 
 
-# ── live fetch (deselected by default) ──────────────────────────────────────────
+# ── the committed file, and the live fetch (deselected by default) ───────────────
 
 @pytest.mark.live_data
-def test_load_beme_breakpoints_live():
-    df = load_beme_breakpoints()
+def test_the_breakpoints_download_still_parses():
+    """The refresh tool's fetch. Every committed year is still in the source's file."""
+    from src.factors import _fetch_beme_breakpoints
+    df = _fetch_beme_breakpoints()
+    assert load_beme_breakpoints().index.isin(df.index).all()
     assert "p30" in df.columns and "p70" in df.columns
     assert len(df.columns) == 20
     assert df.index.is_monotonic_increasing
@@ -147,8 +150,7 @@ def test_load_beme_breakpoints_live():
     assert (df["p70"] > df["p30"]).all()  # value boundary above growth boundary
 
 
-@pytest.mark.live_data
-def test_build_value_spread_series_live():
+def test_the_value_spread_reads_the_committed_breakpoints():
     s = build_value_spread_series()
     assert s.name == "value_spread"
     assert not s.empty

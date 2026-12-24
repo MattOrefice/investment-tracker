@@ -962,43 +962,6 @@ def block_network(mp: "pytest.MonkeyPatch") -> None:
     mp.setattr(src.macro, "fetch_fred_series", _offline)
 
 
-# The one file in the checkout the suite could write: factors.load_beme_breakpoints
-# refreshes data/cache/ff_beme_breakpoints.csv (gitignored) when it is absent or older
-# than 30 days. Parallel runs would share it (#544). Tests write a temporary copy instead.
-BEME_CACHE_IN_CHECKOUT = _ROOT / "data" / "cache" / "ff_beme_breakpoints.csv"
-
-
-def _stat_or_none(path: Path):
-    try:
-        st = path.stat()
-    except OSError:
-        return None
-    return (st.st_size, st.st_mtime_ns)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _beme_cache_outside_the_checkout(tmp_path_factory):
-    """Point factors._BEME_CACHE at a temporary copy for the whole session, with the
-    checkout file's modification time so its staleness is the same, and fail the
-    session if the checkout's file changed anyway."""
-    import src.factors as factors
-    assert Path(factors._BEME_CACHE).resolve() == BEME_CACHE_IN_CHECKOUT.resolve(), (
-        "premise: the loader's cache is the checkout file this redirects")
-    copy = tmp_path_factory.mktemp("beme_cache") / BEME_CACHE_IN_CHECKOUT.name
-    if BEME_CACHE_IN_CHECKOUT.exists():
-        shutil.copy2(BEME_CACHE_IN_CHECKOUT, copy)
-        os.chmod(copy, 0o644)
-    before = _stat_or_none(BEME_CACHE_IN_CHECKOUT)
-    mp = pytest.MonkeyPatch()
-    mp.setattr(factors, "_BEME_CACHE", copy)
-    try:
-        yield copy
-    finally:
-        mp.undo()
-    assert _stat_or_none(BEME_CACHE_IN_CHECKOUT) == before, (
-        f"the suite wrote {BEME_CACHE_IN_CHECKOUT}: tests write a temporary copy (#544)")
-
-
 # ── The FROZEN TEST BOOK (#302, test half) ─────────────────────────────────────
 # tests/fixtures/frozen_book.db, built by tools/build_frozen_book.py from the PUBLIC
 # demo.db (never tracker.db), in #304's format, trimmed, with nothing date-keyed.

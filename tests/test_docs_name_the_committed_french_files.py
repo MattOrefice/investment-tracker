@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCS = ("README.md", "docs/architecture.md")
 PAGE = "pages/4_Factor_Profile.py"
 WRITER = "tools/refresh_market_data.py"
+BREAKPOINTS = "data/cache/ff_beme_breakpoints.csv"
 # What each place said before, and the path prefix that held no committed file.
 GONE = ("7-day TTL", "per regression run", "downloaded on demand", "older than 7 days",
         "35-day", "refreshed by hand", "data/ff_")
@@ -74,7 +75,10 @@ def test_each_named_file_is_committed_and_no_other_french_file_is():
     tracked = subprocess.run(["git", "ls-files", "data"], cwd=ROOT, capture_output=True,
                              text=True, check=True).stdout.split()
     french = sorted(p for p in tracked if Path(p).name.startswith("ff_"))
-    assert french == sorted(factors.committed_factor_files().values())
+    # The breakpoints are read by Macro's value-spread chart and by no regression, so the
+    # Factor Profile caption, which these names are, does not list them.
+    assert french == sorted([*factors.committed_factor_files().values(), BREAKPOINTS])
+    assert ROOT / BREAKPOINTS == factors._BEME_CACHE
     for path in french:
         assert (ROOT / path).is_file(), path
 
@@ -83,6 +87,7 @@ def test_the_refresh_tool_writes_exactly_these_files():
     """The writer the docs name. That nothing else writes them is held by
     tests/test_market_data_immutability.py, on the runtime itself."""
     from tools import refresh_market_data as tool
+    assert Path(tool._TARGETS["beme"][0]) == ROOT / BREAKPOINTS
     targets = {key: Path(target[0]) for key, target in tool._TARGETS.items()
                if key.startswith("ff_")}
     assert sorted(p.relative_to(ROOT).as_posix() for p in targets.values()) == sorted(
@@ -102,7 +107,7 @@ def test_a_path_outside_the_repository_is_named_whole(tmp_path, monkeypatch):
 def test_the_doc_names_each_committed_file_under_data_cache(doc):
     text = _read(doc)
     assert "`data/cache/`" in text, f"{doc} does not name the directory"
-    for path in factors.committed_factor_files().values():
+    for path in [*factors.committed_factor_files().values(), BREAKPOINTS]:
         assert f"`{Path(path).name}`" in text, f"{doc} does not name {Path(path).name}"
 
 
@@ -129,7 +134,8 @@ def test_the_architecture_diagram_gives_the_french_files_no_ttl():
     line = [s for s in _read("docs/architecture.md").splitlines()
             if s.startswith("Ken French Data Library")]
     assert len(line) == 1, line
-    assert line[0].endswith("data/cache/ff_factors_*.csv, ff_umd_us.csv (committed inputs, no TTL)")
+    assert line[0].endswith("data/cache/ff_factors_*.csv, ff_umd_us.csv, "
+                            "ff_beme_breakpoints.csv (committed inputs, no TTL)")
     # The same form as the line below it, which #482 corrected for CAPE.
     assert "data/shiller_cape.csv (committed input, no TTL)" in _read("docs/architecture.md")
 

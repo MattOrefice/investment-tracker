@@ -2431,9 +2431,13 @@ with col:
         "growth portfolios); wider = value unusually cheap relative to growth. Source: "
         "Ken French BE/ME breakpoints, formed annually each June."
     )
+    from src.asof import MARKET_DATA_STALE_DAYS_BREAKPOINTS as _BEME_STALE
+    from src.factors import beme_frontier as _beme_frontier
+    _beme_stale = _ff_stale_note_fn("Book-to-market breakpoint", _beme_frontier(), _BEME_STALE)
+    if _beme_stale:
+        st.warning(_beme_stale)
     try:
-        with st.spinner("Loading value-spread data (Ken French BE/ME breakpoints)…"):
-            vspread = _load_value_spread_series()
+        vspread = _load_value_spread_series()
 
         if vspread is None or vspread.empty:
             st.info("Value-spread data unavailable: no breakpoint history.")

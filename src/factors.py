@@ -28,7 +28,6 @@ from __future__ import annotations
 import io
 import sys
 import time
-import warnings
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -103,7 +102,6 @@ UMD_REFRESH_EVIDENCE = {
 _BEME_URL          = _BASE_URL + "BE-ME_Breakpoints_CSV.zip"
 _BEME_CACHE        = _CACHE_DIR / "ff_beme_breakpoints.csv"
 _BEME_PCTILES      = list(range(5, 101, 5))  # 20 columns: p5, p10, …, p100
-_BEME_REFRESH_DAYS = 30  # annual data; refetch monthly at most
 
 _CACHE_PATH = _FACTOR_CONFIG["us"]["cache"]  # backward-compatible alias
 
@@ -829,37 +827,26 @@ def _fetch_beme_breakpoints() -> pd.DataFrame:
     )
 
 
-def load_beme_breakpoints(force_refresh: bool = False) -> pd.DataFrame:
-    """
-    Return Ken French NYSE BE/ME breakpoints (annual, June-formed).
+def load_beme_breakpoints() -> pd.DataFrame:
+    """Ken French's NYSE BE/ME breakpoints from the committed file, one row a formation year.
 
     DataFrame indexed by June-30 Timestamp with columns p5…p100 (book-to-market
-    ratio at each NYSE percentile). Refreshes the local cache when stale (file
-    absent or mtime older than _BEME_REFRESH_DAYS). On fetch failure a stale
-    cache is returned with a warning rather than crashing.
+    ratio at each NYSE percentile). A tracked input like the daily factors
+    (data/cache/README.md): this never fetches, and tools/refresh_market_data.py is the
+    file's only writer. It used to be downloaded the first time a page asked for it, so
+    after each restart of the demo the Macro page waited on Dartmouth's server, and showed
+    an error in place of its value-spread chart when that server did not answer.
     """
-    cache = _BEME_CACHE
-    stale = True
-    if cache.exists():
-        mtime = date.fromtimestamp(cache.stat().st_mtime)
-        stale = (date.today() - mtime).days > _BEME_REFRESH_DAYS
+    return pd.read_csv(_BEME_CACHE, index_col=0, parse_dates=True)
 
-    if force_refresh or stale:
-        try:
-            df = _fetch_beme_breakpoints()
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            df.to_csv(cache)
-            return df
-        except Exception as exc:
-            if cache.exists():
-                warnings.warn(
-                    f"BE/ME breakpoint refresh failed ({exc}); using cached data.",
-                    stacklevel=2,
-                )
-            else:
-                raise
 
-    return pd.read_csv(cache, index_col=0, parse_dates=True)
+def beme_frontier() -> Optional[date]:
+    """The last committed breakpoint formation date (data frontier, never mtime)."""
+    try:
+        df = load_beme_breakpoints()
+        return df.index[-1].date() if len(df) else None
+    except Exception:
+        return None
 
 
 # ── Sleeve return series ───────────────────────────────────────────────────────

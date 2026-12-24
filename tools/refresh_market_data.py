@@ -1,10 +1,12 @@
 """Refresh the committed market-data inputs — the ONLY writer of these files.
 
-Fetches and rewrites the five tracked market-data files:
+Fetches and rewrites the six tracked market-data files:
 
     data/cache/ff_factors_us.csv             Ken French daily FF5, US
     data/cache/ff_factors_developed_exus.csv Ken French daily FF5, Developed ex-US
     data/cache/ff_umd_us.csv                 Ken French daily momentum (UMD)
+    data/cache/ff_beme_breakpoints.csv       Ken French NYSE book-to-market breakpoints
+                                             (one row a year, formed each June)
     data/shiller_cape.csv                    Shiller CAPE (multpl, Yale fallback), each
                                              reading with its read date and source
     data/trailing_pe.csv                     S&P 500 trailing P/E (multpl)
@@ -21,7 +23,7 @@ successfully fetched frame. Here a write failure reports exactly what was
 fetched and lost, and exits nonzero.
 
 Usage:
-    python tools/refresh_market_data.py                # all five
+    python tools/refresh_market_data.py                # all six
     python tools/refresh_market_data.py --files ff_us cape
 """
 from __future__ import annotations
@@ -79,6 +81,12 @@ _TARGETS: dict[str, tuple] = {
         factors._fetch_umd,
         _write_csv_factory(factors._UMD_CACHE),
         factors.umd_frontier,
+    ),
+    "beme": (
+        factors._BEME_CACHE,
+        factors._fetch_beme_breakpoints,
+        _write_csv_factory(factors._BEME_CACHE),
+        factors.beme_frontier,
     ),
     "cape": (
         shiller._CACHE_CSV,
