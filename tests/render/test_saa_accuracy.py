@@ -79,7 +79,7 @@ def test_the_endowment_row_is_the_saa_targets(saa_page):
     assert row["Public Equity"] == pytest.approx(parents["Equity"])
     assert row["Fixed Income"] == pytest.approx(parents["Income"])
     assert row["Real Assets"] == pytest.approx(parents["Real Assets"])
-    assert row["Cash"] == 0.0 and parents["Cash"] == 0.0
+    assert row["Cash and Other"] == 0.0 and parents["Cash"] == 0.0
     assert round(row["Public Equity"]) == 80, "premise: the demo SAA is 80 / 10 / 10"
 
 

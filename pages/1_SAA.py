@@ -10,7 +10,8 @@ import plotly.graph_objects as go
 from src.asof import as_of_banner
 from src.config import get_demo_banner_text, IS_DEMO
 from src.db import get_connection
-from src.endowment_benchmarks import CATEGORIES, entities
+from src.endowment_benchmarks import (CATEGORIES, PRINCETON, YALE, alternatives_share,
+                                      entities, source_line)
 from src.holdings import blend_split, get_portfolio_account, sleeve_weights_with_coverage
 from src.coverage import cash_at_nav, unresolved_in_weights, unresolved_marker
 from src.macro import percentile as macro_percentile
@@ -31,6 +32,7 @@ PARENT_COLORS = {
     "Real Assets":   "#8B7355",
     "Cash":          "#AEAEAE",
 }
+
 
 def _safe_md(text):
     """Escape $ before passing to st.markdown so Streamlit doesn't treat them as LaTeX."""
@@ -445,10 +447,10 @@ with col:
 _, col, _ = st.columns([1, 8, 1])
 with col:
     st.subheader("Endowment Context")
-    st.caption(
-        "Approximate FY2024 asset-class groupings: Yale Investments Office and "
-        "Princeton University Investment Company (PRINCO). "
-        "Source: public annual reports. Groupings are the author's classification."
+    st.markdown(
+        f"This portfolio holds public markets only. At June 30, 2024, Yale had "
+        f"{alternatives_share(YALE):.0f}% of its investments in private equity, hedge funds "
+        f"and real assets, and Princeton {alternatives_share(PRINCETON):.0f}%."
     )
 
     _endo_colors = {
@@ -457,7 +459,7 @@ with col:
         "Absolute Return / HF":   "#A67B5B",
         "Real Assets":            "#6B7F4A",
         "Fixed Income":           "#4A7C59",
-        "Cash":                   "#AEAEAE",
+        "Cash and Other":         "#AEAEAE",
     }
 
     _entities = entities()
@@ -470,50 +472,43 @@ with col:
             y=_entity_names,
             x=weights,
             orientation="h",
-            marker_color=_endo_colors.get(cat, "#888"),
+            marker_color=_endo_colors[cat],
             text=[f"{w:.0f}%" if w >= 6 else "" for w in weights],
             textposition="inside",
             insidetextanchor="middle",
             textfont=dict(color="white", size=11),
+            hovertemplate=f"%{{y}}<br>{cat}: %{{x:.1f}}%<extra></extra>",
         ))
-
-    st.write(
-        "This portfolio's public-markets-only implementation versus institutional endowments' "
-        "alternatives-heavy allocations:"
-    )
     _fig_endo.update_layout(
         barmode="stack",
-        height=180,
+        height=170,
         paper_bgcolor="white",
         plot_bgcolor="white",
-        margin=dict(l=0, r=0, t=40, b=4),
-        legend=dict(
-            orientation="h", yanchor="bottom", y=1.02,
-            xanchor="left", x=0, font_size=11,
-        ),
-        xaxis=dict(
-            range=[0, 100], ticksuffix="%",
-            gridcolor="#EBEBEB", showgrid=True,
-        ),
-        yaxis=dict(showgrid=False),
+        margin=dict(l=0, r=0, t=4, b=4),
+        showlegend=False,
+        xaxis=dict(range=[0, 100], ticksuffix="%", gridcolor="#EBEBEB", showgrid=True),
+        yaxis=dict(showgrid=False, ticksuffix="  "),
     )
     st.plotly_chart(_fig_endo, width='stretch', config={"displayModeBar": False})
+    # The legend is a line of text under the chart, as the allocation bar's is: Plotly's
+    # own did not fit a phone, where it scrolled over the bars.
+    st.markdown(
+        "&emsp;".join(
+            f'<span style="white-space:nowrap"><span style="color:{_endo_colors[c]}">■</span>'
+            f'&nbsp;<span style="color:#555; font-size:0.85rem">{c}</span></span>'
+            for c in CATEGORIES),
+        unsafe_allow_html=True,
+    )
 
     st.markdown(
-        "Endowments achieve institutional-grade returns through heavy allocations to private equity, "
-        "venture capital, and hedge funds. Those strategies depend on 25+ year manager relationships, "
-        "proprietary deal flow, and multi-year illiquidity tolerance, and none is replicable in a "
-        "retail brokerage account. This portfolio uses liquid factor ETFs instead to capture related "
-        "risk premia in public markets: AVUV for small-cap value, SPHQ for quality, and VEA and IEMG "
+        "Those allocations rest on manager relationships built over decades, proprietary deal "
+        "flow, and capital that can stay locked up for years, none of which a retail brokerage "
+        "account offers. This portfolio goes after related risk premia in public markets with "
+        "liquid factor ETFs: AVUV for small-cap value, SPHQ for quality, and VEA and IEMG "
         "for international and EM. It gives up the illiquidity premium. The comparison is context: "
         "the portfolio applies the same allocation framework at retail scale, without trying to "
         "replicate endowment returns."
     )
-    st.caption(
-        "Sources: Yale Investments Office Annual Report FY2024 (yale.edu/investments); "
-        "Princeton University Investment Company Annual Report FY2024 (princeton.edu/princo). "
-        "Allocations are approximate rounded figures; groupings are author's classification "
-        "for comparability."
-    )
+    st.caption(source_line())
     render_footer()
 
