@@ -1190,12 +1190,10 @@ with col:
             )
         else:
             _per_sleeve = _ts["per_sleeve"]
-            _sleeve_order = sorted(_per_sleeve, key=lambda s: abs(_per_sleeve[s]), reverse=True)
+            # Largest to smallest, in one color: a negative bar was tan, the next chart's
+            # color for selection.
+            _sleeve_order = sorted(_per_sleeve, key=_per_sleeve.get, reverse=True)
             _sleeve_vals_bps = [_per_sleeve[s] * 10_000 for s in _sleeve_order]
-            _bar_colors = [
-                _PALETTE["alloc"] if v >= 0 else _PALETTE["selection"]
-                for v in _sleeve_vals_bps
-            ]
 
             _fig_s1 = go.Figure()
             _fig_s1.add_trace(go.Bar(
@@ -1203,7 +1201,7 @@ with col:
                 y=_sleeve_order,
                 x=_sleeve_vals_bps,
                 orientation="h",
-                marker_color=_bar_colors,
+                marker_color=_PALETTE["alloc"],
                 hovertemplate="%{y}: %{x:.1f} bps<extra></extra>",
             ))
             for _si, (_slv, _val) in enumerate(zip(_sleeve_order, _sleeve_vals_bps)):
@@ -1259,99 +1257,95 @@ with col:
     if bf_df.empty:
         st.info("Not enough data for the selected period.")
     else:
-        bf_chart_col, bf_table_col = st.columns([4, 5])
+        # The chart, then the table under it: side by side, the table was cut off after
+        # "Bench Ret" on a laptop screen, hiding the effects it is there to show.
+        sleeves_sorted = bf_df.sort_values("total_effect")["sleeve"].tolist()
+        alloc_vals = [
+            bf_df.loc[bf_df["sleeve"] == s, "allocation_effect"].iloc[0] * 10_000
+            for s in sleeves_sorted
+        ]
+        sel_vals = [
+            bf_df.loc[bf_df["sleeve"] == s, "selection_effect"].iloc[0] * 10_000
+            for s in sleeves_sorted
+        ]
+        total_vals = [a + b for a, b in zip(alloc_vals, sel_vals)]
 
-        # — Horizontal stacked bar chart —
-        with bf_chart_col:
-            sleeves_sorted = bf_df.sort_values("total_effect")["sleeve"].tolist()
-            alloc_vals = [
-                bf_df.loc[bf_df["sleeve"] == s, "allocation_effect"].iloc[0] * 10_000
-                for s in sleeves_sorted
-            ]
-            sel_vals = [
-                bf_df.loc[bf_df["sleeve"] == s, "selection_effect"].iloc[0] * 10_000
-                for s in sleeves_sorted
-            ]
-            total_vals = [a + b for a, b in zip(alloc_vals, sel_vals)]
+        fig2 = go.Figure()
+        fig2.add_trace(go.Bar(
+            name="Allocation",
+            y=sleeves_sorted, x=alloc_vals,
+            orientation="h",
+            marker_color=_PALETTE["alloc"],
+            hovertemplate="Allocation: %{x:.1f} bps<extra></extra>",
+        ))
+        fig2.add_trace(go.Bar(
+            name="Selection",
+            y=sleeves_sorted, x=sel_vals,
+            orientation="h",
+            marker_color=_PALETTE["selection"],
+            hovertemplate="Selection: %{x:.1f} bps<extra></extra>",
+        ))
 
-            fig2 = go.Figure()
-            fig2.add_trace(go.Bar(
-                name="Allocation",
-                y=sleeves_sorted, x=alloc_vals,
-                orientation="h",
-                marker_color=_PALETTE["alloc"],
-                hovertemplate="Allocation: %{x:.1f} bps<extra></extra>",
-            ))
-            fig2.add_trace(go.Bar(
-                name="Selection",
-                y=sleeves_sorted, x=sel_vals,
-                orientation="h",
-                marker_color=_PALETTE["selection"],
-                hovertemplate="Selection: %{x:.1f} bps<extra></extra>",
-            ))
-
-            # Annotate total effect per sleeve
-            for i, (sleeve, total) in enumerate(zip(sleeves_sorted, total_vals)):
-                sign = "+" if total >= 0 else ""
-                fig2.add_annotation(
-                    x=max(alloc_vals[i] + sel_vals[i], 0) + 2,
-                    y=sleeve,
-                    text=f"{sign}{total:.0f}",
-                    showarrow=False,
-                    font=dict(size=10, color="#555"),
-                    xanchor="left",
-                )
-
-            fig2.update_layout(
-                barmode="stack",
-                xaxis_title="Basis Points",
-                yaxis_title=None,
-                legend=dict(orientation="h", yanchor="bottom", y=1.02,
-                            xanchor="left", x=0),
-                margin=dict(l=0, r=60, t=40, b=0),
-                height=400,
-                plot_bgcolor="white",
-                paper_bgcolor="white",
-                font=dict(family="sans-serif", size=11, color="#333"),
-                yaxis=dict(autorange=True),
-                xaxis=dict(gridcolor="#E8E8E8", zeroline=True,
-                           zerolinecolor="#888"),
+        # Annotate total effect per sleeve
+        for i, (sleeve, total) in enumerate(zip(sleeves_sorted, total_vals)):
+            sign = "+" if total >= 0 else ""
+            fig2.add_annotation(
+                x=max(alloc_vals[i] + sel_vals[i], 0) + 2,
+                y=sleeve,
+                text=f"{sign}{total:.0f}",
+                showarrow=False,
+                font=dict(size=10, color="#555"),
+                xanchor="left",
             )
-            st.plotly_chart(fig2, width='stretch')
 
-        # — Attribution table —
-        with bf_table_col:
-            # Sleeves with no real benchmark (w_b == 0, e.g. an unmapped
-            # ticker's "Unknown" bucket): the r_b value is a placeholder that
-            # cancels in the math — render the cell blank, not a fake 0.00%.
-            _no_bm = set(bf_df.attrs.get("no_benchmark_sleeves", []))
-            tbl_data = []
-            for _, row in bf_df.sort_values("total_effect", ascending=False).iterrows():
-                tbl_data.append({
-                    "Sleeve":       row["sleeve"],
-                    "Port Wt":      row["w_p"] * 100,
-                    "Bench Wt":     row["w_b"] * 100,
-                    "Port Ret":     row["r_p"] * 100,
-                    "Bench Ret":    None if row["sleeve"] in _no_bm else row["r_b"] * 100,
-                    "Alloc (bps)":  row["allocation_effect"] * 10_000,
-                    "Sel (bps)":    row["selection_effect"] * 10_000,
-                    "Total (bps)":  row["total_effect"] * 10_000,
-                })
-            st.dataframe(
-                pd.DataFrame(tbl_data),
-                hide_index=True,
-                height="content",
-                width='stretch',
-                column_config={
-                    "Port Wt":     st.column_config.NumberColumn("Port Wt",     format="%.1f%%"),
-                    "Bench Wt":    st.column_config.NumberColumn("Bench Wt",    format="%.1f%%"),
-                    "Port Ret":    st.column_config.NumberColumn("Port Ret",    format="%.2f%%"),
-                    "Bench Ret":   st.column_config.NumberColumn("Bench Ret",   format="%.2f%%"),
-                    "Alloc (bps)": st.column_config.NumberColumn("Alloc (bps)", format="%+.1f"),
-                    "Sel (bps)":   st.column_config.NumberColumn("Sel (bps)",   format="%+.1f"),
-                    "Total (bps)": st.column_config.NumberColumn("Total (bps)", format="%+.1f"),
-                },
-            )
+        fig2.update_layout(
+            barmode="stack",
+            xaxis_title="Basis Points",
+            yaxis_title=None,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02,
+                        xanchor="left", x=0),
+            margin=dict(l=0, r=60, t=40, b=0),
+            height=400,
+            plot_bgcolor="white",
+            paper_bgcolor="white",
+            font=dict(family="sans-serif", size=11, color="#333"),
+            yaxis=dict(autorange=True),
+            xaxis=dict(gridcolor="#E8E8E8", zeroline=True,
+                       zerolinecolor="#888"),
+        )
+        st.plotly_chart(fig2, width='stretch')
+
+        # Sleeves with no real benchmark (w_b == 0, e.g. an unmapped
+        # ticker's "Unknown" bucket): the r_b value is a placeholder that
+        # cancels in the math — render the cell blank, not a fake 0.00%.
+        _no_bm = set(bf_df.attrs.get("no_benchmark_sleeves", []))
+        tbl_data = []
+        for _, row in bf_df.sort_values("total_effect", ascending=False).iterrows():
+            tbl_data.append({
+                "Sleeve":       row["sleeve"],
+                "Port Wt":      row["w_p"] * 100,
+                "Bench Wt":     row["w_b"] * 100,
+                "Port Ret":     row["r_p"] * 100,
+                "Bench Ret":    None if row["sleeve"] in _no_bm else row["r_b"] * 100,
+                "Alloc (bps)":  row["allocation_effect"] * 10_000,
+                "Sel (bps)":    row["selection_effect"] * 10_000,
+                "Total (bps)":  row["total_effect"] * 10_000,
+            })
+        st.dataframe(
+            pd.DataFrame(tbl_data),
+            hide_index=True,
+            height="content",
+            width='stretch',
+            column_config={
+                "Port Wt":     st.column_config.NumberColumn("Port Wt",     format="%.1f%%"),
+                "Bench Wt":    st.column_config.NumberColumn("Bench Wt",    format="%.1f%%"),
+                "Port Ret":    st.column_config.NumberColumn("Port Ret",    format="%.2f%%"),
+                "Bench Ret":   st.column_config.NumberColumn("Bench Ret",   format="%.2f%%"),
+                "Alloc (bps)": st.column_config.NumberColumn("Alloc (bps)", format="%+.1f"),
+                "Sel (bps)":   st.column_config.NumberColumn("Sel (bps)",   format="%+.1f"),
+                "Total (bps)": st.column_config.NumberColumn("Total (bps)", format="%+.1f"),
+            },
+        )
 
         # — Algebra summary (Phase 38b-2: ex-cash strategic active + operational cash drag) —
         # BF weights are ex-cash (9 strategic sleeves sum to 1.0); the operational
@@ -1633,6 +1627,7 @@ with col:
         label="FI Sleeve Duration (Core FI + TIPS)",
         value=f"{fi_dur} yrs",
         delta=f"{delta_yr:+.1f} yrs vs {dur['agg_short']} ({agg_dur} yrs)",
+        delta_color="off",      # shorter than the benchmark is not worse than it: no red
         help=(
             "Weighted average duration of Core Fixed Income (VGIT) and TIPS (SCHP) only. "
             "Cash/SPAXX is excluded: it carries zero duration and is not in the Bloomberg Agg."
