@@ -1342,8 +1342,8 @@ def interpret_candidate_diversification(
 
     offsets = ps[ps < 0.15].sort_values().head(3)
     if not offsets.empty:
-        from src.prose_helpers import _list
-        off_str = _list([f"{s} ({v:+.2f})" for s, v in offsets.items()])
+        from src.prose_helpers import and_list
+        off_str = and_list([f"{s} ({v:+.2f})" for s, v in offsets.items()])
         if avg_corr < 0.30:
             offset_clause = f"It correlates least with {off_str}. "
         else:

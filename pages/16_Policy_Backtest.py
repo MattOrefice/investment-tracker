@@ -22,7 +22,7 @@ st.set_page_config(page_title="Policy Backtest (hypothetical)", layout="wide")
 from src import policy_backtest as pb
 from src.benchmarks import naive_60_40_label, naive_60_40_legs
 from src.config import IS_DEMO
-from src.prose_helpers import _list, escape_md
+from src.prose_helpers import and_list, escape_md
 from src.ui_helpers import render_footer, render_page_header
 render_page_header()
 
@@ -292,7 +292,7 @@ with col:
         st.dataframe(pd.DataFrame(rows).set_index("Episode"), width="stretch",
                      height="content")
         st.caption(
-            f"Each series' deepest hypothetical fall reaching into {_list([str(y) for y in years])}: "
+            f"Each series' deepest hypothetical fall reaching into {and_list([str(y) for y in years])}: "
             "from a month-end high (the peak) to the lowest month-end before that high is "
             "regained (the trough), and the first month-end back at it (recovered). A fall "
             "reaches into a year when a month of that year lies between its peak and its "
@@ -471,7 +471,7 @@ with col:
         "proxy over the months the history file holds both; a dash marks a fund with no "
         "proxy, or a statistic the overlap cannot give."
         + (" A splice is measured from the month its fund began following a quality "
-           f"index, against the strategy the sleeve holds: {_list(splices)}."
+           f"index, against the strategy the sleeve holds: {and_list(splices)}."
            if splices else "")
     )
     with st.expander("Sources"):

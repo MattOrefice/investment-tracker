@@ -47,7 +47,7 @@ from src.holdings import (
     get_portfolio_value_series,
 )
 from src.prices import gap_fetch_cause, get_prices, total_return_series
-from src.prose_helpers import label, significance_label, significance_level
+from src.prose_helpers import and_list, label, significance_label, significance_level
 from src.returns import flow_netted_daily_returns
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -2477,8 +2477,7 @@ def interpret_correlations(corr: pd.DataFrame,
     high_parts = [
         f"{a} × {b} (ρ = {r:.2f})" for a, b, r in highest if 0 < r < 0.999
     ]
-    high_list = (", ".join(high_parts[:-1]) + ", and " + high_parts[-1]
-                 if len(high_parts) > 2 else " and ".join(high_parts))
+    high_list = and_list(high_parts)
     all_equity = bool(high_parts) and all(
         a in equity and b in equity for a, b, r in highest if 0 < r < 0.999)
     # The top pairs and their correlations, and no grade of them (#608, decided by the

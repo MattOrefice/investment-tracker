@@ -35,7 +35,7 @@ import pandas as pd
 from src.household import (
     compute_embedded_gain, compute_sleeve_by_account, sleeve_display_name,
 )
-from src.prose_helpers import escape_md
+from src.prose_helpers import and_list, escape_md
 
 # Distinguishes "argument omitted — resolve it" from an explicit None, which means
 # "known to be unknown". Both are meaningful for ordinary income, so they cannot
@@ -1375,7 +1375,7 @@ def format_drag_exclusion(coverage: DragCoverage) -> "str | None":
     """
     if not coverage.n_not_modelled:
         return None
-    names = _join_tickers(sorted(set(coverage.symbols)))
+    names = and_list(sorted(set(coverage.symbols)))
     return (
         f"Excludes {coverage.n_not_modelled} holding"
         f"{'' if coverage.n_not_modelled == 1 else 's'} "
@@ -1639,15 +1639,6 @@ def yield_assumption_note(register, *, today=None) -> str:
     return note
 
 
-def _join_tickers(tickers: list[str]) -> str:
-    """Grammatical join: "AVUV", "AVUV and IEMG", "AVUV, SPHQ, and IEMG"."""
-    if len(tickers) == 1:
-        return tickers[0]
-    if len(tickers) == 2:
-        return " and ".join(tickers)
-    return ", ".join(tickers[:-1]) + ", and " + tickers[-1]
-
-
 def deploy_targets_split(deploy_answer: dict) -> dict[str, str | None]:
     """The {deploy_targets}/{deploy_largest} placeholders for the deploy_roth_cash
     action line: the tickers the idle Roth cash buys, grammatically joined, and the
@@ -1662,7 +1653,7 @@ def deploy_targets_split(deploy_answer: dict) -> dict[str, str | None]:
         return {"deploy_targets": None, "deploy_largest": None}
     tickers = tbl["ticker"].tolist()
     largest = str(tbl.loc[tbl["dollar"].idxmax(), "ticker"])
-    return {"deploy_targets": _join_tickers(tickers), "deploy_largest": largest}
+    return {"deploy_targets": and_list(tickers), "deploy_largest": largest}
 
 
 def capital_gains_headroom(
@@ -2089,7 +2080,7 @@ def resolve_placeholders(
     # The municipal funds a book-bound group holds (bind_groups_to_book), named from
     # the book. An unbound group has none to name and resolves to None.
     muni = group.get("muni_symbols")
-    muni_symbols = _join_tickers(muni) if muni else None
+    muni_symbols = and_list(muni) if muni else None
     muni_sentence = (None if muni is None else
                      _MUNI_SENTENCE[len(muni) if len(muni) < 2 else "many"]
                      .format(muni_symbols=muni_symbols))
@@ -2283,7 +2274,7 @@ def resolve_caption(
     muni = group.get("muni_symbols")
     muni_caption = (None if muni is None else
                     _MUNI_CAPTION[len(muni) if len(muni) < 2 else "many"]
-                    .format(muni_symbols=_join_tickers(muni) if muni else ""))
+                    .format(muni_symbols=and_list(muni) if muni else ""))
     resolved = {
         "population_count": str(len(pop)) if not pop.empty else None,
         "population_value": _fmt_dollars(pop["current_value"].sum()) if not pop.empty else None,

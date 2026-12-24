@@ -14,7 +14,8 @@ from src.endowment_benchmarks import (CATEGORIES, PRINCETON, YALE, alternatives_
 from src.holdings import blend_split, get_portfolio_account, sleeve_weights_with_coverage
 from src.coverage import cash_at_nav, unresolved_in_weights, unresolved_marker
 from src.macro import percentile as macro_percentile
-from src.prose_helpers import blend_split_sentence, cape_valuation_sentence, escape_md
+from src.prose_helpers import (and_list, blend_split_sentence, cape_valuation_sentence,
+                               escape_md)
 from src.rebalance import compute_drift, interpret_rebalance_status
 from src.sleeve_config import international_sleeves, parent_display as _dn, sleeve_holdings
 from src.shiller import (earlier_years_at_or_above, get_cape_series, latest_reading,
@@ -164,14 +165,6 @@ with col:
     # are named; on the personal book developed international is a single
     # cap-weighted sleeve, so the prose says exactly that instead of claiming
     # tilt holdings the household does not own.
-    def _and_join(items: list[str]) -> str:
-        items = list(items)
-        if len(items) <= 1:
-            return items[0] if items else ""
-        if len(items) == 2:
-            return f"{items[0]} and {items[1]}"
-        return ", ".join(items[:-1]) + f", and {items[-1]}"
-
     _holds = sleeve_holdings()
     _us_tilts = [t for _s in ("US Large Quality", "US Large Value", "US Small Cap")
                  for t in _holds.get(_s, [])]
@@ -184,7 +177,7 @@ with col:
             "The framework seeks returns from factor and geographic diversification rather than "
             "market-timing calls. Its style tilts target three factors with positive long-run premia: "
             "quality, value, and small-cap value. They are held in the same proportions on both sides "
-            f"of the book: {_and_join(_us_tilts)} in the US; {_and_join(_intl_tilt_tickers)} "
+            f"of the book: {and_list(_us_tilts)} in the US; {and_list(_intl_tilt_tickers)} "
             "internationally. "
             "International data documents these premia on the same terms as domestic data, so holding "
             "them only at home would be home bias."
@@ -195,8 +188,8 @@ with col:
             "The framework seeks returns from factor and geographic diversification rather than "
             "market-timing calls. Its style tilts target three factors with positive long-run premia: "
             "quality, value, and small-cap value. The US book holds them through "
-            f"{_and_join(_us_tilts)}. Developed "
-            f"international is a single cap-weighted sleeve ({_and_join(_intl_core_tickers)}), and the "
+            f"{and_list(_us_tilts)}. Developed "
+            f"international is a single cap-weighted sleeve ({and_list(_intl_core_tickers)}), and the "
             "tilts are domestic. International data documents these premia on the same terms as "
             "domestic data."
         )

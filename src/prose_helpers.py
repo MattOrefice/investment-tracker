@@ -172,7 +172,7 @@ def percentile_label(pct: float) -> str:
     return "historically low"
 
 
-def _list(items: "list[str]") -> str:
+def and_list(items: "list[str]") -> str:
     """"a", "a and b", "a, b, and c": the site's serial comma."""
     if len(items) <= 2:
         return " and ".join(items)
@@ -184,9 +184,9 @@ def blend_split_sentence(legs) -> str:
     reason (audit item 15c): the split bought at inception, the split held today, the
     blend, and the largest overweight, which attribution reports as selection.
     ``legs`` is holdings.blend_split's list."""
-    bought = _list([f"{l.holding} {l.inception_weight:.0%}" for l in legs])
-    held = _list([f"{l.holding} {l.current_weight:.0%}" for l in legs])
-    blend = _list([f"{l.leg} {l.leg_weight:.0%}" for l in legs])
+    bought = and_list([f"{l.holding} {l.inception_weight:.0%}" for l in legs])
+    held = and_list([f"{l.holding} {l.current_weight:.0%}" for l in legs])
+    blend = and_list([f"{l.leg} {l.leg_weight:.0%}" for l in legs])
     over = max(legs, key=lambda l: l.inception_weight - l.leg_weight)
     at_start = round((over.inception_weight - over.leg_weight) * 100)
     today = round((over.current_weight - over.leg_weight) * 100)

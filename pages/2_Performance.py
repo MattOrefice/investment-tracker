@@ -56,7 +56,7 @@ from src.performance import (
     window_bounds,
 )
 from src.cache import RAW_CLOSE_RULE_FROM, LockCoverageError
-from src.prose_helpers import _list
+from src.prose_helpers import and_list
 from src.reports import _drift_status as report_drift_status
 from src.reports import generate_quarterly_report_bytes
 from src.sleeve_config import international_sleeves
@@ -1538,7 +1538,7 @@ with col:
                 f"Rebalance candidates: **{outside_band_count}** sleeve"
                 f"{'s' if outside_band_count != 1 else ''} outside tolerance band."
                 + (" The quarterly report also flags a sleeve whose drift is more than 20% of "
-                   f"its own target, which today is {_list(_report_only)}."
+                   f"its own target, which today is {and_list(_report_only)}."
                    if _report_only else "")
             )
 
