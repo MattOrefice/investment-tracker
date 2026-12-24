@@ -102,8 +102,8 @@
   {% endif %}
 </section>
 
-{# ── Page 2: Holdings & Allocation ─────────────────────────────────────────── #}
-<section>
+{# ── Holdings & Allocation, on page 2 ──────────────────────────────────────── #}
+<section class="new-page">
   <h2>Holdings &amp; Allocation</h2>
 
   {% if has_trades and hold and hold.rows %}
@@ -143,7 +143,7 @@
   {% endif %}
 </section>
 
-{# ── Page 3: Performance + Trades ──────────────────────────────────────────── #}
+{# ── Performance + Trades ──────────────────────────────────────────────────── #}
 <section>
   <h2>Performance</h2>
 
@@ -227,8 +227,8 @@
   {% endif %}
 </section>
 
-{# ── Page 4: Brinson-Fachler Attribution ───────────────────────────────────── #}
-<section>
+{# ── Brinson-Fachler Attribution: its chart and table share a page ────────────── #}
+<section class="new-page">
   <h2>Brinson-Fachler Attribution</h2>
 
   {% if has_trades and attr and attr.rows %}
@@ -339,7 +339,7 @@
   {% endif %}
 </section>
 
-{# ── Page 5: Factor Profile ─────────────────────────────────────────────────── #}
+{# ── Factor Profile ─────────────────────────────────────────────────────────── #}
 <section>
   <h2>Factor Profile</h2>
   <h3>Fama-French 5-Factor Regression: Per-Sleeve Decomposition</h3>
@@ -407,7 +407,7 @@
   {% endif %}
   {% endfor %}
 
-  <div style="margin: 8px 0 12px; padding: 8px 12px; background: #FFF8E1; border-left: 3px solid #C8A200; font-size: 0.84em;">
+  <div class="amber-note">
     <strong>Emerging Markets (IEMG):</strong> {{ factor.em_note }}
   </div>
 
@@ -434,7 +434,7 @@
 
 </section>
 
-{# ── Page 6: Benchmark Attribution ─────────────────────────────────────────── #}
+{# ── Benchmark Attribution ─────────────────────────────────────────────────── #}
 <section>
   <h2>Benchmark Attribution</h2>
   <h3>Portfolio vs Custom Blended SAA: R<sub>p</sub> &minus; RF ~ (R<sub>b</sub> &minus; RF) + HML + SMB + RMW</h3>
@@ -516,9 +516,9 @@
   {% endif %}
 </section>
 
-{# ── Page 7: Macro Context — no forced break, continues after Benchmark Attr ── #}
-<section class="no-break">
-  <h2 style="margin-top: 20pt;">Macro Context</h2>
+{# ── Macro Context ─────────────────────────────────────────────────────────── #}
+<section>
+  <h2>Macro Context</h2>
   {% if macro and macro.as_of %}<p class="muted">{{ macro.as_of }}</p>{% endif %}
 
   <table class="data-table">
@@ -560,7 +560,7 @@
   and HY spread from FRED (St. Louis Fed).{% if macro and macro.windows %} {{ macro.windows }}{% endif %}</p>
 </section>
 
-{# ── Page 8: Asset Evaluation ─────────────────────────────────────────────── #}
+{# ── Asset Evaluation ──────────────────────────────────────────────────────── #}
 <section>
   <h2>Asset Evaluation: Bitcoin Case Study</h2>
   {% if asset_eval and asset_eval.as_of %}<p class="muted">{{ asset_eval.as_of }}</p>{% endif %}
@@ -633,9 +633,9 @@
 
   <h3>Full-Sample Correlation vs SAA Sleeves</h3>
   {% if asset_eval.corr_chart_b64 %}
-  <img class="chart" src="data:image/png;base64,{{ asset_eval.corr_chart_b64 }}" alt="BTC correlation heatmap">
+  <img class="chart" src="data:image/png;base64,{{ asset_eval.corr_chart_b64 }}" alt="Bitcoin's correlation with each sleeve">
   {% else %}
-  <div class="chart-placeholder">Correlation heatmap unavailable</div>
+  <div class="chart-placeholder">Correlation chart unavailable</div>
   {% endif %}
   {# TIER 2 (#249) — ONE note for the two correlation analyses, and it is NOT
      redundant with the chart placeholders above. The same placeholder text carries
@@ -680,8 +680,8 @@
     <thead>
       <tr>
         <th>Sleeve</th>
-        <th class="num">w/o BTC</th>
-        <th class="num">w/ BTC</th>
+        <th class="num">Without BTC</th>
+        <th class="num">With BTC</th>
       </tr>
     </thead>
     <tbody>
@@ -695,8 +695,8 @@
     </tbody>
   </table>
   {% if asset_eval.sharpe_con_no and asset_eval.sharpe_con_with %}
-  <p class="muted">Constrained Sharpe: {{ asset_eval.sharpe_con_no }} (w/o BTC) &rarr;
-  {{ asset_eval.sharpe_con_with }} (w/ BTC), a change of {{ asset_eval.delta_sharpe_con }}.
+  <p class="muted">Constrained Sharpe: {{ asset_eval.sharpe_con_no }} (without BTC) &rarr;
+  {{ asset_eval.sharpe_con_with }} (with BTC), a change of {{ asset_eval.delta_sharpe_con }}.
   The change is driven by BTC&rsquo;s realized return over the 2018&ndash;present sample
   and is not a forward-looking result: sample-period mean estimates are unreliable for a
   volatile, regime-shifting asset.</p>
@@ -777,9 +777,9 @@
   analysis, not a finding about the asset.</strong></p>
   {% elif asset_eval.args_for %}
   <p><strong>Arguments for inclusion:</strong></p>
-  <ul style="page-break-inside: avoid; break-inside: avoid;">
+  <ul class="arguments">
     {% for arg in asset_eval.args_for %}
-    <li style="margin-bottom:0.3em; font-size:9pt;">{{ arg }}</li>
+    <li>{{ arg }}</li>
     {% endfor %}
   </ul>
   {% else %}
@@ -790,9 +790,9 @@
   {% endif %}
 
   <p><strong>Arguments against inclusion:</strong></p>
-  <ul style="page-break-inside: avoid; break-inside: avoid;">
+  <ul class="arguments">
     {% for arg in asset_eval.args_against %}
-    <li style="margin-bottom:0.3em; font-size:9pt;">{{ arg }}</li>
+    <li>{{ arg }}</li>
     {% endfor %}
   </ul>
 
@@ -808,85 +808,75 @@
   {% endif %}
 </section>
 
-{# ── Page 9: Methodology ────────────────────────────────────────────────────── #}
+{# ── Methodology ───────────────────────────────────────────────────────────── #}
 <section>
   <h2>Methodology &amp; Data Sources</h2>
 
-  <table class="two-col">
-    <tr>
-      <td>
-        <dl class="methodology">
-          <dt>Fama-French 5-Factor Regression</dt>
-          <dd>Per-sleeve decomposition: each equity sleeve is regressed against its own
-          region-appropriate FF5 factor set: US factors (Ken French Data Library) for the US equity
-          sleeve (VOO, VTV, SPHQ, AVUV) and Developed ex-US factors for VEA. This avoids the model
-          misspecification of a single full-portfolio regression, where non-US and real-asset returns flow into alpha.
-          NW-HAC lags L = floor(4 &times; (T/100)<sup>2/9</sup>).
-          Alpha annualized as &alpha;<sub>daily</sub> &times; 252.
-          IEMG excluded (no daily EM factor data published by Ken French).</dd>
+  <dl class="methodology">
+    <dt>Time-Weighted Return</dt>
+    <dd>Daily returns, chain-linked. For each day t:
+    r<sub>t</sub> = (V<sub>t</sub> &minus; V<sub>t&minus;1</sub> &minus; CF<sub>t</sub>) / V<sub>t&minus;1</sub>.
+    Cash flows count at the end of the day: a day&rsquo;s flow is netted from that day&rsquo;s
+    value change and earns nothing that day. Cumulative return is
+    &prod;(1 + r<sub>t</sub>) &minus; 1.{% if si_days is defined and si_days < 365 %}
+    1Y note: while history is under one year (currently {{ si_days }}d), the 1Y period equals SI.{% endif %}</dd>
 
-          <dt>Benchmark Attribution Regression</dt>
-          <dd>Model: (R<sub>p</sub> &minus; RF) ~ (R<sub>b</sub> &minus; RF) + HML + SMB + RMW,
-          where R<sub>b</sub> is the daily custom blended SAA benchmark return. The intercept is
-          the active return left after benchmark beta and style tilts. CMA excluded; for a
-          passive/semi-passive implementation it captures ETF-level capex differences rather than
-          a deliberate active tilt. Standard errors: Newey-West HAC.</dd>
-        </dl>
-      </td>
-      <td>
-        <dl class="methodology">
-          <dt>Time-Weighted Return</dt>
-          <dd>Daily returns, chain-linked. For each day t:
-          r<sub>t</sub> = (V<sub>t</sub> &minus; V<sub>t&minus;1</sub> &minus; CF<sub>t</sub>) / V<sub>t&minus;1</sub>.
-          Cash flows count at the end of the day: a day&rsquo;s flow is netted from that day&rsquo;s
-          value change and earns nothing that day. Cumulative return is
-          &prod;(1 + r<sub>t</sub>) &minus; 1.{% if si_days is defined and si_days < 365 %}
-          1Y note: while history is under one year (currently {{ si_days }}d), the 1Y period equals SI.{% endif %}</dd>
+    <dt>Benchmarks</dt>
+    <dd>S&amp;P 500: SPY total return (adj_close). Custom Blended: SAA target-weight basket
+    of benchmark tickers ({{ methodology_benchmark_basket }}),{% if blended_rule_note %}
+    {{ blended_rule_note }},{% endif %}
+    normalized to $1 on inception date.
+    Real Assets benchmark uses DBC (Invesco DB Commodity index; K-1-issuing ETF);
+    the portfolio holds PDBC (a regulated investment company reporting on Form 1099, with no K-1)
+    beside VNQ. The sleeve&rsquo;s selection effect is the gap between those two funds and the
+    benchmark&rsquo;s blend, in fund choice and in mix.</dd>
 
-          <dt>Benchmarks</dt>
-          <dd>S&amp;P 500: SPY total return (adj_close). Custom Blended: SAA target-weight basket
-          of benchmark tickers ({{ methodology_benchmark_basket }}),{% if blended_rule_note %}
-          {{ blended_rule_note }},{% endif %}
-          normalized to $1 on inception date.
-          Real Assets benchmark uses DBC (Invesco DB Commodity index; K-1-issuing ETF);
-          the portfolio holds PDBC (a regulated investment company reporting on Form 1099, with no K-1)
-          beside VNQ. The sleeve&rsquo;s selection effect is the gap between those two funds and the
-          benchmark&rsquo;s blend, in fund choice and in mix.</dd>
+    <dt>Brinson-Fachler Attribution</dt>
+    <dd>Allocation effect = (w<sub>p</sub> &minus; w<sub>b</sub>) &times; (r<sub>b</sub> &minus;
+    r<sub>b,total</sub>). Selection effect = w<sub>p</sub> &times; (r<sub>p</sub> &minus; r<sub>b</sub>).
+    Portfolio weights = beginning-of-period market value weights. Sum reconciles to active
+    return within 1 basis point.</dd>
 
-          <dt>Brinson-Fachler Attribution</dt>
-          <dd>Allocation effect = (w<sub>p</sub> &minus; w<sub>b</sub>) &times; (r<sub>b</sub> &minus;
-          r<sub>b,total</sub>). Selection effect = w<sub>p</sub> &times; (r<sub>p</sub> &minus; r<sub>b</sub>).
-          Portfolio weights = beginning-of-period market value weights. Sum reconciles to active
-          return within 1 basis point.</dd>
+    <dt>Drift Status</dt>
+    <dd>Flagged &ldquo;Drift&rdquo; when absolute drift exceeds the sleeve&rsquo;s tolerance band
+    in the SAA policy ({{ methodology_drift_bands }})
+    <em>or</em> relative drift exceeds 20% of target weight.
+    Both thresholds must be satisfied for &ldquo;Within&rdquo; status.</dd>
 
-          <dt>Drift Status</dt>
-          <dd>Flagged &ldquo;Drift&rdquo; when absolute drift exceeds the sleeve&rsquo;s tolerance band
-          in the SAA policy ({{ methodology_drift_bands }})
-          <em>or</em> relative drift exceeds 20% of target weight.
-          Both thresholds must be satisfied for &ldquo;Within&rdquo; status.</dd>
+    <dt>Fama-French 5-Factor Regression</dt>
+    <dd>Per-sleeve decomposition: each equity sleeve is regressed against its own
+    region-appropriate FF5 factor set: US factors (Ken French Data Library) for the US equity
+    sleeve (VOO, VTV, SPHQ, AVUV) and Developed ex-US factors for VEA. This avoids the model
+    misspecification of a single full-portfolio regression, where non-US and real-asset returns flow into alpha.
+    NW-HAC lags L = floor(4 &times; (T/100)<sup>2/9</sup>).
+    Alpha annualized as &alpha;<sub>daily</sub> &times; 252.
+    IEMG excluded (no daily EM factor data published by Ken French).</dd>
 
-          <dt>Price Data</dt>
-          <dd>Daily closes from the price provider, cached in SQLite; total-return levels are derived
-          from those closes and the recorded dividends. Gaps forward-filled from last trading day.
-          {% if price_data_lock_note %}{{ price_data_lock_note }}{% endif %}</dd>
+    <dt>Benchmark Attribution Regression</dt>
+    <dd>Model: (R<sub>p</sub> &minus; RF) ~ (R<sub>b</sub> &minus; RF) + HML + SMB + RMW,
+    where R<sub>b</sub> is the daily custom blended SAA benchmark return. The intercept is
+    the active return left after benchmark beta and style tilts. CMA excluded; for a
+    passive/semi-passive implementation it captures ETF-level capex differences rather than
+    a deliberate active tilt. Standard errors: Newey-West HAC.</dd>
 
-          <dt>CAPE (Shiller P/E)</dt>
-          <dd>From {{ cape_credit }}, one reading a month. Shiller's own
-          Yale data file is the fallback, and a figure read from it says so. Each figure states the
-          month it describes and the date it was read. A locked quarter's executive summary cites
-          the quarter's last month; Macro Context shows the latest reading on file.</dd>
+    <dt>Price Data</dt>
+    <dd>Daily closes from the price provider, cached in SQLite; total-return levels are derived
+    from those closes and the recorded dividends. Gaps forward-filled from last trading day.
+    {% if price_data_lock_note %}{{ price_data_lock_note }}{% endif %}</dd>
 
-          <dt>Macro Data</dt>
-          <dd>FRED (St. Louis Fed). T10Y2Y = 10Y&minus;2Y Treasury spread. DFF = Fed Funds Rate.
-          BAMLH0A0HYM2 = ICE BofA HY OAS.{% if macro and macro.windows %} {{ macro.windows }}{% endif %}</dd>
+    <dt>CAPE (Shiller P/E)</dt>
+    <dd>From {{ cape_credit }}, one reading a month. Shiller's own
+    Yale data file is the fallback, and a figure read from it says so. Each figure states the
+    month it describes and the date it was read. A locked quarter's executive summary cites
+    the quarter's last month; Macro Context shows the latest reading on file.</dd>
 
-          <dt>SAA &amp; Sleeve Targets</dt>
-          <dd>{{ methodology_parent_weights }}. {{ methodology_sleeve_count }} sleeves.</dd>
+    <dt>Macro Data</dt>
+    <dd>FRED (St. Louis Fed). T10Y2Y = 10Y&minus;2Y Treasury spread. DFF = Fed Funds Rate.
+    BAMLH0A0HYM2 = ICE BofA HY OAS.{% if macro and macro.windows %} {{ macro.windows }}{% endif %}</dd>
 
-        </dl>
-      </td>
-    </tr>
-  </table>
+    <dt>SAA &amp; Sleeve Targets</dt>
+    <dd>{{ methodology_parent_weights }}. {{ methodology_sleeve_count }} sleeves.</dd>
+  </dl>
 
   <p class="disclosure">{{ report_disclaimer }}</p>
 </section>

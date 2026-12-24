@@ -173,6 +173,38 @@ def test_the_correlation_caption_names_each_sleeve_once():
     assert caption.endswith("US Large Core 0.30 and Core Fixed Income 0.01.")
 
 
+def test_sections_follow_one_another_and_a_heading_stays_with_its_text():
+    """Each section began a page of its own, which left five of the report's fifteen pages
+    nearly empty. Two still do: the holdings after the cover, and Brinson-Fachler, whose
+    chart and table share a page."""
+    try:
+        from weasyprint import HTML
+    except (ImportError, OSError):
+        pytest.skip("WeasyPrint's libraries are not on this machine")
+    root = pathlib.Path(__file__).resolve().parent.parent
+    css = (root / "templates" / "report_styles.css").read_text(encoding="utf-8")
+    html = (root / "templates" / "quarterly_report.html").read_text(encoding="utf-8")
+    assert html.count('<section class="new-page">') == 2
+
+    def pages(body: str) -> "list[str]":
+        doc = HTML(string=f"<style>{css}</style>{body}").render()
+        return ["".join(b.text for b in p._page_box.descendants() if hasattr(b, "text"))
+                for p in doc.pages]
+
+    short = "<section><h2>{}</h2><p>text</p></section>"
+    assert len(pages(short.format("One") + short.format("Two") + short.format("Three"))) == 1
+    assert len(pages(short.format("One")
+                     + '<section class="new-page"><h2>Two</h2></section>')) == 2
+
+    # A table that does not fit in what is left of the page moves whole, with its heading.
+    rows = "".join(f"<tr><td>r{i}</td></tr>" for i in range(20))
+    first, second = pages(
+        '<div style="height: 7in">filler</div><section><h2>Moved</h2>'
+        f'<table class="data-table"><tbody>{rows}</tbody></table></section>')
+    assert "Moved" not in first and "r0" not in first
+    assert "Moved" in second and "r0" in second and "r19" in second
+
+
 def test_cumulative_return_chart_does_not_swallow_errors():
     """Empty input must raise, not silently return an empty chart."""
     with pytest.raises(Exception):
