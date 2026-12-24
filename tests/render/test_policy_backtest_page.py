@@ -260,6 +260,8 @@ def test_hypothetical_is_in_the_title_every_chart_and_once_in_every_table_captio
     assert len(charts) == 5
     for chart in charts:
         assert "hypothetical" in chart["layout"]["title"]["text"], chart["layout"]["title"]
+        # Under the plot: above it, a phone wrapped the series names onto the title.
+        assert chart["layout"]["legend"]["y"] < 0, chart["layout"]["legend"]
     shown = _elements(at)
     tables = [i for i, n in enumerate(shown) if n.type in TABLES]
     assert len(tables) == len(_tables(at)) == 7

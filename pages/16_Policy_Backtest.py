@@ -59,6 +59,10 @@ _FAMILIES = {
 }
 
 
+# Under the plot. Above it, on a phone, the series names wrapped onto the chart's title.
+_LEGEND = dict(orientation="h", yanchor="top", y=-0.12, xanchor="left", x=0)
+
+
 def _month_end(months) -> pd.DatetimeIndex:
     """'YYYY-MM' labels as each month's last day, for a chart's x axis."""
     return pd.PeriodIndex(list(months), freq="M").to_timestamp(how="end").normalize()
@@ -87,8 +91,8 @@ def _chart(title: str, paths: "dict[str, pd.Series]", span, *, log: bool = False
         yaxis = dict(ticksuffix="%", zeroline=True, zerolinecolor="#CCCCCC")
     fig.update_layout(
         title=dict(text=title, x=0, xanchor="left", font=dict(size=15)),
-        legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0),
-        margin=dict(l=0, r=0, t=70, b=0),
+        legend=_LEGEND,
+        margin=dict(l=0, r=0, t=50, b=0),
         height=_HEIGHT,
         hovermode="x unified",
         plot_bgcolor="white",
@@ -324,11 +328,12 @@ with col:
                            "<extra></extra>"),
         ))
     fig.update_layout(
-        title=dict(text="Calendar-year returns, hypothetical (hatched: a partial year)",
+        title=dict(text="Calendar-year returns, hypothetical"
+                        "<br><sup>Hatched: a partial year</sup>",
                    x=0, xanchor="left", font=dict(size=15)),
         barmode="group",
-        legend=dict(orientation="h", yanchor="bottom", y=1.0, xanchor="left", x=0),
-        margin=dict(l=0, r=0, t=70, b=0),
+        legend={**_LEGEND, "y": -0.28},  # below the years, which stand upright on a phone
+        margin=dict(l=0, r=0, t=50, b=0),
         height=_HEIGHT,
         plot_bgcolor="white",
         paper_bgcolor="white",
@@ -383,11 +388,12 @@ with col:
         fig.add_vline(x=_month_end([r.month])[0], line_width=1, line_color="#333333",
                       opacity=0.55)
     fig.update_layout(
-        title=dict(text="Sleeve weights at each month's start, hypothetical (lines: "
-                        "rebalances)", x=0, xanchor="left", font=dict(size=15)),
-        legend=dict(orientation="v", traceorder="normal", x=1.01, xanchor="left", y=1.0),
-        margin=dict(l=0, r=0, t=50, b=0),
-        height=460,
+        title=dict(text="Sleeve weights, hypothetical"
+                        "<br><sup>At each month's start; lines mark rebalances</sup>",
+                   x=0, xanchor="left", font=dict(size=15)),
+        legend=dict(**_LEGEND, traceorder="normal"),
+        margin=dict(l=0, r=0, t=60, b=0),
+        height=520,
         hovermode="x unified",
         plot_bgcolor="white",
         paper_bgcolor="white",
