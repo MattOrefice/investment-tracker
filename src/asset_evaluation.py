@@ -920,6 +920,10 @@ def compute_drawdown_sensitivity(
     """
     Portfolio CAGR, max drawdown, and Sharpe at each candidate allocation.
     Also computes portfolio MDD during the 2022 stress period.
+
+    The Sharpe ratio is the marginal curve's (portfolio_sharpe_annual), so one portfolio
+    has one: this divided the compound return by the volatility instead, and at 0% the
+    table read 0.33 where the curve above it read 0.38 (December 2026).
     """
     if allocations is None:
         allocations = [0.00, 0.02, 0.05, 0.10]
@@ -935,6 +939,7 @@ def compute_drawdown_sensitivity(
     combined = slv_a[sleeves_list].copy()
     combined["BTC"] = cand_a
     cols = sleeves_list + ["BTC"]
+    mu, cov = combined.mean().values, combined.cov().values
 
     stress = combined.loc["2022-01-01":"2022-12-31"]
 
@@ -946,8 +951,6 @@ def compute_drawdown_sensitivity(
         dr   = _port_series(w, combined, cols)
         n    = len(dr)
         cagr = float((1 + dr).prod() ** (TRADING_DAYS / n) - 1) if n > 0 else 0.0
-        vol  = float(dr.std() * np.sqrt(TRADING_DAYS))
-        shr  = (cagr - rf_annual) / vol if vol > 0 else 0.0
         mdd  = max_drawdown(pd.Series(dr)) if n > 0 else 0.0
 
         mdd22 = float("nan")
@@ -958,7 +961,7 @@ def compute_drawdown_sensitivity(
             "BTC Alloc": f"{alpha:.1%}",
             "CAGR":       cagr,
             "Max DD":     mdd,
-            "Sharpe":     shr,
+            "Sharpe":     portfolio_sharpe_annual(w, mu, cov, rf_annual),
             "2022 MDD":   mdd22,
         })
 

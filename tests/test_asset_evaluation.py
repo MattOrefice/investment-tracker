@@ -426,6 +426,12 @@ def test_drawdown_sensitivity_has_correct_shape():
     assert result["BTC Alloc"].iloc[0] == "0.0%",  "First row must be '0.0%'"
     assert result["BTC Alloc"].iloc[-1] == "10.0%", "Last row (10%) must be '10.0%'"
 
+    # One portfolio, one Sharpe ratio: the marginal curve's. The table divided the compound
+    # return by the volatility, so at 0% it read 0.33 beside the curve's 0.38.
+    curve = compute_marginal_sharpe_curve(btc_aligned, sleeves_aligned, sleeve_weights,
+                                          rf_annual=RF_ANNUAL, allocations=allocations)
+    assert result["Sharpe"].tolist() == pytest.approx(curve["sharpe"].tolist())
+
 
 # ── 8. Weekly resampling reduces rows ─────────────────────────────────────────
 
