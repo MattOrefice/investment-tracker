@@ -322,6 +322,8 @@ else:
 
     # Lot source: title-case for display
     display["lot_source_display"] = display["lot_source"].str.title()
+    # A fraction in the data; the column prints a percentage.
+    display["unrealized_gl_pct"] = display["unrealized_gl_pct"] * 100
     display["account_display"] = display["account_id"].map(_account_names)
 
     display_cols = {
@@ -353,13 +355,13 @@ else:
             "Days Held":        st.column_config.NumberColumn("Days Held", format="%d"),
             "Shares":           st.column_config.NumberColumn("Shares", format="%.6f"),
             "Cost Basis/Share": st.column_config.NumberColumn(
-                "Cost Basis/Share", format="$%.2f"
+                "Cost Basis/Share", format="dollar"
             ),
-            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="$%.2f"),
-            "Current Price":    st.column_config.NumberColumn("Current Price", format="$%.2f"),
-            "Market Value":     st.column_config.NumberColumn("Market Value", format="$%.2f"),
+            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="dollar"),
+            "Current Price":    st.column_config.NumberColumn("Current Price", format="dollar"),
+            "Market Value":     st.column_config.NumberColumn("Market Value", format="dollar"),
             "Unrealized G/L":   st.column_config.NumberColumn(
-                "Unrealized G/L", format="$%.2f"
+                "Unrealized G/L", format="dollar"
             ),
             "Unrealized G/L %": st.column_config.NumberColumn(
                 "Unrealized G/L %", format="%.1f%%"
@@ -454,9 +456,9 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
                 "Sleeve":                st.column_config.TextColumn("Sleeve"),
                 "Tax Status":            st.column_config.TextColumn("Tax Status"),
                 "Shares":                st.column_config.NumberColumn("Shares", format="%.6f"),
-                "Unrealized Loss":       st.column_config.NumberColumn("Unrealized Loss", format="$%.2f"),
+                "Unrealized Loss":       st.column_config.NumberColumn("Unrealized Loss", format="dollar"),
                 "Unrealized Loss %":     st.column_config.NumberColumn("Unrealized Loss %", format="%.1f%%"),
-                "Est. Tax Benefit":      st.column_config.NumberColumn("Est. Tax Benefit", format="$%.2f"),
+                "Est. Tax Benefit":      st.column_config.NumberColumn("Est. Tax Benefit", format="dollar"),
                 "Suggested Replacement": st.column_config.TextColumn("Suggested Replacement"),
                 "Wash Sale Window":      st.column_config.TextColumn("Wash Sale Window"),
             },
@@ -521,7 +523,8 @@ if rollup.empty:
     st.info("No sleeve data to aggregate.")
 else:
     st.dataframe(
-        rollup,
+        # A fraction in the data; the column prints a percentage.
+        rollup.assign(**{"Unrealized G/L %": rollup["Unrealized G/L %"] * 100}),
         use_container_width=True,
         hide_index=True,
         column_config={
@@ -533,13 +536,13 @@ else:
                     "DRIP reinvestment creates a separate lot for cost-basis tracking."
                 ),
             ),
-            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="$%.2f"),
-            "Market Value":     st.column_config.NumberColumn("Market Value", format="$%.2f"),
-            "Unrealized G/L":   st.column_config.NumberColumn("Unrealized G/L", format="$%.2f"),
+            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="dollar"),
+            "Market Value":     st.column_config.NumberColumn("Market Value", format="dollar"),
+            "Unrealized G/L":   st.column_config.NumberColumn("Unrealized G/L", format="dollar"),
             "Unrealized G/L %": st.column_config.NumberColumn("Unrealized G/L %", format="%.1f%%"),
-            "ST Gain":          st.column_config.NumberColumn("ST Gain", format="$%.2f"),
-            "LT Gain":          st.column_config.NumberColumn("LT Gain", format="$%.2f"),
-            "Unrealized Loss":  st.column_config.NumberColumn("Unrealized Loss", format="$%.2f"),
+            "ST Gain":          st.column_config.NumberColumn("ST Gain", format="dollar"),
+            "LT Gain":          st.column_config.NumberColumn("LT Gain", format="dollar"),
+            "Unrealized Loss":  st.column_config.NumberColumn("Unrealized Loss", format="dollar"),
         },
     )
 

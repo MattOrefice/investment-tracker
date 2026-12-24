@@ -162,3 +162,34 @@ def test_the_estimate_is_priced_at_the_federal_profiles_rates(monkeypatch) -> No
         pytest.skip("No lot data available — the page stopped before the estimate.")
     want = harvest.harvest_rates(load_federal_tax(IS_DEMO), load_tax_residence(IS_DEMO))
     assert calls == [{"st_tax_rate": want["st_rate"], "lt_tax_rate": want["lt_rate"]}]
+
+
+def _gain_tables(app: AppTest) -> list:
+    """The page's tables that carry an unrealized gain and its percentage."""
+    return [d for d in app.dataframe if "Unrealized G/L %" in d.value.columns]
+
+
+def test_unrealized_gain_percentages_are_percentages(tax_lots_app: AppTest) -> None:
+    """Both tables printed the fraction through a percent format, so a sleeve up 30% read
+    0.3%, beside a tile that said +21.5% (December 2026)."""
+    if not _has_lot_data(tax_lots_app):
+        pytest.skip("no lots in this book")
+    tables = _gain_tables(tax_lots_app)
+    assert len(tables) == 2, "Lot Detail and Sleeve Summary"
+    for t in tables:
+        df = t.value
+        shown = df["Unrealized G/L %"].astype(float)
+        want = df["Unrealized G/L"].astype(float) / df["Cost Basis"].astype(float) * 100
+        assert (shown - want).abs().max() < 1e-6, df[["Unrealized G/L", "Cost Basis", "Unrealized G/L %"]]
+
+
+def test_dollar_columns_put_the_minus_sign_first(tax_lots_app: AppTest) -> None:
+    """The columns were formatted "$%.2f", which prints a loss as $-2.64."""
+    if not _has_lot_data(tax_lots_app):
+        pytest.skip("no lots in this book")
+    import json
+
+    for t in _gain_tables(tax_lots_app):
+        config = json.loads(t.proto.columns)
+        for name in ("Cost Basis", "Market Value", "Unrealized G/L"):
+            assert config[name]["type_config"]["format"] == "dollar", (name, config[name])
