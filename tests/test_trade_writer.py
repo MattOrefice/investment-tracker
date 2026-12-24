@@ -133,6 +133,27 @@ def test_missing_required_field_returns_false(minimal_db):
     assert _count_trades(minimal_db) == 0
 
 
+@pytest.mark.parametrize("bad", [{"ticker": ""}, {"shares": 0}, {"shares": None}])
+def test_a_bad_trade_after_a_good_one_writes_neither(minimal_db, caplog, bad):
+    """The check ran inside the transaction, and returning from it committed the trades
+    already written while the page said that none was."""
+    with patch("src.trade_writer.is_write_enabled", return_value=True), \
+         patch("src.trade_writer.write_guard_toast"):
+        assert write_trades_batch([_valid_trade(), _valid_trade(**bad)], 200.0, account_id=1) is False
+    assert _count_trades(minimal_db) == 0
+    assert "nothing written" in caplog.text
+
+
+def test_a_database_error_part_way_writes_nothing_and_is_logged(minimal_db, caplog):
+    """The error was swallowed: the page could only say that the import failed."""
+    with patch("src.trade_writer.is_write_enabled", return_value=True), \
+         patch("src.trade_writer.write_guard_toast"):
+        assert write_trades_batch([_valid_trade(), _valid_trade(trade_date=None)], 200.0,
+                                  account_id=1) is False
+    assert _count_trades(minimal_db) == 0
+    assert "NOT NULL constraint failed" in caplog.text
+
+
 # ── Test 9: integrity assertion fires when total_value diverges > $0.10 ──────
 
 def test_integrity_assertion_fires_on_divergence(minimal_db):

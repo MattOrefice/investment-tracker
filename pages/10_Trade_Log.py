@@ -605,7 +605,7 @@ def render_fidelity_import():
             )
             st.rerun()
         else:
-            st.error("Import failed: no trades were written (check the write guard).")
+            st.error("Import failed. No trades were written, and the app's log has the reason.")
 
 
 # ────────────────────────────────────────────────────────────────────────────

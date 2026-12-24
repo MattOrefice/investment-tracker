@@ -294,6 +294,11 @@ def _execute_confirm_dialog(
                     f"{n} trade{'s' if n != 1 else ''} logged to Trade Log dated {today_str}"
                 )
                 st.session_state["contrib_cash"] = 0.0
+            else:
+                st.session_state["exec_error"] = (
+                    "The trades were not logged. Nothing was written, and the app's log has "
+                    "the reason."
+                )
             st.rerun()
     with col_cancel:
         if st.button("Cancel", width="stretch"):
@@ -312,6 +317,8 @@ st.caption(
 
 if msg := st.session_state.pop("exec_success", None):
     st.success(msg)
+if msg := st.session_state.pop("exec_error", None):
+    st.error(msg)
 
 contrib_cash = st.number_input(
     "New cash to deploy ($)",
