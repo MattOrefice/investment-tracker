@@ -22,7 +22,7 @@ st.set_page_config(page_title="Policy Backtest (hypothetical)", layout="wide")
 from src import policy_backtest as pb
 from src.benchmarks import naive_60_40_label, naive_60_40_legs
 from src.config import IS_DEMO
-from src.prose_helpers import _list
+from src.prose_helpers import _list, escape_md
 from src.ui_helpers import render_footer, render_page_header
 render_page_header()
 
@@ -57,11 +57,6 @@ _FAMILIES = {
     "Real assets":          ("#5E3A6E", "#C9B0D4"),
     "Other":                ("#555555", "#CCCCCC"),
 }
-
-
-def _md(text: str) -> str:
-    """A paragraph for st.markdown: a dollar sign is a dollar, not the start of math."""
-    return text.replace("$", "\\$")
 
 
 def _month_end(months) -> pd.DatetimeIndex:
@@ -248,7 +243,7 @@ with col:
         "down-capture are defined, with Morningstar's source, in the method note below. "
         "A dash marks a figure the months cannot give."
     )
-    st.markdown(_md(pb.summary_read(bt)))
+    st.markdown(escape_md(pb.summary_read(bt)))
 
     # ── Growth ───────────────────────────────────────────────────────────────
     st.subheader("Growth")
@@ -257,7 +252,7 @@ with col:
                  log=True, money=True)
     _bands(fig, bt)
     st.plotly_chart(fig, width="stretch")
-    st.markdown(_md(pb.growth_read(bt)))
+    st.markdown(escape_md(pb.growth_read(bt)))
 
     # ── Drawdowns ────────────────────────────────────────────────────────────
     st.subheader("Drawdowns")
@@ -299,7 +294,7 @@ with col:
             "reaches into a year when a month of that year lies between its peak and its "
             "trough, both included. The shaded bands are the policy's."
         )
-    st.markdown(_md(pb.drawdown_read(bt)))
+    st.markdown(escape_md(pb.drawdown_read(bt)))
 
     # ── Rolling returns ──────────────────────────────────────────────────────
     label = pb.rolling_label()
@@ -310,7 +305,7 @@ with col:
         fig.add_hline(y=0, line_width=1, line_color="#888888")
         _bands(fig, bt)
         st.plotly_chart(fig, width="stretch")
-    st.markdown(_md(pb.rolling_read(bt)))
+    st.markdown(escape_md(pb.rolling_read(bt)))
 
     # ── Calendar years ───────────────────────────────────────────────────────
     st.subheader("Calendar years")
@@ -366,7 +361,7 @@ with col:
         "columns are the policy's return minus each comparison's, in percentage points. A "
         "partial year names its months."
     )
-    st.markdown(_md(pb.calendar_read(bt)))
+    st.markdown(escape_md(pb.calendar_read(bt)))
 
     # ── Sleeve weights over time ─────────────────────────────────────────────
     st.subheader("Sleeve weights over time")
@@ -414,7 +409,7 @@ with col:
             "its band, the sleeves outside, and the turnover, half the sum of each sleeve's "
             "distance from its target just before the reset."
         )
-    st.markdown(_md(pb.rebalance_read(bt)))
+    st.markdown(escape_md(pb.rebalance_read(bt)))
 
     # ── Sleeves on their own ─────────────────────────────────────────────────
     st.subheader("Sleeves on their own")

@@ -30,6 +30,7 @@ from src.harvest import (
 from src.personal_profile import load_federal_tax, load_tax_residence
 from src.holdings import dividend_income, spaxx_modeled_income
 from src.prices import get_prices
+from src.prose_helpers import escape_md
 from src.config import get_demo_banner_text, IS_DEMO
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
                             table_height)
@@ -386,11 +387,6 @@ _residence = load_tax_residence(IS_DEMO)
 _rates = harvest_rates(_federal, _residence)
 
 
-def escape_md(text: str) -> str:
-    """A "$" in profile text would open Streamlit Markdown's math mode."""
-    return str(text).replace("$", "\\$")
-
-
 if _rates["problem"]:
     _rates_phrase = f"estimated tax benefit not priced: {_rates['problem']}"
 else:
@@ -495,20 +491,20 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
                         f"Replace with **{repl}** to maintain {sleeve} exposure. "
                         f"*{note}*"
                     )
-                st.markdown(
+                st.markdown(escape_md(
                     f"**{ticker}:** Sell **{shares:,.6f} shares** at **${price:.2f}/share** "
                     f"to realize a **${loss:,.2f}** capital loss. "
                     + repl_clause
                     + f" Do not repurchase {ticker} or substantially identical securities "
                     f"between **{ws_s}** and **{ws_e}**."
-                )
+                ))
             else:
-                st.markdown(
+                st.markdown(escape_md(
                     f"**{ticker}:** Sell **{shares:,.6f} shares** at **${price:.2f}/share** "
                     f"to realize a **${loss:,.2f}** capital loss. "
                     f"No clean replacement available. {note} "
                     f"Do not repurchase {ticker} within 30 days before or after the sale."
-                )
+                ))
 
 st.divider()
 
@@ -554,11 +550,11 @@ else:
     total_mv_rollup = rollup["Market Value"].sum()
     total_mv_lots = filtered["market_value"].sum()
     if abs(total_mv_rollup - total_mv_lots) > 0.01:
-        st.warning(
+        st.warning(escape_md(
             f"Sleeve roll-up total (${total_mv_rollup:,.2f}) differs from "
             f"lot-level total (${total_mv_lots:,.2f}) by more than $0.01. "
             "Check for data integrity issues."
-        )
+        ))
 
 if _rates["problem"]:
     _rates_method = (

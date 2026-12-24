@@ -104,10 +104,6 @@ FIGURES: dict[str, dict[str, str]] = {
         "$3,000": (f"{PUBLIC}: the yearly limit on capital losses deducted against "
                    "ordinary income, 26 U.S.C. § 1211(b)(1) (U.S. Code, 2024 edition)"),
     },
-    "pages/15_Liquidity.py": {
-        "$10,000": f"{SYNTHETIC}: an example of text Markdown misreads as LaTeX",
-        "$20,000": f"{SYNTHETIC}: an example of text Markdown misreads as LaTeX",
-    },
     "pages/16_Policy_Backtest.py": {
         "$5,000": f"{SYNTHETIC}: the growth chart's lowest tick, a multiple of its base",
         "$100,000": f"{SYNTHETIC}: the growth chart's highest tick, a multiple of its base",
@@ -199,6 +195,8 @@ FIGURES: dict[str, dict[str, str]] = {
         f: f"{SYNTHETIC}: the census's own examples"
         for f in ("$12.34", "$5,678", "$9.9B", "$2k", "$75", "$0.40", "$10", "$1,000",
                   "$1k")},
+    "tests/test_dollars_do_not_turn_into_math.py": {
+        f: f"{SYNTHETIC}: the scan's own examples" for f in ("$2", "$10,000", "$20,000")},
     "tests/test_drip.py": {
         f: _BOOK_FREE for f in ("$100", "$110", "$4.90", "$98", "$20", "$200")},
     "tests/test_external_cashflows.py": {

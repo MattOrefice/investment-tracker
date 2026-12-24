@@ -14,7 +14,7 @@ from src.endowment_benchmarks import (CATEGORIES, PRINCETON, YALE, alternatives_
 from src.holdings import blend_split, get_portfolio_account, sleeve_weights_with_coverage
 from src.coverage import cash_at_nav, unresolved_in_weights, unresolved_marker
 from src.macro import percentile as macro_percentile
-from src.prose_helpers import blend_split_sentence, cape_valuation_sentence
+from src.prose_helpers import blend_split_sentence, cape_valuation_sentence, escape_md
 from src.rebalance import compute_drift, interpret_rebalance_status
 from src.sleeve_config import international_sleeves, parent_display as _dn, sleeve_holdings
 from src.shiller import (earlier_years_at_or_above, get_cape_series, latest_reading,
@@ -34,9 +34,8 @@ PARENT_COLORS = {
 
 
 def _safe_md(text):
-    """Escape $ before passing to st.markdown so Streamlit doesn't treat them as LaTeX."""
     if text:
-        st.markdown(text.replace("$", r"\$"))
+        st.markdown(escape_md(text))
 
 
 @st.cache_data(ttl=86400, show_spinner=False)

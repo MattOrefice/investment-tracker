@@ -82,6 +82,15 @@ def significance_label(t_stat: float) -> str:
     return label("significance", level, SIGNIFICANCE_WORDS[level])
 
 
+def escape_md(text: str) -> str:
+    r"""``text`` for Streamlit Markdown, every "$" written "\$".
+
+    An unescaped "$" opens math mode, so a sentence with two dollar amounts loses both
+    signs and sets everything between them in italic math type.
+    """
+    return str(text).replace("$", "\\$")
+
+
 def year_ranges(years: "list[int]") -> str:
     """[1999, 2000] -> "1999–2000"; [1929, 1999, 2000] -> "1929 and 1999–2000"."""
     spans: list[list[int]] = []

@@ -35,6 +35,7 @@ import pandas as pd
 from src.household import (
     compute_embedded_gain, compute_sleeve_by_account, sleeve_display_name,
 )
+from src.prose_helpers import escape_md
 
 # Distinguishes "argument omitted — resolve it" from an explicit None, which means
 # "known to be unknown". Both are meaningful for ordinary income, so they cannot
@@ -2157,15 +2158,6 @@ def render_prose(template: str, resolved: dict[str, str | None]) -> str:
             )
         return val
     return _PLACEHOLDER_RE.sub(_repl, template)
-
-
-def escape_md(text: str) -> str:
-    r"""Escape "$" as "\$" so Streamlit Markdown does not read it as a LaTeX math
-    delimiter. An unescaped "$" opens math mode and swallows following text (and
-    the "$" itself) into monospace — the visible bug where a "-$" figure rendered
-    as "- " and its digits, and a workplace-plan balance rendered without its
-    leading "$"."""
-    return text.replace("$", "\\$")
 
 
 def render_prose_md(template: str, resolved: dict[str, str | None]) -> str:

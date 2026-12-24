@@ -37,6 +37,7 @@ from src.personal_profile import (
     QUALIFIED_WITHDRAWAL_AGE, load_federal_tax, load_roth_profile, load_tax_residence,
 )
 from src.ingestion.fidelity import is_pending_activity
+from src.prose_helpers import escape_md
 from src.sell_plan import (
     GROUP_LABEL, WASH_SALE_WINDOW_DAYS, allocation_table, build_sell_plan,
     plan_sales, policy_targets,
@@ -130,12 +131,6 @@ def _d2(x):
 def _pct(x):
     """A rate as a table prints it: 0.05 -> 5%, 0.0425 -> 4.25%, 0.01234 -> 1.234%."""
     return f"{x * 100:.3f}".rstrip("0").rstrip(".") + "%"
-
-
-def _md(text):
-    """Text from the private profile, with every $ escaped so markdown does not read
-    '$10,000 to $20,000' as LaTeX."""
-    return str(text).replace("$", "\\$")
 
 
 _AGE = "59½" if QUALIFIED_WITHDRAWAL_AGE == 59.5 else f"{QUALIFIED_WITHDRAWAL_AGE:g}"
@@ -441,22 +436,22 @@ with col:
     _niit = (f"the {_pct(_tax['niit'])} net investment income tax on the gains"
              if _tax["niit"] > 0 else "no net investment income tax")
     _fed = (f"Federal, tax year {_tax['tax_year']}: {_tax['federal_marginal']:.0%} ordinary "
-            f"({_md(_src['ordinary_rate'][0])}, {_md(_src['ordinary_rate'][1])}) and "
-            f"{_tax['federal_ltcg']:.0%} on long-term gains ({_md(_src['gains_rate'][0])}, "
-            f"{_md(_src['gains_rate'][1])}), with {_niit} ({_md(_src['niit'][0])}, "
-            f"{_md(_src['niit'][1])})")
+            f"({escape_md(_src['ordinary_rate'][0])}, {escape_md(_src['ordinary_rate'][1])}) and "
+            f"{_tax['federal_ltcg']:.0%} on long-term gains ({escape_md(_src['gains_rate'][0])}, "
+            f"{escape_md(_src['gains_rate'][1])}), with {_niit} ({escape_md(_src['niit'][0])}, "
+            f"{escape_md(_src['niit'][1])})")
     if _residence["jurisdictions"]:
         _parts = []
         for _j in _residence["jurisdictions"]:
             _r = (_pct(_j["ordinary_rate"]) if _j["ordinary_rate"] == _j["gains_rate"] else
                   f"{_pct(_j['ordinary_rate'])} ordinary and {_pct(_j['gains_rate'])} on gains")
-            _parts.append(f"{_md(_j['name'])} {_r} ({_md(_j['source'])}, "
-                          f"{_md(_j['source_date'])})")
+            _parts.append(f"{escape_md(_j['name'])} {_r} ({escape_md(_j['source'])}, "
+                          f"{escape_md(_j['source_date'])})")
         st.caption(f"**Rates.** {_fed}; " + "; ".join(_parts) + ".")
     else:
         st.caption(
             f"**Rates.** {_fed}. No state or local tax is included: "
-            f"{_md(_residence['problem'])}. Add a `tax_residence` to "
+            f"{escape_md(_residence['problem'])}. Add a `tax_residence` to "
             "`private/personal_profile.json` (see `personal_profile.example.json`)."
         )
     st.divider()

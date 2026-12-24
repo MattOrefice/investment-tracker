@@ -8,6 +8,7 @@ from collections import defaultdict
 from src.asof import as_of_banner
 from src.config import get_demo_banner_text, IS_DEMO
 from src.db import get_connection
+from src.prose_helpers import escape_md
 from src.sleeve_config import parent_display
 from src.ui_helpers import render_footer, render_page_header, require_portfolio_account
 render_page_header()
@@ -56,7 +57,7 @@ def load_research_data():
 
 def _safe_md(text):
     if text:
-        st.markdown(text.replace("$", r"\$"))
+        st.markdown(escape_md(text))
 
 
 def _er_str(er, display_override=None):

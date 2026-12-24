@@ -12,6 +12,7 @@ from src.holdings import (get_holdings_on_date, get_portfolio_account, get_portf
 from src.coverage import (unresolved_marker, empty_book_note, empty_book_state, EMPTY_UNPRICED,
                           cash_at_nav, unresolved_in_weights)
 from src.prices import get_prices
+from src.prose_helpers import escape_md
 from src.rebalance import (
     compute_drift,
     interpret_rebalance_status,
@@ -711,12 +712,12 @@ if rebal_cash > 0 and not _gap_note:
                 "the cash across positions, not spare cash."
                 if leftover > 0.01 else ""
             )
-            st.caption(
+            st.caption(escape_md(
                 f"Cash exhausted before the breaches closed: this ${total_suggested:,.2f} "
                 f"covers part of ${_shortfall:,.2f} in band-breach shortfalls, leaving "
                 f"${_unfilled:,.2f} unfilled at this cash level. Suggestions above are "
                 f"sized proportionally to each sleeve's shortfall." + _residue
-            )
+            ))
         # A third cause — a sleeve dropped for having no priced ticker — is not named
         # here because nothing can currently detect it (src/rebalance.py:137-138 drops
         # it silently, and unlike suggest_contributions there is no sum invariant to

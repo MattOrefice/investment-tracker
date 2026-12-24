@@ -11,6 +11,7 @@ st.set_page_config(page_title="Trade Log", layout="wide")
 from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
+from src.prose_helpers import escape_md
 from src.ui_helpers import render_footer, render_page_header, table_height, write_guard_toast
 render_page_header()
 
@@ -28,12 +29,12 @@ def _stars(n: int) -> str:
 
 def _safe_md(text):
     if text:
-        st.markdown(text.replace("$", r"\$"))
+        st.markdown(escape_md(text))
 
 
 def _safe_cap(text):
     if text:
-        st.caption(text.replace("$", r"\$"))
+        st.caption(escape_md(text))
 
 
 def _badge(status: str) -> str:
@@ -778,7 +779,7 @@ with tab_theses:
                     summary = t.get("view_summary") or ""
                     if summary:
                         truncated = (summary[:120] + "…") if len(summary) > 120 else summary
-                        st.caption(truncated.replace("$", r"\$"))
+                        st.caption(escape_md(truncated))
 
         if invalid_inv:
             with st.expander(f"Invalidated theses ({len(invalid_inv)})"):
@@ -787,7 +788,7 @@ with tab_theses:
                     summary = t.get("view_summary") or ""
                     if summary:
                         truncated = (summary[:120] + "…") if len(summary) > 120 else summary
-                        st.caption(truncated.replace("$", r"\$"))
+                        st.caption(escape_md(truncated))
 
         st.divider()
 
