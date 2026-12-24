@@ -6,6 +6,8 @@ import pathlib
 
 import numpy as np
 import pandas as pd
+from datetime import date
+
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
@@ -758,3 +760,15 @@ def test_every_wired_panel_derives_both_scope_phrases():
     assert n_scope == 13, f"{n_scope} panels derive a scope phrase, expected 13"
     assert n_short == 13, f"{n_short} panels derive a short scope phrase, expected 13"
     assert 'else "the full series")' in src and 'else "full series")' in src
+
+
+@pytest.mark.parametrize("today, window, start", [
+    (date(2026, 12, 24), "5Y", "2021-12-24"),
+    (date(2028, 2, 29), "5Y", "2023-02-28"),     # a leap day drew the whole history
+    (date(2028, 2, 29), "10Y", "2018-02-28"),
+    (date(2028, 2, 29), "20Y", "2008-02-29"),
+    (date(2028, 2, 29), "Max", "1800-01-01"),
+])
+def test_a_charts_window_starts_the_named_years_back(today, window, start):
+    from src.macro import window_start
+    assert window_start(window, today) == start

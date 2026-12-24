@@ -20,6 +20,7 @@ from src.macro import (
     interpret_hy_spread,
     interpret_nfci,
     interpret_us_vs_intl_spread,
+    window_start,
 )
 from src.market_snapshot import SECTOR_ETFS, WINDOWS, rank_sectors, trailing_returns
 from src.prices import get_prices
@@ -48,17 +49,7 @@ _LABEL_BG     = "rgba(250, 250, 250, 0.85)"
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 def _window_start(window: str) -> str:
-    t = date.fromisoformat(TODAY)
-    try:
-        if window == "5Y":
-            return t.replace(year=t.year - 5).isoformat()
-        if window == "10Y":
-            return t.replace(year=t.year - 10).isoformat()
-        if window == "20Y":
-            return t.replace(year=t.year - 20).isoformat()
-    except ValueError:
-        pass
-    return "1800-01-01"  # Max
+    return window_start(window, date.fromisoformat(TODAY))
 
 
 def _non_us_equity_pct() -> str:

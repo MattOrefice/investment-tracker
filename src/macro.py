@@ -537,6 +537,22 @@ def recession_periods(usrec: pd.Series, start_date: str, end_date: str) -> list:
 MAX_WINDOW_SENTINEL = "1800-01-01"
 
 
+def window_start(window: str, today: date) -> str:
+    """The first day of a chart's "5Y", "10Y" or "20Y" window; "Max" starts before any data.
+
+    On February 29 the day has no counterpart in most years, so the window starts on
+    February 28. The error that raised was caught and answered with "Max", so on a leap day
+    every window would have drawn the whole history.
+    """
+    years = {"5Y": 5, "10Y": 10, "20Y": 20}.get(window)
+    if years is None:
+        return MAX_WINDOW_SENTINEL
+    try:
+        return today.replace(year=today.year - years).isoformat()
+    except ValueError:
+        return today.replace(year=today.year - years, day=28).isoformat()
+
+
 def percentile(series: pd.Series, current_value: float) -> float | None:
     """Percentile rank of current_value in the series (0–100), or None if there is none.
 
