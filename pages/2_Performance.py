@@ -1441,9 +1441,12 @@ with col:
         # section only: the methodology-validation and FI-duration sections below
         # still render rather than being blanked by an uncaught raise here.
         try:
+            # The SAA's own targets, as the SAA page prints them. sleeve_weights' column is
+            # rounded to four decimals, and rounded again to print 6.3% and 3.8% here for
+            # sleeves the SAA page puts at 6.2% and 3.7%.
             drift_df = compute_drift(
                 sw["Actual Weight"].to_dict(),
-                sw["Target Weight"].to_dict(),
+                {s: _saa_sleeves.get(s, 0.0) for s in sw.index},
                 band_map,
             )
         except ValueError as _drift_err:
@@ -1451,36 +1454,42 @@ with col:
             st.error(f"Drift analysis unavailable: {_drift_err}")
 
         if drift_df is not None:
-            # Actual vs. target allocation bar chart — band bars read drift_df["Band"]
-            # (the same value compute_drift used for the table's in/out verdict).
+            # Actual weight as a bar, inside its tolerance band, with the target as a line
+            # across both. The target was a bar behind the actual one, so it could not be
+            # seen on any overweight sleeve. Band and target read drift_df, as the table does.
             _sleeves_ch = sw.index.tolist()
+            _band_ch, _target_ch, _actual_ch = (
+                [drift_df.loc[s, col] * 100 for s in _sleeves_ch]
+                for col in ("Band", "Target Weight", "Actual Weight"))
             _fig_alloc = go.Figure()
-            # Trace order matches legend and z-order: Band (bottom) → Target → Actual (top)
             _fig_alloc.add_trace(go.Bar(
-                name="Tolerance Band",
+                name="Tolerance band",
                 y=_sleeves_ch,
-                x=[drift_df.loc[s, "Band"] * 2 * 100 for s in _sleeves_ch],
-                base=[(sw.loc[s, "Target Weight"] - drift_df.loc[s, "Band"]) * 100
-                      for s in _sleeves_ch],
+                x=[2 * b for b in _band_ch],
+                base=[t - b for t, b in zip(_target_ch, _band_ch)],
+                customdata=[[t - b, t + b] for t, b in zip(_target_ch, _band_ch)],
                 orientation="h",
-                marker_color="rgba(91, 127, 166, 0.15)",
-                marker_line=dict(width=0),
-                showlegend=True,
-            ))
-            _fig_alloc.add_trace(go.Bar(
-                name="Target",
-                y=_sleeves_ch,
-                x=(sw["Target Weight"] * 100).tolist(),
-                orientation="h",
-                marker_color=_PALETTE["sp500"],
-                opacity=0.65,
+                width=0.78,
+                marker=dict(color="rgba(91, 127, 166, 0.20)", line=dict(width=0)),
+                hovertemplate="Band: %{customdata[0]:.1f}% to %{customdata[1]:.1f}%<extra></extra>",
             ))
             _fig_alloc.add_trace(go.Bar(
                 name="Actual",
                 y=_sleeves_ch,
-                x=(sw["Actual Weight"] * 100).tolist(),
+                x=_actual_ch,
                 orientation="h",
+                width=0.42,
                 marker_color=_PALETTE["portfolio"],
+                hovertemplate="Actual: %{x:.1f}%<extra></extra>",
+            ))
+            _fig_alloc.add_trace(go.Scatter(
+                name="Target",
+                y=_sleeves_ch,
+                x=_target_ch,
+                mode="markers",
+                marker=dict(symbol="line-ns", size=17,
+                            line=dict(width=3, color=_PALETTE["sp500"])),
+                hovertemplate="Target: %{x:.1f}%<extra></extra>",
             ))
             _fig_alloc.update_layout(
                 barmode="overlay",
@@ -1488,11 +1497,13 @@ with col:
                 yaxis_title=None,
                 legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
                 margin=dict(l=0, r=0, t=40, b=0),
-                height=380,
+                height=60 + 30 * len(_sleeves_ch),
                 plot_bgcolor="white",
                 paper_bgcolor="white",
                 font=dict(family="sans-serif", size=11, color="#333"),
-                xaxis=dict(gridcolor="#E8E8E8"),
+                xaxis=dict(gridcolor="#E8E8E8", rangemode="tozero"),
+                yaxis=dict(autorange="reversed"),
+                hovermode="y unified",
             )
             st.plotly_chart(_fig_alloc, width='stretch')
 
