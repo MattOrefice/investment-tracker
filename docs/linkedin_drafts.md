@@ -12,7 +12,7 @@ and include demo and GitHub links. Choose one or blend elements.
 Built a full-stack portfolio analytics platform to apply CFA-level investment analysis
 to a live personal portfolio:
 
-- GIPS-compliant daily-linked TWR with Brinson-Fachler attribution — allocation and
+- Daily-linked time-weighted returns with Brinson-Fachler attribution — allocation and
   selection effects reconcile to active return within 1 basis point
 - Ten-sleeve SAA with two-threshold drift monitoring; custom-blended benchmark
   constructed from SAA target weights against per-sleeve proxies
@@ -32,7 +32,7 @@ GitHub: https://github.com/MattOrefice/investment-tracker
 **Investment Analytics Tracker**
 
 Built an end-to-end portfolio analytics system designed to mirror institutional
-allocator workflows. The system implements GIPS-compliant time-weighted returns,
+allocator workflows. The system implements daily-linked time-weighted returns,
 Brinson-Fachler attribution decomposing active return into allocation and selection
 effects, and a custom-blended benchmark constructed from SAA target weights against
 per-sleeve benchmark proxies — the same framing a formal attribution report would use.

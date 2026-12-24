@@ -1,6 +1,6 @@
 # Investment Analytics Tracker
 
-A personal investment analytics system built on an institutional allocator framework: strategic asset allocation across ten sleeves, thesis-driven execution, GIPS-compliant time-weighted returns, Brinson-Fachler attribution, and automated quarterly PDF reporting.
+A personal investment analytics system built on an institutional allocator framework: strategic asset allocation across ten sleeves, thesis-driven execution, daily-linked time-weighted returns, Brinson-Fachler attribution, and automated quarterly PDF reporting.
 
 **Live demo:** https://mattorefice-investment.streamlit.app/
 
@@ -10,7 +10,7 @@ To generate a sample quarterly report: open the demo, navigate to **Performance*
 
 ## What it does
 
-- **Time-weighted returns** — daily-linked chain-linked TWR (GIPS-compliant); Modified Dietz available for comparison. Both methods converge to within 1 bp for this portfolio (single initial cash flow, no subsequent external flows).
+- **Time-weighted returns** — daily-linked chain-linked TWR; Modified Dietz available for comparison. Both methods converge to within 1 bp for this portfolio (single initial cash flow, no subsequent external flows).
 - **Brinson-Fachler attribution** — allocation and selection effects per sleeve, with a reconciliation check ensuring the sum of effects equals active return within 1 basis point.
 - **Custom-blended benchmark** — SAA target-weight basket of per-sleeve benchmark proxies (SPY, QUAL, IWD, IWM, EFA, EEM, IEF, TIP, 50% VNQ / 50% DBC, BIL), normalized to $1 at inception. Separates diversification decisions from security selection.
 - **Drift monitoring** — per-sleeve tolerance bands (±300 bps for sleeves ≥10% target weight, ±200 bps for smaller sleeves); flagged when absolute drift exceeds the band *or* relative drift exceeds 20% of target weight.
@@ -20,7 +20,7 @@ To generate a sample quarterly report: open the demo, navigate to **Performance*
 
 ## Methodology
 
-**Returns.** Daily-linked TWR chains sub-period returns as the product of (1 + r_t) minus 1, where r_t = (V_t - V_{t-1} - CF_t) / V_{t-1}. Cash flows assumed at beginning of each day. This is the GIPS-recommended approach for portfolios with frequent external cash flows; for this portfolio with a single initial deposit, results match Modified Dietz to within 1 bp.
+**Returns.** Daily-linked TWR chains sub-period returns as the product of (1 + r_t) minus 1, where r_t = (V_t - V_{t-1} - CF_t) / V_{t-1}. Cash flows assumed at beginning of each day. This is the standard approach for portfolios with frequent external cash flows; for this portfolio with a single initial deposit, results match Modified Dietz to within 1 bp.
 
 **Attribution.** Brinson-Fachler (1985) decomposes active return into two components. Allocation effect = (w_p - w_b)(r_b - r_b,total): the contribution from over- or underweighting a sleeve relative to the benchmark, scaled by that sleeve's benchmark return versus the total benchmark return. Selection effect = w_p(r_p - r_b): the contribution from holding a security that returned differently from the sleeve benchmark. Portfolio weights are beginning-of-period market values; benchmark weights are SAA targets. The sum reconciles to active return within 1 basis point.
 
@@ -75,7 +75,7 @@ $env:TRACKER_MODE="demo"; streamlit run app.py
 - Phase 1: SAA framework — ten sleeves across four parent categories (Equity 72% / Income 15% / Real Assets 10% / Cash 3%), tolerance bands, full written rationale
 - Phase 2: ETF selection — benchmark vs. holding distinction documented per sleeve; weighted average ER ~10 bps
 - Phase 3: Thesis and trade log — two-tier investment/position thesis system with theme tags; every trade links to a documented view
-- Phase 4: Performance and attribution — GIPS TWR, BF attribution, custom blended benchmark, drift analysis
+- Phase 4: Performance and attribution — daily-linked TWR, BF attribution, custom blended benchmark, drift analysis
 - Phase 5: Macro dashboard — CAPE, yield curve, Fed Funds, HY spreads with FRED integration and historical percentiles
 - Phase 6: Quarterly PDF report — six-page WeasyPrint report, kaleido static chart rendering, auto-generated attribution commentary
 

@@ -639,9 +639,8 @@ with col:
             ["Daily-linked", "Modified Dietz"],
             horizontal=True,
             help=(
-                "**Daily-linked TWR** is the GIPS-compliant institutional standard, "
-                "computed by chain-linking daily sub-period returns with each day's "
-                "external cash flow netted out.  "
+                "**Daily-linked TWR** chain-links daily sub-period returns with each "
+                "day's external cash flow netted out.  "
                 "**Modified Dietz** is an approximation that weights each external "
                 "flow by the fraction of the period it was invested. It is useful when "
                 "daily valuations aren't available and less precise when cash flows "
@@ -919,11 +918,8 @@ with col:
             "VaR(95%) = daily loss exceeded only 5% of trading days (historical simulation). "
             "CVaR(95%) = average daily loss on the worst 5% of trading days (Expected Shortfall). "
             "IR formula: (geometric annualized active return) / tracking error. "
-            "Geometric annualization is used for consistency with the GIPS-linked TWR methodology "
-            "(same compounding convention as the cumulative return chart above). "
-            "Arithmetic annualization (mean daily active × 252) is the alternative institutional "
-            "convention (CFA, GIPS IR supplement) and would yield a higher IR, because the "
-            "arithmetic mean is at least the geometric mean (Jensen's inequality)."
+            "Geometric annualization compounds as the chain-linked TWR does. "
+            "Arithmetic annualization (mean daily active × 252) is the common alternative."
         )
         # Each window's own count, from the function the floor is held to, whether or
         # not the window has figures (#512). They read `n_days or 21` and `or 63`: a
