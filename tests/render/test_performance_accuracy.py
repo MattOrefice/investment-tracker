@@ -59,13 +59,15 @@ def test_the_non_equity_sentence_names_only_what_the_saa_targets(performance):
 def test_the_reconciliation_and_the_metric_notes_sit_in_expanders(performance):
     boxes = {e.label: _texts(e) for e in performance.expander}
     rec = boxes["Reconciliation: cost basis to current value"]
-    assert any(t.startswith("Reconciliation: **\\$") for t in rec), rec
+    assert any("| Cost basis of the lots still held" in t for t in rec), rec
     notes = boxes["How these metrics are computed"]
     assert any(t.startswith("Std Dev: annualized return volatility") for t in notes), notes
     outside = [t for t in _texts(performance.main)
-               if t.startswith(("Reconciliation: **", "Std Dev: annualized"))]
+               if "| Cost basis of the lots still held" in t
+               or t.startswith("Std Dev: annualized")]
     in_boxes = [t for v in boxes.values() for t in v
-                if t.startswith(("Reconciliation: **", "Std Dev: annualized"))]
+                if "| Cost basis of the lots still held" in t
+                or t.startswith("Std Dev: annualized")]
     assert sorted(outside) == sorted(in_boxes), "a copy is still rendered outside its expander"
 
 

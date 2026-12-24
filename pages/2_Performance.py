@@ -600,25 +600,31 @@ with col:
         # the new money counted as return (#349).
         _abs_ret_pct = _series(f"{port_si * 100:.1f}%")
         _twr_pct     = _series(f"{port_si * 100:.1f}%")
-        _rec_box = st.expander("Reconciliation: cost basis to current value", expanded=False)
-        _rec_box.caption(
-            f"Reconciliation: **\\${_cost_basis:,.2f} cost basis** (lots still held, including "
-            f"reinvested DRIP; a sale relieves the oldest lots first, as on the Tax Lots "
-            f"page) + **{'+' if _unrealized >= 0 else '-'}\\${abs(_unrealized):,.2f} "
-            f"unrealized G/L** on those lots (as on the Tax Lots page) + "
-            f"**\\${_spaxx_income:,.2f} money-market income** on SPAXX, modeled at "
-            f"BIL's total return (the ledger records SPAXX at its \\$1.00 NAV) + "
-            f"**\\${_div_income:,.2f} dividend income** (each dividend from its ex-date, "
-            f"held at its amount until the DRIP lot it pays for or, where no DRIP lot "
-            f"reinvests it, in SPAXX at BIL's total return) = "
-            f"**\\${current_mv:,.2f} current value** (every share held, including DRIP, at "
-            f"the latest close, with that income). "
-            f"Returns, absolute ({_abs_ret_pct}) and cumulative TWR ({_twr_pct}), "
-            f"share one basis with the current value: the value series they are computed "
-            f"from counts every share at its close and each dividend as income from its "
-            f"ex-date, and its latest value is the current value. Quarters locked before "
-            f"{_raw_from_q} keep the adjusted-level figures they were locked with."
-        )
+        def _signed(v: float) -> str:
+            return f"{'-' if v < 0 else '+'}\\${abs(v):,.2f}"
+
+        # A table, one line per term. It was one sentence of five amounts, each with its
+        # definition in brackets, and a gain read "+ +".
+        with st.expander("Reconciliation: cost basis to current value", expanded=False):
+            st.markdown(
+                "| | Amount |\n|:--|--:|\n"
+                f"| Cost basis of the lots still held, reinvested dividends included | "
+                f"\\${_cost_basis:,.2f} |\n"
+                f"| Unrealized gain or loss on those lots | {_signed(_unrealized)} |\n"
+                f"| Money-market income on SPAXX | {_signed(_spaxx_income)} |\n"
+                f"| Dividend income no lot has been bought with | {_signed(_div_income)} |\n"
+                f"| **Current value** | **\\${current_mv:,.2f}** |"
+            )
+            st.caption(
+                "The first two lines are the Tax Lots page's, where a sale relieves the "
+                "oldest lots first. The ledger records SPAXX at its \\$1.00 NAV, so its income "
+                "is modeled at BIL's total return. A dividend counts from its ex-date, at its "
+                "amount until the lot it buys, or in SPAXX where none does. The current value "
+                "is every share at the latest close plus that income. "
+                f"Returns, absolute ({_abs_ret_pct}) and cumulative TWR ({_twr_pct}), come from "
+                "the value series that ends at this current value. Quarters locked before "
+                f"{_raw_from_q} keep the adjusted-level figures they were locked with."
+            )
     # ── End reconciliation note ────────────────────────────────────────────
 
     st.divider()

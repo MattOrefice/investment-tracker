@@ -20,6 +20,7 @@ from datetime import date
 
 import pytest
 
+from tests import reconciliation_table
 from tests.conftest import FROZEN_TODAY, pin_today, point_at_frozen_book, unpin_leftovers
 
 FRONTIER = "2026-07-20"          # the frozen book's last stored close (a Monday)
@@ -111,6 +112,16 @@ def _render(page):
     return [str(c.value) for c in at.caption]
 
 
+def _reconciliation() -> "dict[str, float]":
+    """The Performance page's reconciliation table (a sentence until December 2026)."""
+    from streamlit.testing.v1 import AppTest
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent
+    at = AppTest.from_file(str(root / "pages" / "2_Performance.py"), default_timeout=300).run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    return reconciliation_table.rows(m.value for m in at.markdown)
+
+
 def test_correlations_names_the_date_its_matrix_ends_on(book):
     caps = _render("9_Correlations.py")
     line = next(c for c in caps if c.startswith("Matrix computed on the trailing"))
@@ -155,19 +166,17 @@ def test_the_two_market_values_differ_by_the_spaxx_income_alone(book):
 
 
 def test_the_pages_state_the_reconciliation(book):
-    import re
+    from src.holdings import dividend_income, spaxx_modeled_income
     from src.tax_lots import get_lot_inventory, summary_metrics, taxable_accounts
-    perf = _render("2_Performance.py")
-    rec = next(c for c in perf if c.startswith("Reconciliation: **\\$"))
-    assert "unrealized G/L** on those lots (as on the Tax Lots page)" in rec
-    assert "money-market income** on SPAXX, modeled at BIL's total return" in rec
-    shown = re.search(r"\*\*([+−])\\\$([\d,]+\.\d\d) unrealized G/L\*\*", rec)
-    assert shown, rec
-    unrealized = float(shown.group(2).replace(",", "")) * (1 if shown.group(1) == "+" else -1)
+    rec = _reconciliation()
     lots = get_lot_inventory(TODAY, account_ids=[a["account_id"] for a in taxable_accounts()])
-    assert unrealized == pytest.approx(summary_metrics(lots)["unrealized_gl_total"], abs=0.01), (
+    assert rec[reconciliation_table.UNREALIZED] == pytest.approx(
+        summary_metrics(lots)["unrealized_gl_total"], abs=0.01), (
         "Performance's unrealized G/L is the Tax Lots page's")
-    assert "dividend income** (each dividend from its ex-date" in rec
+    assert rec[reconciliation_table.SPAXX] == pytest.approx(spaxx_modeled_income(TODAY), abs=0.005)
+    assert rec[reconciliation_table.DIVIDENDS] == pytest.approx(dividend_income(TODAY), abs=0.005)
+    terms = sum(v for k, v in rec.items() if k != reconciliation_table.VALUE)
+    assert terms == pytest.approx(rec[reconciliation_table.VALUE], abs=0.011), "the terms sum to it"
     lots = _render("12_Tax_Lots.py")
     assert any("SPAXX is valued here at its \\$1.00 NAV" in c for c in lots)
 
@@ -214,7 +223,6 @@ def test_the_pages_state_a_dividend_no_lot_has_been_paid_from_yet(book):
     value, held at its amount from its ex-date (#369). Both pages state it, and the
     unrealized G/L is still the Tax Lots page's. The frozen book reinvests every dividend
     it stores, so one is stored here, after the book's last lot."""
-    import re
     from src.holdings import dividend_income
     from src.tax_lots import get_lot_inventory, summary_metrics, taxable_accounts
     con = sqlite3.connect(book)
@@ -224,13 +232,11 @@ def test_the_pages_state_a_dividend_no_lot_has_been_paid_from_yet(book):
     con.close()
     income = round(dividend_income(TODAY), 2)
     assert income > 0
-    perf = _render("2_Performance.py")
-    rec = next(c for c in perf if c.startswith("Reconciliation: **\\$"))
-    assert f"**\\${income:,.2f} dividend income** (each dividend from its ex-date" in rec, rec
-    shown = re.search(r"\*\*([+−])\\\$([\d,]+\.\d\d) unrealized G/L\*\*", rec)
-    unrealized = float(shown.group(2).replace(",", "")) * (1 if shown.group(1) == "+" else -1)
+    rec = _reconciliation()
+    assert rec[reconciliation_table.DIVIDENDS] == income
     lots = get_lot_inventory(TODAY, account_ids=[a["account_id"] for a in taxable_accounts()])
-    assert unrealized == pytest.approx(summary_metrics(lots)["unrealized_gl_total"], abs=0.01)
+    assert rec[reconciliation_table.UNREALIZED] == pytest.approx(
+        summary_metrics(lots)["unrealized_gl_total"], abs=0.01)
     tax_lots = _render("12_Tax_Lots.py")
     assert any(f"\\${income:,.2f} of dividend income, counted from each ex-date" in c
                for c in tax_lots), tax_lots
