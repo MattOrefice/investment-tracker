@@ -200,6 +200,17 @@ def sharpe_argument(curve: "pd.DataFrame | None", mv: "dict | None" = None
             f"{mvo_note}"), top
 
 
+def verdict(rolling_corr: "pd.Series | None" = None) -> str:
+    """The case study's answer, dated by the series it reads: the page opens the study
+    with it, and the conclusion below states it after the reasons."""
+    from src.asof import format_long_date
+    through = pre_post_2020(rolling_corr)[2]
+    if through is None:
+        return "**Bitcoin does not belong in this portfolio's SAA.**"
+    return (f"**As of {format_long_date(through.date())}, Bitcoin does not belong in this "
+            "portfolio's SAA.**")
+
+
 def conclusion(rolling_corr: "pd.Series | None" = None,
                sharpe_curve_top: "str | None" = None) -> str:
     """The section's conclusion, for the page (pages/5_Asset_Evaluation.py, which ends
@@ -216,16 +227,9 @@ def conclusion(rolling_corr: "pd.Series | None" = None,
 
     The second trigger reads its range from the marginal-Sharpe curve the section reads,
     ``sharpe_curve_top`` (curve_top_allocation). It typed "A 5–10% allocation", which
-    nothing read (#627). With no curve it names no size.
-
-    Excludes the page's "updates automatically" sentence, which the PDF cannot say."""
+    nothing read (#627). With no curve it names no size."""
     from src.asof import format_long_date
     pre, post, through = pre_post_2020(rolling_corr)
-    if through is None:
-        verdict = "**Bitcoin does not belong in this portfolio's SAA.**"
-    else:
-        verdict = (f"**As of {format_long_date(through.date())}, Bitcoin does not belong "
-                   "in this portfolio's SAA.**")
     # The trigger as the owner decided it on October 15, 2026 (#425): the average from
     # 2020 on falls to the pre-2020 average the page prints. It read "returns to its
     # pre-2020 level", which did not say which figure would have to move.
@@ -240,7 +244,7 @@ def conclusion(rolling_corr: "pd.Series | None" = None,
                     f": it averaged {fmt_corr(pre)} before 2020 and {since}")
     trigger += ". That would indicate a return to diversifying behavior.\n"
     return (
-        _CONCLUSION_OPENING + verdict + "\n\n"
+        _CONCLUSION_OPENING + verdict(rolling_corr) + "\n\n"
         "The framework would re-evaluate inclusion if any of the following "
         "observable conditions are met:\n"
         + trigger + _sharpe_trigger(sharpe_curve_top) + _CONCLUSION_STRESS_TRIGGER

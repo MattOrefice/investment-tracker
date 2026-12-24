@@ -272,5 +272,5 @@ def test_the_anchor_is_the_one_streamlit_gives():
     from src.ui_helpers import heading_anchor
     assert heading_anchor("Inflation & Real Rates") == "inflation-and-real-rates"
     assert heading_anchor("Cross-Asset Performance") == "cross-asset-performance"
-    assert heading_anchor("5e. Mean-Variance: Unconstrained Tangency") == (
-        "5e-mean-variance-unconstrained-tangency")
+    assert heading_anchor("6. Mean-Variance: Constrained Tangency (max 25%)") == (
+        "6-mean-variance-constrained-tangency-max-25")

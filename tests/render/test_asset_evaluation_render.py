@@ -28,12 +28,11 @@ def test_asset_evaluation_runs_without_exception(ae_app: AppTest) -> None:
 
 
 def test_subtitle_worked_case_study(ae_app: AppTest) -> None:
-    """Subtitle must use worked-case-study framing, not template framing. Pinned: Phase 44 Item 1."""
+    """Subtitle must use worked-case-study framing, not template framing. Pinned: Phase 44
+    Item 1, as "Worked five-step framework": the study has ten sections, and named none
+    of five steps."""
     captions = [c.value for c in ae_app.caption]
-    assert any("Worked five-step framework" in c for c in captions), (
-        "Subtitle 'Worked five-step framework applied to Bitcoin as a candidate for SAA inclusion.' "
-        "not found — Phase 44 Item 1 regression: old template framing may have been restored."
-    )
+    assert any("worked through for Bitcoin" in c for c in captions), captions[:4]
 
 
 def test_how_to_read_sample_start_reasoning(ae_app: AppTest) -> None:

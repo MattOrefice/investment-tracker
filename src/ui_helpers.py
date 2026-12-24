@@ -118,7 +118,9 @@ def heading_anchor(heading: str) -> str:
 def jump_links(*headings: str) -> None:
     """A line of links to a long page's own headings, under its opening captions. Each
     name is a heading's text as the page prints it."""
-    st.caption("Jump to: " + " · ".join(f"[{h}](#{heading_anchor(h)})" for h in headings))
+    # A number stays on its title's line: "4." ended one line and its title began the next.
+    st.caption("Jump to: " + " · ".join(
+        f"[{h.replace('. ', '.' + chr(160), 1)}](#{heading_anchor(h)})" for h in headings))
 
 
 def render_sidebar_footer() -> None:

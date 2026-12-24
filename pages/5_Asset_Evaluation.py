@@ -13,7 +13,7 @@ from src.asof import as_of_banner, today_et
 from src import macro
 from src.prices import is_valid_ticker
 from src.prose_helpers import a_or_an
-from src.ui_helpers import render_footer, render_page_header
+from src.ui_helpers import jump_links, render_footer, render_page_header
 
 _c = ae.fmt_corr
 render_page_header()
@@ -193,88 +193,96 @@ def _load_recession_periods() -> list:
 
 # ── Page ─────────────────────────────────────────────────────────────────────
 
+# The case study's sections, in the order the page renders them. Each heading and each
+# reference to a section takes its number from here.
+_SECTIONS = (
+    "Univariate Statistics",
+    "Full-Sample Correlation vs SAA Sleeves",
+    "Rolling 60-Day Correlation: BTC vs SPY",
+    "Robustness: Daily vs Weekly Correlations",
+    "Mean-Variance: Unconstrained Tangency",
+    "Mean-Variance: Constrained Tangency (max 25%)",
+    "Marginal Sharpe Contribution",
+    "Drawdown Sensitivity",
+    "Regime-Conditional Correlation",
+    "Decision Framework Summary",
+)
+
+
+def _section(title: str) -> None:
+    st.subheader(f"{_SECTIONS.index(title) + 1}. {title}")
+
+
+def _correlation_bars(values: pd.Series) -> go.Figure:
+    """Each sleeve's correlation with one asset, highest first."""
+    v = values.sort_values()                     # a horizontal bar chart draws upward
+    fig = go.Figure(go.Bar(
+        x=v.values, y=list(v.index), orientation="h", marker_color="#2E4057",
+        text=[_c(x, "+") for x in v.values], textposition="outside", cliponaxis=False,
+        hovertemplate="%{y}: ρ = %{x:.2f}<extra></extra>",
+    ))
+    fig.add_vline(x=0, line_color="#9E9E9E", line_width=1)
+    fig.update_layout(
+        height=320, margin=dict(l=0, r=0, t=8, b=0),
+        paper_bgcolor="white", plot_bgcolor="#FAFAFA",
+        xaxis=dict(range=[min(-0.25, float(v.min()) - 0.2), 1.2], gridcolor="#EBEBEB",
+                   title="Full-sample correlation (ρ)"),
+        yaxis=dict(tickfont_size=11),
+    )
+    return fig
+
+
 # 1. Header
 col = st.container()
 with col:
     st.title("Asset Evaluation Framework")
-    st.caption("Worked five-step framework applied to Bitcoin as a candidate for SAA inclusion.")
+    st.caption("How a new asset is judged against the SAA, worked through for Bitcoin.")
     st.caption(as_of_banner())
+    jump_links("Candidate Correlation Screen", "Case Study: Bitcoin",
+               *(f"{n}. {title}" for n, title in enumerate(_SECTIONS, start=1)))
     st.divider()
 
-# 2. How to read this page + framework methodology preamble
+# 2. How to read this page
 col = st.container()
 with col:
     with st.expander("How to read this page", expanded=False):
         st.markdown(
-            "This page applies a five-step framework to Bitcoin as a worked case study for SAA "
-            "inclusion. The framework is **descriptive, not prescriptive**: its numbers quantify "
-            "observed behavior over the 2018–present sample period and are not a forecast.\n\n"
-            "**Sections in order:** univariate statistics (5a) → correlation behavior: "
-            "full-sample (5b), rolling 60-day (5c), and daily against weekly (5d) → "
-            "mean-variance tangency, unconstrained (5e) and constrained (5f) → marginal Sharpe "
-            "contribution (5g) → drawdown sensitivity (5h) → regime-conditional correlation by "
-            "NBER cycle phase (5i) → decision framework (5j).\n\n"
-            "The **decision framework** section is the conclusion. It separates sample-period "
-            "arithmetic (which favors high-return assets mechanically) from forward-looking "
-            "allocator considerations: liquidity, tax treatment, operational complexity, mandate "
-            "fit, and expected behavior under different macro regimes. Those factors cannot be "
-            "reduced to a Sharpe improvement number.\n\n"
+            "The **candidate correlation screen** takes any ticker and shows how closely it "
+            "has moved with each SAA sleeve. The **case study** puts Bitcoin through the "
+            "whole framework, which describes the 2018–present sample and forecasts "
+            "nothing.\n\n"
+            "- **The asset alone** (section 1): annualized return and volatility, Sharpe ratio, "
+            "maximum drawdown, skewness (tail asymmetry), and excess kurtosis (fat tails "
+            "against a normal distribution).\n"
+            "- **Correlation** (sections 2, 3, 4, and 9): with each sleeve over the full "
+            "sample, with SPY over rolling 60-day windows, daily against weekly, and by phase "
+            "of the business cycle. A correlation that looks low on average can rise toward 1 "
+            "in market stress, when diversification is most needed.\n"
+            "- **Mean-variance** (sections 5 and 6): the maximum-Sharpe portfolio with and "
+            "without the asset. It is a sanity check, not an allocation: its weights swing "
+            "with small errors in the estimated returns (Michaud 1989), and without limits it "
+            "takes short positions no one could hold. The version capped at 25% a sleeve is "
+            "the more realistic one.\n"
+            "- **The actual portfolio** (sections 7 and 8): what adding the asset to the SAA's "
+            "own weights does to the Sharpe ratio and to the worst falls. This is the main "
+            "test.\n"
+            "- **The decision** (section 10): the conclusion, which also weighs what a Sharpe "
+            "ratio leaves out: liquidity, tax, operational complexity, and fit with the "
+            "mandate. A better Sharpe ratio is necessary for inclusion and does not justify "
+            "it on its own.\n\n"
             "**Sample start:** 2018-01-01. Earlier BTC history exists but covers only one "
             "bull market. Starting from 2018 captures the 2018 bear, the 2020 COVID crash, "
             "the 2021 peak, and the 2022 drawdown, which together give a more complete picture "
             "of the asset's behavior."
         )
-    st.markdown(
-        "**Univariate statistics** characterize a candidate asset in isolation. They are "
-        "annualized return, annualized volatility, Sharpe ratio (excess return per unit of risk), "
-        "maximum drawdown (peak-to-trough capital loss), skewness (tail asymmetry), "
-        "and excess kurtosis (fat-tail risk relative to a normal distribution). "
-        "These metrics set a baseline before the page turns to how the asset interacts with "
-        "the existing portfolio."
-    )
-    st.markdown(
-        "**Correlation behavior** is evaluated over two windows. Full-sample Pearson correlation "
-        "against each SAA sleeve measures the average co-movement since 2018. Rolling 60-day "
-        "correlation against SPY shows regime changes: correlations that look low on average "
-        "can spike toward 1 during market stress, when diversification is most needed. "
-        "All correlation estimates are restricted to equity market trading days. "
-        "BTC trades continuously, so non-trading days are excluded to keep spurious near-zero "
-        "returns from inflating the diversification metrics."
-    )
-    st.markdown(
-        "**Mean-variance impact** is assessed by computing the tangency (maximum-Sharpe) portfolio "
-        "with and without the candidate asset. Both unconstrained (closed-form) and constrained "
-        "(max 25% per sleeve, SLSQP) solutions are presented. The unconstrained result is shown "
-        "for completeness only: unconstrained MV optimization is highly sensitive to estimation "
-        "error and routinely produces extreme short positions that cannot be implemented. "
-        "The constrained result better reflects a realistic institutional allocation."
-    )
-    st.markdown(
-        "Mean-variance optimization is presented as a directional sanity check, "
-        "not a portfolio recommendation. The instability of sample-period mean estimates "
-        "and the documented sensitivity of MVO weights to small perturbations (Michaud 1989) "
-        "make raw optimizer output unsuitable as an allocation tool. The primary analytical "
-        "frame is marginal contribution against the existing SAA target weights: what the "
-        "candidate does to the actual portfolio."
-    )
-    st.markdown(
-        "**Decision framework:** the page ends with its conclusion (5j). "
-        "Mean-variance analysis captures return and risk but ignores liquidity, tax treatment, "
-        "operational complexity, and mandate fit, all of them material considerations "
-        "for a taxable individual investor. An improvement in constrained portfolio Sharpe "
-        "is necessary for inclusion but does not justify it on its own."
-    )
-    st.divider()
 
 # 2.5 Candidate Correlation Screen (generic — any ticker)
 col = st.container()
 with col:
     st.header("Candidate Correlation Screen")
     st.caption(
-        "Screen any candidate ticker for its correlation to the existing SAA sleeves: a "
-        "quantitative check of whether it diversifies the book or doubles down on it. This is "
-        "a lightweight, generic screen; the five-step framework below is the worked "
-        "Bitcoin case study."
+        "Enter any ticker to see whether it would diversify the SAA's sleeves or double "
+        "down on them. The full framework, worked for Bitcoin, follows."
     )
 
     cand_ticker = st.text_input("Candidate ticker", value="QQQ", key="cand_ticker").strip().upper()
@@ -317,32 +325,9 @@ with col:
             else:
                 avg_corr = float(per_sleeve.mean())
 
-                # (a) Per-sleeve correlation — the headline (sorted, RdYlGn like 5b)
-                _ps_sorted = per_sleeve.sort_values()  # ascending → highest at top of h-bar
-                fig_scr = go.Figure(go.Bar(
-                    x=_ps_sorted.values,
-                    y=list(_ps_sorted.index),
-                    orientation="h",
-                    marker=dict(
-                        color=_ps_sorted.values, colorscale="RdYlGn",
-                        cmid=0, cmin=-0.5, cmax=1.0,
-                        colorbar=dict(title="ρ", thickness=12),
-                    ),
-                    text=[f"{v:+.2f}" for v in _ps_sorted.values],
-                    textposition="auto",
-                    hovertemplate="%{y}: ρ = %{x:.2f}<extra></extra>",
-                ))
-                fig_scr.add_vline(x=0, line_dash="dash", line_color="#9E9E9E", line_width=1)
-                fig_scr.update_layout(
-                    height=320,
-                    margin=dict(l=0, r=0, t=8, b=0),
-                    paper_bgcolor="white",
-                    plot_bgcolor="#FAFAFA",
-                    xaxis=dict(range=[-1.05, 1.05], gridcolor="#EBEBEB",
-                               title="Full-sample correlation (ρ)"),
-                    yaxis=dict(tickfont_size=11),
-                )
-                st.plotly_chart(fig_scr, width="stretch", config={"displayModeBar": False})
+                # (a) Per-sleeve correlation — the headline
+                st.plotly_chart(_correlation_bars(per_sleeve), width="stretch",
+                                config={"displayModeBar": False})
 
                 # (b) Average + verdict
                 st.metric("Avg correlation to SAA sleeves", f"{avg_corr:+.2f}")
@@ -394,7 +379,7 @@ with col:
                         "when it is most needed."
                     )
 
-                # (d) Stress-vs-normal: regime-conditional correlation vs SPY (reuses 5i helper)
+                # (d) Stress-vs-normal: regime-conditional correlation vs SPY (section 9's helper)
                 _spy = _load_spy_returns()
                 if not _spy.empty:
                     try:
@@ -406,9 +391,10 @@ with col:
                                 st.dataframe(
                                     _reg.style.format({
                                         "Correlation": lambda v: f"{v:.2f}" if not np.isnan(v) else "—",
-                                        "N Obs": "{:.0f}",
+                                        "N Obs": "{:,.0f}",
                                     }),
-                                    hide_index=True, height="content", use_container_width=True,
+                                    column_config={"N Obs": "Trading days"},
+                                    hide_index=True, height="content", width="stretch",
                                 )
                                 st.caption(
                                     f"{cand_ticker} vs SPY Pearson correlation conditioned on the "
@@ -420,11 +406,9 @@ with col:
                         pass
 
                 st.caption(
-                    "Full-sample and rolling correlations are backward-looking and restricted "
-                    "to equity trading days since 2018. This screen measures *diversification "
-                    "overlap* with the existing SAA; it does not assess expected return, "
-                    "valuation, or fit. A low correlation is necessary for inclusion but does "
-                    "not justify it on its own."
+                    "Correlations look back, over equity trading days since 2018. The screen "
+                    "measures overlap with the SAA and nothing else: a low correlation is "
+                    "necessary for inclusion but does not justify it on its own."
                 )
 
     st.divider()
@@ -436,6 +420,9 @@ with col:
     st.caption(
         f"BTC-USD, {ae.SAMPLE_START} to present · daily returns · 252-day annualization"
     )
+    # The answer before the work: section 10's own sentence.
+    st.markdown(f"{ae.verdict(_load_rolling_correlation())} Section 10 gives the reasons, and "
+                "what would change them.")
 
 # ── Load all data up front ────────────────────────────────────────────────────
 
@@ -513,7 +500,7 @@ if not data_ok:
 
 col = st.container()
 with col:
-    st.subheader("5a. Univariate Statistics")
+    _section("Univariate Statistics")
 
     if uni_tbl.empty:
         st.info("Univariate table unavailable.")
@@ -539,7 +526,7 @@ with col:
         st.dataframe(
             display_tbl.style.format(fmt, na_rep="—"),
             height="content",
-            use_container_width=True,
+            width="stretch",
         )
         # Why a row's Sharpe ratio, skewness and kurtosis are "—" when its returns never
         # move (#678, #690).
@@ -553,32 +540,13 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5b. Full-Sample Correlation vs SAA Sleeves")
+    _section("Full-Sample Correlation vs SAA Sleeves")
 
     if corr.empty:
         st.info("Correlation data unavailable.")
     else:
-        _hm_names = ae.sleeve_names()
-        fig_heat = go.Figure(go.Heatmap(
-            z=[[corr[s] for s in _hm_names]],
-            x=_hm_names,
-            y=["BTC"],
-            colorscale="RdYlGn",
-            zmid=0,
-            zmin=-0.5,
-            zmax=0.5,
-            text=[[_c(corr[s]) for s in _hm_names]],
-            texttemplate="%{text}",
-            showscale=True,
-        ))
-        fig_heat.update_layout(
-            height=160,
-            margin=dict(l=60, r=20, t=20, b=80),
-            paper_bgcolor="white",
-            plot_bgcolor="white",
-        )
-        fig_heat.update_xaxes(tickangle=45)
-        st.plotly_chart(fig_heat, width="stretch", config={"displayModeBar": False})
+        st.plotly_chart(_correlation_bars(corr.reindex(ae.sleeve_names()).dropna()),
+                        width="stretch", config={"displayModeBar": False})
 
         # Prose paragraph
         btc_spy_corr  = float(corr.get("US Large Core", float("nan")))
@@ -589,24 +557,13 @@ with col:
         fi_corr        = float(corr.get("Core Fixed Income", float("nan")))
         ra_corr        = float(corr.get("Real Assets", float("nan")))
 
-        if not np.isnan(btc_spy_corr) and btc_spy_corr > 0.3:
-            spy_note = (
-                "The full-sample correlation analysis contradicts the uncorrelated-alternative "
-                "narrative that dominated pre-2020 institutional thinking on Bitcoin. "
-                f"BTC's correlation with US Large Core since 2018 is {btc_spy_corr:+.2f}, "
-                "meaningfully above zero. "
-                f"The highest sleeve correlation is {highest_sleeve} ({highest_val:+.2f}); "
-                f"the lowest is {lowest_sleeve} ({_c(lowest_val, '+')}). "
-            )
-            hi_lo_note = ""
-        else:
-            spy_note = (
-                f"BTC's full-sample correlation with US Large Core is {btc_spy_corr:.2f}. "
-            )
-            hi_lo_note = (
-                f"The highest sleeve correlation is {highest_sleeve} ({highest_val:.2f}) "
-                f"and the lowest is {lowest_sleeve} ({_c(lowest_val)}). "
-            )
+        # The figures, whatever they are. Above 0.3 this opened "contradicts the
+        # uncorrelated-alternative narrative that dominated pre-2020 institutional thinking
+        # on Bitcoin", a claim about what institutions thought that cited nothing.
+        spy_note = ("" if np.isnan(btc_spy_corr) else
+                    f"BTC's correlation with US Large Core since 2018 is {_c(btc_spy_corr, '+')}. ")
+        hi_lo_note = (f"The highest is with {highest_sleeve} ({_c(highest_val, '+')}) and the "
+                      f"lowest with {lowest_sleeve} ({_c(lowest_val, '+')}). ")
 
         fi_note = ""
         if not np.isnan(fi_corr):
@@ -634,7 +591,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5c. Rolling 60-Day Correlation: BTC vs SPY")
+    _section("Rolling 60-Day Correlation: BTC vs SPY")
 
     if rolling_corr.empty:
         st.info("Rolling correlation data unavailable.")
@@ -688,7 +645,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5d. Robustness: Daily vs Weekly Correlations")
+    _section("Robustness: Daily vs Weekly Correlations")
 
     if corr.empty or weekly_corr.empty:
         st.info("Correlation data unavailable.")
@@ -706,13 +663,14 @@ with col:
         })
         st.dataframe(
             robust_tbl.style.format({
-                "Daily Corr":  "{:.2f}",
-                "Weekly Corr": "{:.2f}",
-                "Difference":  "{:.2f}",
+                "Daily Corr":  _c,
+                "Weekly Corr": _c,
+                "Difference":  lambda v: _c(v, "+"),
             }),
+            column_config={"Daily Corr": "Daily correlation", "Weekly Corr": "Weekly correlation"},
             hide_index=True,
             height="content",
-            use_container_width=True,
+            width="stretch",
         )
 
         st.markdown(
@@ -738,7 +696,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5e. Mean-Variance: Unconstrained Tangency")
+    _section("Mean-Variance: Unconstrained Tangency")
 
     if not mv:
         st.info("Mean-variance analysis unavailable.")
@@ -761,17 +719,18 @@ with col:
         with left_col:
             unc_tbl = pd.DataFrame({
                 "Sleeve":        sleeves_list + ["BTC"],
-                "w/o BTC":       list(w_unc_no) + [float("nan")],
-                "w/ BTC":        list(w_unc_with),
+                "Without BTC":   list(w_unc_no) + [float("nan")],
+                "With BTC":      list(w_unc_with),
             })
             st.dataframe(
                 unc_tbl.style.format({
-                    "w/o BTC": lambda v: f"{v:.1%}" if not np.isnan(v) else "—",
-                    "w/ BTC":  "{:.1%}",
+                    "Without BTC": "{:.1%}",
+                    "With BTC":    "{:.1%}",
                 }),
+                placeholder="—",          # Bitcoin has no weight in the portfolio without it
                 hide_index=True,
                 height="content",
-                use_container_width=True,
+                width="stretch",
             )
 
         with right_col:
@@ -801,7 +760,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5f. Mean-Variance: Constrained Tangency (max 25%)")
+    _section("Mean-Variance: Constrained Tangency (max 25%)")
 
     if not mv:
         st.info("Mean-variance analysis unavailable.")
@@ -817,17 +776,18 @@ with col:
 
         con_tbl = pd.DataFrame({
             "Sleeve":        sleeves_list + ["BTC"],
-            "w/o BTC":       list(w_con_no) + [float("nan")],
-            "w/ BTC":        list(w_con_with),
+            "Without BTC":   list(w_con_no) + [float("nan")],
+            "With BTC":      list(w_con_with),
         })
         st.dataframe(
             con_tbl.style.format({
-                "w/o BTC": lambda v: f"{v:.1%}" if not np.isnan(v) else "—",
-                "w/ BTC":  "{:.1%}",
+                "Without BTC": "{:.1%}",
+                "With BTC":    "{:.1%}",
             }),
+            placeholder="—",
             hide_index=True,
             height="content",
-            use_container_width=True,
+            width="stretch",
         )
         st.caption(
             "With a 25% per-sleeve cap, the constraint Σw=1 is feasible for any universe of "
@@ -855,14 +815,14 @@ with col:
             "This result is driven by BTC's high sample return. "
             "It does not account for estimation error in the mean, which is extremely large "
             f"for {a_or_an(_years_s)} {_years_s}-year history of a volatile, regime-shifting asset. "
-            "Section 5g's SAA-anchored marginal contribution analysis is the primary "
+            "Section 7's SAA-anchored marginal contribution analysis is the primary "
             "analytical frame."
         )
         st.caption(
             f"The {btc_wt_con:.1%} allocation is the sample-period mean-variance optimum. "
             "It does not account for tax treatment, operational complexity, liquidity "
             "constraints, or out-of-sample expected-return shrinkage. The decision framework "
-            "in Section 5j weighs the first three; it does not model shrinkage."
+            "in Section 10 weighs the first three; it does not model shrinkage."
         )
 
     st.divider()
@@ -871,7 +831,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5g. Marginal Sharpe Contribution")
+    _section("Marginal Sharpe Contribution")
 
     if msc.empty:
         st.info("Marginal Sharpe curve unavailable.")
@@ -944,7 +904,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5h. Drawdown Sensitivity")
+    _section("Drawdown Sensitivity")
 
     if dd_sens.empty:
         st.info("Drawdown sensitivity data unavailable.")
@@ -962,9 +922,11 @@ with col:
                 "Sharpe":   "{:.2f}",
                 "2022 MDD": "{:.1%}",
             }).apply(_tint_mdd_col, axis=None),
+            column_config={"BTC Alloc": "Bitcoin", "Max DD": "Maximum drawdown",
+                           "2022 MDD": "Maximum drawdown in 2022"},
             hide_index=True,
             height="content",
-            use_container_width=True,
+            width="stretch",
         )
 
         # Compute incremental max DD at 10% BTC vs 0%
@@ -1011,7 +973,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5i. Regime-Conditional Correlation")
+    _section("Regime-Conditional Correlation")
 
     try:
         regime_corr = _load_regime_conditional_correlation()
@@ -1021,11 +983,12 @@ with col:
             st.dataframe(
                 regime_corr.style.format({
                     "Correlation": lambda v: f"{v:.2f}" if not np.isnan(v) else "—",
-                    "N Obs":       "{:.0f}",
+                    "N Obs":       "{:,.0f}",
                 }),
+                column_config={"N Obs": "Trading days"},
                 hide_index=True,
                 height="content",
-                use_container_width=True,
+                width="stretch",
             )
 
             st.markdown(ae.regime_correlation_reading(regime_corr))
@@ -1041,7 +1004,7 @@ with col:
 
 col = st.container()
 with col:
-    st.subheader("5j. Decision Framework Summary")
+    _section("Decision Framework Summary")
 
     # Build argument lists dynamically
     args_for: list[str] = []
@@ -1114,7 +1077,6 @@ with col:
 
     # The second trigger names the range this page's own curve was read over (#627).
     st.markdown(f"**Conclusion:**\n\n{ae.conclusion(rolling_corr, ae.curve_top_allocation(msc))}")
-    st.caption("This page updates automatically as new data arrives.")
 
     st.divider()
 
@@ -1139,9 +1101,8 @@ with col:
             "Annualized volatility uses sample standard deviation × √252.\n\n"
             "**Trading-day alignment:** BTC trades continuously; all correlation and "
             "MV estimates are restricted to dates present in both the BTC index and "
-            "the equity sleeve returns index. Rows where all equity sleeves show "
-            "near-zero absolute returns (non-trading days, holidays) are excluded "
-            "per the Phase 11 zero-return filtering convention.\n\n"
+            "the equity sleeve returns index. Days on which every equity sleeve's return "
+            "is near zero (weekends and holidays) are left out.\n\n"
             "**Correlation:** Pearson correlation coefficient. Full-sample uses all "
             "aligned trading days since 2018-01-01. Rolling uses a 60-day trailing "
             "window. Weekly resamples to Friday-to-Friday cumulative returns before "
