@@ -30,7 +30,6 @@ from src.attribution import (
 from src.benchmarks import (
     blended_rule_note,
     get_custom_blended_series,
-    get_naive_60_40_series,
     naive_60_40_label,
     naive_60_40_legs,
     get_naive_series,
@@ -38,7 +37,6 @@ from src.benchmarks import (
 )
 from src.db import get_connection
 from src.drip import distribution_gaps_for_holdings, drip_distribution_gap_notice
-from src.factors import run_sleeve_regressions
 from src.holdings import (
     current_market_value_with_coverage,
     get_external_cashflow_series,
@@ -61,7 +59,7 @@ from src.cache import RAW_CLOSE_RULE_FROM, LockCoverageError
 from src.reports import generate_quarterly_report_bytes
 from src.sleeve_config import international_sleeves
 from src.tax_lots import open_lot_cost_basis
-from src.returns import annualize, clamped_period_bounds, period_bounds, period_return, period_window_predates_inception, twr_index
+from src.returns import clamped_period_bounds, period_bounds, period_return, period_window_predates_inception, twr_index
 from src.positioning import get_effective_duration, live_duration_sources
 from src.rebalance import compute_drift
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
@@ -183,14 +181,6 @@ def _load_attribution(period_key: str, anchor_end: str, account_id: int):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
-def _load_factor_results(inception_date: str, end: str) -> dict:
-    try:
-        return run_sleeve_regressions(inception_date, end)
-    except Exception:
-        return {}
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
 def _load_drift():
     sw, sw_cov = sleeve_weights_with_coverage(TODAY)
     with get_connection() as conn:
@@ -201,7 +191,6 @@ def _load_drift():
     return sw, band_map, sw_cov
 
 
-@st.cache_data(ttl=3600, show_spinner=False)
 def _require_saa_weight(weights: dict, name: str, *, kind: str = "sleeve") -> float:
     """Target weight for a sleeve/parent, or raise. Deliberately NO default.
 
@@ -224,6 +213,7 @@ def _require_saa_weight(weights: dict, name: str, *, kind: str = "sleeve") -> fl
     return float(weights[name])
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
 def _load_sleeve_targets():
     """Return (parent_weights, sleeve_weights) dicts keyed by name."""
     with get_connection() as conn:
@@ -457,10 +447,6 @@ with col:
     # sum on those dates. A held-but-unpriced stretch leaves the current value alone.
     _SERIES_GAP = " ".join(
         m for m in (_COV_GAP, unpriced_held_marker(_pv_cov)) if m) or None
-    # Module-level, because the risk section renders in a separate block far
-    # below and must gate on the same fact rather than re-deriving it.
-    globals()["_PAGE_COVERAGE_GAP"] = _COV_GAP
-    globals()["_PAGE_SERIES_GAP"] = _SERIES_GAP
 
     def _tile(value: str) -> str:
         """A figure that counts every holding at its current price, or the suppression
@@ -678,20 +664,6 @@ with col:
             return 0.0
         return float(sliced.iloc[-1] / sliced.iloc[0] - 1)
 
-    table_rows = []
-    for p in PERIODS:
-        pr = period_return(method_key, pv, cf, p)
-        sr = _benchmark_period_return(sp, p)
-        br = _benchmark_period_return(bl, p)
-        table_rows.append({
-            "":                "Portfolio",
-            "Period":          PERIOD_LABEL[p],
-            "Return":          _pct(pr),
-            "_raw_port":       pr,
-            "_raw_sp":         sr,
-            "_raw_bl":         br,
-        })
-
     # Build display dataframe. Suppress trailing-window rows (1M/3M/1Y) whose window
     # begins before inception: on a short-history portfolio they would otherwise clip
     # to the same handful of days as SI and render identical numbers, misrepresenting
@@ -864,8 +836,7 @@ with col:
             )
         else:
             # Row 1 — portfolio metrics, every one computed from the value series (#643)
-            _gap = globals().get("_PAGE_SERIES_GAP")
-            _rt = (lambda v: "—") if _gap else (lambda v: v)
+            _rt = _series
             st.caption("Portfolio")
             _c1, _c2, _c3, _c4, _c5, _c6 = st.columns(6)
             _c1.metric("Std Dev (ann.)", _rt(_fmt_pct(_m["annualized_vol_pct"])))
