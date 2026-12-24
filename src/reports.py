@@ -599,12 +599,12 @@ def _cape_reading_sentence(cape_val: float, cape_pct: float) -> str:
     is months old, and a reading taken before its month ended can be told from the
     month's own. That replaced a "(CAPE data through ...)" clause shown only when the
     series was stale."""
-    from src.prose_helpers import label, ordinal
+    from src.prose_helpers import label, percentile_ordinal
     from src.shiller import latest_reading, reading_label
     band = _cape_regime_class(int(round(cape_pct)))
     regime = label("cape_regime", band, _CAPE_REGIME_WORDS[band])
     sentence = (
-        f"CAPE stands at {cape_val:.1f}x, in the {ordinal(cape_pct)} percentile: "
+        f"CAPE stands at {cape_val:.1f}x, in the {percentile_ordinal(cape_pct)} percentile: "
         f"{regime} versus history"
     )
     # Inside a quarter lock the reading is the quarter's last monthly observation by
@@ -1395,8 +1395,8 @@ def macro_windows_sentence(cape_from: "date | None", cut: "list[str]",
 def _build_macro_section() -> dict:
     def _pct_str(series, val):
         try:
-            from src.prose_helpers import ordinal
-            return ordinal(percentile(series, val))
+            from src.prose_helpers import percentile_ordinal
+            return percentile_ordinal(percentile(series, val))
         except Exception:
             return "N/A"
 
@@ -1444,8 +1444,8 @@ def _build_macro_section() -> dict:
             _note = (f"{_regime}: no historical percentile is available to rank CAPE "
                      f"{cape_val:.1f}x against, so no valuation reading is drawn from it.")
         else:
-            from src.prose_helpers import ordinal
-            pct_str  = ordinal(_raw_pct)          # "{:.0f}th" printed "1th" (item 9)
+            from src.prose_helpers import percentile_ordinal
+            pct_str  = percentile_ordinal(_raw_pct)   # "{:.0f}th" printed "1th" (item 9)
             pct_int  = int(round(_raw_pct))
             _regime = _cape_regime(pct_int)
             _note = f"{_regime} vs. history ({pct_str})."

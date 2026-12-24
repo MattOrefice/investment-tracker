@@ -142,7 +142,7 @@ def cape_valuation_sentence(value: float, as_of: str, pct: float,
     I06), stated beside the month it describes.
     """
     s = (f"US equity valuations are {percentile_label(pct)}: CAPE is {value:.1f} as of "
-         f"{as_of}{f' ({read})' if read else ''}, the {ordinal(pct)} percentile of the "
+         f"{as_of}{f' ({read})' if read else ''}, the {percentile_ordinal(pct)} percentile of the "
          f"Shiller record")
     if not earlier_years:
         return s + ", above every earlier reading."

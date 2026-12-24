@@ -577,20 +577,13 @@ def test_interpret_rolling_correlation_branches():
     assert "bond sleeves decouple" in high
     # The blended-average line itself must NOT be the thing claimed to hit +1.
     assert "spikes toward +1" not in high
-    assert "100th percentile" in high    # macro.percentile: all 5 obs <= 0.80
-    assert _ord(macro_percentile(hist, 0.80)) + " percentile" in high
+    assert macro_percentile(hist, 0.80) == 100.0       # all five readings are at or below it
+    assert "the 99th percentile" in high               # "100th" until December 2026
 
     low = ae.interpret_rolling_correlation(0.15, hist)
     assert "strong" in low
     assert "diversif" in low
     assert "20th percentile" in low      # only 0.1 <= 0.15 → 1/5
-
-
-def _ord(n):
-    n = int(round(n))
-    if 11 <= (n % 100) <= 13:
-        return f"{n}th"
-    return f"{n}{['th', 'st', 'nd', 'rd', 'th'][min(n % 10, 4)]}"
 
 
 # ── Phase 31: live-fetch (deselected by default) ────────────────────────────────

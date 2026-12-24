@@ -13,6 +13,7 @@ import pandas as pd
 
 from src.macro import FREDStillFetching, classify_regime, get_series
 from src.prices import get_prices, total_return_series
+from src.prose_helpers import percentile_ordinal
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
@@ -1120,14 +1121,6 @@ def equity_sleeve_names() -> list[str]:
     return [s for s in sleeve_names() if s not in BOND_SLEEVES and s != "Real Assets"]
 
 
-def _ordinal(n: float) -> str:
-    """Format a percentile as an ordinal, e.g. 58 -> '58th'."""
-    n = int(round(n))
-    if 11 <= (n % 100) <= 13:
-        return f"{n}th"
-    return f"{n}{['th', 'st', 'nd', 'rd', 'th'][min(n % 10, 4)]}"
-
-
 def _pairwise_rolling_frame(returns_df: pd.DataFrame, window: int) -> pd.DataFrame:
     """
     DataFrame of every off-diagonal pairwise rolling correlation, one column per
@@ -1272,7 +1265,7 @@ def interpret_rolling_correlation(current_value: float, history_series: pd.Serie
     # no-history clause below subsumes what "since the sample start" used to admit.
     # Keeping a dead honest fallback beside a deleted dishonest one would leave the
     # same latency this change exists to remove.
-    rank = (f"the {_ordinal(pct)} percentile of its history since "
+    rank = (f"the {percentile_ordinal(pct)} percentile of its history since "
             f"{hist.index.min().year}"
             if pct is not None else
             "with no history available to rank it against")
@@ -1280,11 +1273,10 @@ def interpret_rolling_correlation(current_value: float, history_series: pd.Serie
     return (
         f"Average pairwise sleeve correlation is currently ρ ≈ {current_value:+.2f}, "
         f"{rank}. Cross-sleeve "
-        f"diversification is {level}. In stress episodes the equity sleeves converge toward "
-        "+1, and diversification among equity styles evaporates in a crash. The blended average "
-        "stays lower only because the bond sleeves decouple from equities, which is the "
-        "diversification the fixed-income allocation is there to provide. Correlations are "
-        "non-stationary and tend to rise when diversification is most needed."
+        f"diversification is {level}. In stress the equity sleeves converge toward +1, so "
+        "diversification among equity styles shrinks when it is most needed. The average stays "
+        "lower than that only while the bond sleeves decouple from equities, which is what the "
+        "fixed-income allocation is there for."
     )
 
 
