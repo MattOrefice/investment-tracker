@@ -97,7 +97,7 @@ def test_quarterly_snapshot_renders_when_quarter_reportable(performance_app: App
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
     markdowns = [m.value for m in performance_app.markdown]
-    assert any("Quarterly report:" in m and "(locked)" in m for m in markdowns), (
+    assert any("Quarterly Report:" in m and "(locked)" in m for m in markdowns), (
         f"Section 1a '(locked)' quarterly header missing — demo path regressed. "
         f"Markdown headers: {[m for m in markdowns if 'Quarterly' in m]}"
     )

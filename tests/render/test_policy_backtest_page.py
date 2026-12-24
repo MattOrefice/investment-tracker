@@ -14,7 +14,7 @@ The page, top to bottom:
     named in the sleeve table rather than in the banner; after fund expenses, before
     trading costs and taxes, with the policy set knowing the period;
   * the title and a one-line subtitle naming the window once; five tiles for the policy;
-    "Return and risk" and "Against each comparison", with the summary read;
+    "Return and Risk" and "Against Each Comparison", with the summary read;
   * the growth, drawdown and rolling charts, one height and one palette, the policy's
     stress episodes shaded on each; the episode table; each chart's read;
   * the calendar years as a grouped bar chart and a full-height table with the policy's
@@ -276,9 +276,9 @@ def test_no_section_heading_holds_hypothetical_and_no_caption_opens_bare(page):
     at = page.at
     headings = [h.value for h in at.subheader] + [e.label for e in at.expander]
     assert headings == [
-        "Return and risk", "Against each comparison", "Growth", "Drawdowns",
-        "Rolling 5-year returns", "Calendar years", "Sleeve weights over time",
-        "Sleeves on their own", "Sleeves, funds and proxies", "The data", "Sources",
+        "Return and Risk", "Against Each Comparison", "Growth", "Drawdowns",
+        "Rolling 5-Year Returns", "Calendar Years", "Sleeve Weights Over Time",
+        "Sleeves on Their Own", "Sleeves, Funds, and Proxies", "The Data", "Sources",
         "Method"]
     assert not [h for h in headings if "hypothetical" in h.lower()]
     assert not [c.value for c in at.caption if re.match(r"Hypothetical\.", c.value)]
@@ -456,13 +456,13 @@ def test_the_reads_sit_under_what_they_read(page):
     heading = {h.value: next(i for i, n in enumerate(shown)
                              if n.type == "subheader" and n.value == h.value)
                for h in page.at.subheader}
-    assert heading["Against each comparison"] < position["summary_read"] < heading["Growth"]
+    assert heading["Against Each Comparison"] < position["summary_read"] < heading["Growth"]
     assert heading["Growth"] < position["growth_read"] < heading["Drawdowns"]
-    assert heading["Drawdowns"] < position["drawdown_read"] < heading["Rolling 5-year returns"]
-    assert heading["Rolling 5-year returns"] < position["rolling_read"] < heading["Calendar years"]
-    assert heading["Calendar years"] < position["calendar_read"] < heading["Sleeve weights over time"]
-    assert heading["Sleeve weights over time"] < position["rebalance_read"] < heading[
-        "Sleeves on their own"], order
+    assert heading["Drawdowns"] < position["drawdown_read"] < heading["Rolling 5-Year Returns"]
+    assert heading["Rolling 5-Year Returns"] < position["rolling_read"] < heading["Calendar Years"]
+    assert heading["Calendar Years"] < position["calendar_read"] < heading["Sleeve Weights Over Time"]
+    assert heading["Sleeve Weights Over Time"] < position["rebalance_read"] < heading[
+        "Sleeves on Their Own"], order
 
 
 # ── The charts ───────────────────────────────────────────────────────────────
@@ -765,7 +765,7 @@ def test_sources_and_method_are_expanders_under_the_sleeve_table_and_the_data_is
     assert any(l.startswith(f"- **{spec['bill']['series']}**") for l in sources)
     shown = _elements(at)
     last_heading = [n for n in shown if n.type == "subheader"][-1]
-    assert last_heading.value == "The data"
+    assert last_heading.value == "The Data"
     last = _month(bt.returns.index[-1])
     assert any(f"which runs through {last};" in c.value and f"`{pb.REFRESH_COMMAND}`" in c.value
                for c in at.caption)

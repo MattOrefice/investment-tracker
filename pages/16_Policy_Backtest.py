@@ -23,7 +23,7 @@ from src import policy_backtest as pb
 from src.benchmarks import naive_60_40_label, naive_60_40_legs
 from src.config import IS_DEMO
 from src.prose_helpers import and_list, escape_md
-from src.ui_helpers import render_footer, render_page_header
+from src.ui_helpers import jump_links, render_footer, render_page_header
 render_page_header()
 
 # The app's three-series palette and dashes (pages/2_Performance.py), so a line's
@@ -183,6 +183,10 @@ with col:
     st.title("Policy Backtest (hypothetical)")
     st.caption(f"This book's SAA policy beside the {_SERIES_LABEL[pb.SP500]} and the "
                f"{_SERIES_LABEL[pb.SIXTY_FORTY]}, {WINDOW}; the tiles are the policy's.")
+    jump_links("Return and Risk", "Against Each Comparison", "Growth", "Drawdowns",
+               f"Rolling {pb.rolling_label().title()} Returns", "Calendar Years",
+               "Sleeve Weights Over Time", "Sleeves on Their Own",
+               "Sleeves, Funds, and Proxies", "The Data")
 
     # ── The policy in five tiles ─────────────────────────────────────────────
     vol, sharpe = POLICY_STATS.annual_volatility, POLICY_STATS.sharpe
@@ -194,7 +198,7 @@ with col:
     tiles[4].metric(f"\\${pb.GROWTH_OF:,} became", pb.money(POLICY_STATS.ending_value))
 
     # ── Return and risk ──────────────────────────────────────────────────────
-    st.subheader("Return and risk")
+    st.subheader("Return and Risk")
     rows = []
     for name, s in bt.statistics.items():
         rows.append({
@@ -225,7 +229,7 @@ with col:
     )
 
     # ── Against each comparison ──────────────────────────────────────────────
-    st.subheader("Against each comparison")
+    st.subheader("Against Each Comparison")
 
     def _ratio(x, as_pct: bool = False) -> str:
         if x is None:
@@ -302,7 +306,7 @@ with col:
 
     # ── Rolling returns ──────────────────────────────────────────────────────
     label = pb.rolling_label()
-    st.subheader(f"Rolling {label} returns")
+    st.subheader(f"Rolling {label.title()} Returns")
     if bt.rolling.windows:
         rolling = {n: pb.rolling_annual(bt.returns[n]) * 100 for n in bt.returns.columns}
         fig = _chart(f"Rolling {label} annualized return, hypothetical", rolling, SPAN)
@@ -312,7 +316,7 @@ with col:
     st.markdown(escape_md(pb.rolling_read(bt)))
 
     # ── Calendar years ───────────────────────────────────────────────────────
-    st.subheader("Calendar years")
+    st.subheader("Calendar Years")
     years = list(POLICY_STATS.calendar_years)
     partial = set(POLICY_STATS.partial_years)
     fig = go.Figure()
@@ -369,7 +373,7 @@ with col:
     st.markdown(escape_md(pb.calendar_read(bt)))
 
     # ── Sleeve weights over time ─────────────────────────────────────────────
-    st.subheader("Sleeve weights over time")
+    st.subheader("Sleeve Weights Over Time")
     starts = bt.simulation.start_weights
     weights = pd.DataFrame({s.name: starts[[f"{s.name}/{f}" for f, _w in s.mix]].sum(axis=1)
                             for s in bt.sleeves})
@@ -418,7 +422,7 @@ with col:
     st.markdown(escape_md(pb.rebalance_read(bt)))
 
     # ── Sleeves on their own ─────────────────────────────────────────────────
-    st.subheader("Sleeves on their own")
+    st.subheader("Sleeves on Their Own")
     st.table(pd.DataFrame([{
         "Sleeve": name,
         "Annualized return": pb.pct(s.annual_return),
@@ -437,7 +441,7 @@ with col:
     )
 
     # ── Sleeves, funds and proxies ───────────────────────────────────────────
-    st.subheader("Sleeves, funds and proxies")
+    st.subheader("Sleeves, Funds, and Proxies")
     sleeve_rows, splices = [], []
     for s in bt.sleeves:
         for fund, share in s.mix:
@@ -538,7 +542,7 @@ with col:
             st.markdown(f"- {note}")
 
     # ── The data ─────────────────────────────────────────────────────────────
-    st.subheader("The data")
+    st.subheader("The Data")
     st.caption(
         f"The results are computed from data/backtest/monthly_returns.csv, which runs "
         f"through {pb.month_name(LAST)}; data/backtest/series.json names each proxy. "

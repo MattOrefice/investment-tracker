@@ -375,7 +375,7 @@ with col:
         st.cache_data.clear()
         st.rerun()
 
-    jump_links("At a glance", "Growth", "Inflation & Real Rates",
+    jump_links("At a Glance", "Growth", "Inflation & Real Rates",
                "Monetary Policy & Rate Volatility", "Credit", "Financial Conditions",
                "Valuation", "Cross-Asset Performance", "Sector Leadership", "Factor Regime")
 
@@ -706,7 +706,7 @@ with col:
     # ── At a glance: every panel's reading in one table ───────────────────────
     # Drawn here with its rows waiting, so nothing below moves when they fill, and
     # filled at the end of the page from what the panels printed.
-    st.markdown("### At a glance")
+    st.markdown("### At a Glance")
     _glance = {name: {"Indicator": name, "Latest": "…", "Percentile": "…",
                       "Ranked within": "…", "As of": "…", "Section": section}
                for section, names in _GLANCE.items() for name in names}

@@ -103,7 +103,7 @@ with col:
             "window are shown so the estimates can be judged in context."
         )
 
-    st.subheader("Factor decomposition")
+    st.subheader("Factor Decomposition")
 
     inception = get_inception_date(account_id=get_portfolio_account_id())
     end_date  = today_et().isoformat()
@@ -136,7 +136,7 @@ with col:
         #  Section 3 — Risk contribution (Euler / marginal-contribution-to-risk)
         # ══════════════════════════════════════════════════════════════════════════
         st.divider()
-        st.subheader("Risk contribution")
+        st.subheader("Risk Contribution")
         st.caption(
             "Total policy volatility decomposed into each sleeve's contribution: "
             "risk share beside capital share, because correlation makes them differ."
@@ -269,7 +269,7 @@ with col:
             "with the rest of the app's treatment of short histories."
         )
         st.divider()
-        st.subheader("Scenario stress test")
+        st.subheader("Scenario Stress Test")
         _scn_empty = run_scenarios(result)  # inherits the insufficient-history state
         st.info(scenario_insufficient_history_message(_scn_empty["n"], _scn_empty["min_obs"]))
         # Risk contribution runs on PRICES, not the factor cache, so the
@@ -346,7 +346,7 @@ with col:
     #  Section 2 — Scenario stress test (consumes the Phase 1 betas above)
     # ══════════════════════════════════════════════════════════════════════════
     st.divider()
-    st.subheader("Scenario stress test")
+    st.subheader("Scenario Stress Test")
     st.caption(
         "Estimated instantaneous portfolio impact under five factor shocks, "
         "applying the betas above to duration-translated factor moves."

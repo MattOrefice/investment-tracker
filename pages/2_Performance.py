@@ -64,8 +64,8 @@ from src.tax_lots import open_lot_cost_basis
 from src.returns import clamped_period_bounds, period_bounds, period_return, period_window_predates_inception, twr_index
 from src.positioning import get_effective_duration, live_duration_sources
 from src.rebalance import compute_drift
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account)
+from src.ui_helpers import (demo_portfolio_phrase, jump_links, render_footer,
+                            render_page_header, require_portfolio_account)
 render_page_header()
 
 # The naive benchmark's labels derive from its weights (#406 item 10).
@@ -264,6 +264,7 @@ with col:
     # inception day count is measured to the settled anchor C, which is only
     # known after the price frontier is resolved below.
     _asof_slot = st.empty()
+    _links_slot = st.empty()
 
     # Load data
     with st.spinner("Loading performance data…"):
@@ -409,6 +410,10 @@ with col:
             "to begin tracking returns and attribution."
         )
         st.stop()
+    with _links_slot:            # every section below renders from here on
+        jump_links("Since Inception", "Period Returns", "Risk-Adjusted Metrics",
+                   "Cumulative Return Since Inception", "Two-Stage Attribution",
+                   "Drift Analysis", "Fixed Income Effective Duration")
 
     with st.spinner("Loading benchmark data…"):
         # The benchmarks are drawn at the portfolio's starting value. With no value on
@@ -515,7 +520,7 @@ with col:
         # The most-recent completed quarter entirely predates inception (the
         # portfolio did not exist during it). Render the empty state instead of
         # an all-zero "locked" report for a span that precedes the portfolio.
-        st.markdown("### Quarterly report")
+        st.markdown("### Quarterly Report")
         st.info(NO_COMPLETED_QUARTER)
     else:
         _q_start, _q_end, _q_label = _q_rep
@@ -526,7 +531,7 @@ with col:
         # page and the report cannot disagree (#383). These tiles used to compute
         # the quarter from the live series under a "(locked)" heading: #371's
         # label-without-a-lock, one level up.
-        st.markdown(f"### Quarterly report: {_q_label} (locked)")
+        st.markdown(f"### Quarterly Report: {_q_label} (locked)")
         try:
             _qf = _load_locked_quarter(_q_label, _q_start.isoformat(), _q_end.isoformat())
         except LockCoverageError as _q_exc:
@@ -548,7 +553,7 @@ with col:
     # ──────────────────────────────────────────────────────────────────────
     # Section 1b — Since inception headline metrics
     # ──────────────────────────────────────────────────────────────────────
-    st.markdown("### Since inception")
+    st.markdown("### Since Inception")
     st.caption(
         f"Scope: {demo_portfolio_phrase()}." if IS_DEMO else
         f"Scope: **{_PORTFOLIO_ACCT['display_name']}**, the self-directed taxable "

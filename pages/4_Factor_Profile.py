@@ -9,9 +9,13 @@ st.set_page_config(page_title="Factor Profile", layout="wide")
 
 from src.asof import as_of_banner, data_vintage, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO
-from src.ui_helpers import render_footer, render_page_header, require_portfolio_account
+from src.ui_helpers import (jump_links, render_footer, render_page_header,
+                            require_portfolio_account)
 render_page_header()
 require_portfolio_account("Factor Profile")
+
+_TILT_HEADING = "International Tilt Sleeves: Fund vs Canada-Matched Control"
+_FI_HEADING = "Fixed Income Sleeve: TERM / CREDIT"
 
 from src.factors import (
     em_disclosure,
@@ -50,6 +54,7 @@ with col:
         "Daily excess returns since inception · Newey-West HAC standard errors"
     )
     st.caption(as_of_banner())
+    _links_slot = st.empty()
 
     # Committed factor-data staleness surface: the tracked Ken French files are
     # inputs refreshed only by tools/refresh_market_data.py; when a refresh
@@ -250,8 +255,15 @@ with col:
     _regressed += [(f"{e['sleeve']} ({e['fund']})", e["fund_result"])
                    for e in (tilt_results or {}).values() if e.get("fund_result") is not None]
     _regressed = [(name, r) for name, r in _regressed if not r.get("not_computed")]
+    with _links_slot:                    # the headings this book renders
+        jump_links(*(["Loadings at a Glance"] if len(_regressed) > 1 else []),
+                   *(results[k]["sleeve_label"] for k in _SLEEVE_ORDER
+                     if results.get(k) is not None),
+                   *([_TILT_HEADING] if any(e.get("fund_result") is not None
+                                            for e in (tilt_results or {}).values()) else []),
+                   _FI_HEADING)
     if len(_regressed) > 1:
-        st.subheader("Loadings at a glance")
+        st.subheader("Loadings at a Glance")
         st.dataframe(
             pd.DataFrame([{
                 "Sleeve": name,
@@ -331,7 +343,7 @@ with col:
         if v.get("fund_result") is not None
     }
     if _tilt_renderable:
-        st.subheader("International Tilt Sleeves: fund vs Canada-matched control")
+        st.subheader(_TILT_HEADING)
         st.caption(
             "Each developed-international tilt sleeve is regressed against the same "
             "Developed ex-US FF5 factors as VEA, and shown beside a passive control "
@@ -380,7 +392,7 @@ with col:
             st.divider()
 
     # ── FI sleeve — TERM / CREDIT regression ─────────────────────────────────
-    st.subheader("Fixed Income Sleeve: TERM / CREDIT")
+    st.subheader(_FI_HEADING)
     st.caption(
         "FI sleeve uses TERM and CREDIT factors; "
         "Carhart momentum supplement not applicable to a duration-driven sleeve."
