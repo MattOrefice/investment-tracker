@@ -200,10 +200,10 @@ def test_the_st_and_lt_tiles_are_net_and_sum_to_the_total(book):
     tiles = {m.label: m.value for m in at.metric}
     cents = {k: round(float(v.replace("$", "").replace(",", "").replace("+", "")
                             .replace("-", "-")) * 100) for k, v in tiles.items()
-             if k in ("Total Unrealized G/L", "ST Unrealized G/L", "LT Unrealized G/L")}
-    assert set(cents) == {"Total Unrealized G/L", "ST Unrealized G/L", "LT Unrealized G/L"}, tiles
-    assert cents["ST Unrealized G/L"] + cents["LT Unrealized G/L"] == cents["Total Unrealized G/L"]
-    assert cents["ST Unrealized G/L"] == round(m["unrealized_st_net"] * 100), "the net, not the gross"
+             if k in ("Total Unrealized G/L", "Short-Term G/L", "Long-Term G/L")}
+    assert set(cents) == {"Total Unrealized G/L", "Short-Term G/L", "Long-Term G/L"}, tiles
+    assert cents["Short-Term G/L"] + cents["Long-Term G/L"] == cents["Total Unrealized G/L"]
+    assert cents["Short-Term G/L"] == round(m["unrealized_st_net"] * 100), "the net, not the gross"
     assert "ST Unrealized Gain" not in tiles and "LT Unrealized Gain" not in tiles
 
 

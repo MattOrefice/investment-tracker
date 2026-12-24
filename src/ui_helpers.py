@@ -19,6 +19,12 @@ def table_height(rows: int) -> "str | int":
     return "content" if rows <= TABLE_ROWS_SHOWN else _ROW_PX * (TABLE_ROWS_SHOWN + 1) + 3
 
 
+def to_cents(table, *columns):
+    """``table`` with those dollar columns rounded to the cent, so a figure a fraction of a
+    cent below zero prints $0.00 and not -$0.00."""
+    return table.assign(**{c: table[c].round(2) + 0.0 for c in columns})
+
+
 # A dollar column with no cents: NumberColumn(**WHOLE_DOLLARS) over whole numbers, which
 # the caller rounds first, since the step drops a fraction rather than rounding it. A
 # printf format ("$%d") leaves out the commas and puts the minus after the sign.

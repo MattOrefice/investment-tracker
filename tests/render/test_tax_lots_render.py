@@ -134,9 +134,9 @@ def test_sleeve_summary_subtitle(tax_lots_app: AppTest) -> None:
         c.value for c in tax_lots_app.caption
         if hasattr(c, "value") and c.value
     )
-    assert "Tax-lot exposure aggregated by SAA sleeve" in all_captions, (
+    assert "The lots above by SAA sleeve" in all_captions, (
         "Sleeve Summary subtitle not found — Phase 49 Item C1 regression: "
-        "'Tax-lot exposure aggregated by SAA sleeve' must appear as a caption "
+        "'The lots above by SAA sleeve' must appear as a caption "
         "under the Sleeve Summary subheader."
     )
 
