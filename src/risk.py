@@ -800,8 +800,8 @@ def risk_contribution_methodology_notes() -> list[str]:
 
         "Inputs: sleeve returns are the SAA sleeve-benchmark series used across "
         "the Correlations and Asset Evaluation pages, through the last settled close. "
-        "The weights are the SAA targets, ex-cash, scaled to 100%. Actual drift from "
-        "target is small in this buy-and-hold book.",
+        "The weights are the SAA targets, ex-cash, scaled to 100%. The Performance page "
+        "shows how far the portfolio has drifted from them.",
 
         "Covariance: the realized sample covariance over the since-inception "
         "window, an estimate with estimation error concentrated in the "
