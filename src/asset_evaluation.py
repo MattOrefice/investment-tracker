@@ -1063,6 +1063,49 @@ def compute_regime_conditional_correlation(
 BOND_SLEEVES = ["Core Fixed Income", "TIPS"]
 
 
+# Fewer trading days than this in a regime and its correlation is read with that said.
+REGIME_FEW_DAYS = 250
+
+
+def regime_correlation_reading(table: pd.DataFrame) -> str:
+    """What the regime table shows, read from the table (``Regime``, ``Correlation``,
+    ``N Obs``). The paragraph was fixed text round live figures: it tied the recession
+    row to "the 2022 bear market", which the NBER did not date a recession, and called
+    late-cycle against mid-cycle the comparison by which Bitcoin's "diversification value
+    is fundamentally compromised", printed the same with late-cycle the lower of the two
+    (0.27 against 0.39, December 2026)."""
+    rows = {r["Regime"]: (float(r["Correlation"]), int(r["N Obs"]))
+            for _, r in table.iterrows() if not np.isnan(r["Correlation"])}
+    parts = []
+    if "Recession" in rows:
+        corr, days = rows["Recession"]
+        few = (f", over {days} trading days: too few to lean on" if days < REGIME_FEW_DAYS
+               else f", over {days} trading days")
+        parts.append(f"In recession, BTC's correlation with SPY was {fmt_corr(corr)}{few}.")
+    if "Late-cycle" in rows and "Mid-cycle" in rows:
+        late, mid = rows["Late-cycle"][0], rows["Mid-cycle"][0]
+        gap = round(late, 2) - round(mid, 2)
+        if gap > 0.05:
+            so = "so it moved more with equities as the cycle aged"
+        elif gap < -0.05:
+            so = "so it moved less with equities as the cycle aged"
+        else:
+            so = "about the same"
+        parts.append(f"It was {fmt_corr(late)} late in the cycle against {fmt_corr(mid)} "
+                     f"mid-cycle, {so}.")
+    if len(rows) > 1:
+        above = [name for name, (corr, _) in rows.items() if round(corr, 2) > 0]
+        if len(above) == len(rows):
+            parts.append(f"It was positive in every regime shown: Bitcoin has moved with "
+                         f"equities, not against them, in each phase since {SAMPLE_START[:4]}.")
+        elif above:
+            below = [n.lower() for n in rows if n not in above]
+            parts.append(f"It was not positive in every regime: {' and '.join(below)} "
+                         f"{'is' if len(below) == 1 else 'are'} the exception"
+                         f"{'' if len(below) == 1 else 's'}.")
+    return " ".join(parts)
+
+
 def equity_sleeve_names() -> list[str]:
     """Equity sleeves of the CURRENT book, resolved at call time.
 

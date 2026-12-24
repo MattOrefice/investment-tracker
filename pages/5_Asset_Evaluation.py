@@ -1029,42 +1029,9 @@ with col:
                 use_container_width=True,
             )
 
-            # Interpret regime table
-            rec_row  = regime_corr[regime_corr["Regime"] == "Recession"]
-            late_row = regime_corr[regime_corr["Regime"] == "Late-cycle"]
-            mid_row  = regime_corr[regime_corr["Regime"] == "Mid-cycle"]
-
-            rec_corr  = float(rec_row["Correlation"].iloc[0])  if not rec_row.empty  else float("nan")
-            late_corr = float(late_row["Correlation"].iloc[0]) if not late_row.empty else float("nan")
-            mid_corr  = float(mid_row["Correlation"].iloc[0])  if not mid_row.empty  else float("nan")
-
-            rec_note = ""
-            if not np.isnan(rec_corr):
-                if rec_corr > 0.4:
-                    rec_note = (
-                        f"During recession periods, BTC's correlation with SPY rises to {rec_corr:.2f}, "
-                        "consistent with the risk-off behavior observed during COVID-19 (2020) "
-                        "and the 2022 bear market. "
-                    )
-                else:
-                    rec_note = (
-                        f"During recession periods, BTC's correlation with SPY is {rec_corr:.2f}. "
-                    )
-
-            late_note = ""
-            if not np.isnan(late_corr) and not np.isnan(mid_corr):
-                late_note = (
-                    f"The late-cycle correlation ({_c(late_corr)}) against mid-cycle ({_c(mid_corr)}) "
-                    "is the key comparison: if Bitcoin behaves as a risk asset "
-                    "when the portfolio most needs a hedge, its diversification value "
-                    "is fundamentally compromised."
-                )
-
-            st.markdown(
-                rec_note + late_note
-                + " Regime-conditional analysis uses FRED USREC, T10Y2Y, and UNRATE data; "
-                "limited recession observations since 2018 may make the recession estimate noisy."
-            )
+            st.markdown(ae.regime_correlation_reading(regime_corr))
+            st.caption("Each day's regime is the Macro page classifier's: FRED USREC, T10Y2Y "
+                       "and UNRATE.")
 
     except Exception:
         st.info("Regime data unavailable: it requires a FRED API key.")
