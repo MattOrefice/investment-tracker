@@ -711,6 +711,8 @@ def _build_executive_summary(start_date: str, end_date: str) -> dict:
             "this summary states no valuation regime")
 
     period_label = _format_period_label(start_date, end_date)
+    # "in Q3 2026", but "from May 1, 2025 to Dec 22, 2026".
+    when = f"in {period_label}" if label_to_quarter_id(period_label) else f"from {period_label}"
 
     # A reference-benchmark gap (see src/benchmarks.py) can NaN-sentinel
     # alpha_sp_bps/alpha_bl_bps — "outperforming/underperforming by nan bps"
@@ -729,12 +731,12 @@ def _build_executive_summary(start_date: str, end_date: str) -> dict:
 
     if _unpriced is not None:
         narrative = [not_computed_sentence(
-            f"The portfolio's return in {period_label}", _unpriced,
+            f"The portfolio's return {when}", _unpriced,
             "this summary states no portfolio return and no comparison with a benchmark",
             reason=_unpriced.reason)]
     else:
         narrative = [
-            f"Portfolio returned {portfolio_twr*100:.2f}% in {period_label}, "
+            f"Portfolio returned {portfolio_twr*100:.2f}% {when}, "
             f"{sp_phrase} and {bl_phrase}.",
         ]
     if sp_gaps or bl_gaps:

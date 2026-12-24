@@ -341,15 +341,28 @@ with col:
                     f"{_r_qlabel.split()[0]}.pdf"
                 )
         else:
-            _dc1, _dc2 = st.columns(2)
-            with _dc1:
-                _r_start = str(st.date_input("Start date", value=date(2025, 1, 1), key="report_start"))
-            with _dc2:
-                _r_end   = str(st.date_input("End date",   value=today_et(),         key="report_end"))
-            _r_qlabel = None
-            _report_filename = (
-                f"Orefice_Portfolio_{_r_start.replace('-','')}_{_r_end.replace('-','')}.pdf"
-            )
+            # Between the portfolio's first day and the last settled close. The start
+            # date opened on January 1, 2025, before the portfolio existed: the report
+            # then compared its whole life with a longer benchmark window, and had no
+            # attribution to show.
+            _first_d, _last_d = date.fromisoformat(INCEPTION), date.fromisoformat(_C)
+            if _last_d <= _first_d:
+                st.info("A report needs at least two priced days.")
+                _can_generate = False
+            else:
+                _dc1, _dc2 = st.columns(2)
+                _r_start_d = _dc1.date_input("Start date", value=_first_d, min_value=_first_d,
+                                             max_value=_last_d, key="report_start")
+                _r_end_d = _dc2.date_input("End date", value=_last_d, min_value=_first_d,
+                                           max_value=_last_d, key="report_end")
+                if _r_end_d <= _r_start_d:
+                    st.info("Choose an end date after the start date.")
+                    _can_generate = False
+                _r_start, _r_end = _r_start_d.isoformat(), _r_end_d.isoformat()
+                _report_filename = (
+                    f"Orefice_Portfolio_{_r_start.replace('-', '')}_"
+                    f"{_r_end.replace('-', '')}.pdf"
+                )
 
         if _can_generate and st.button("Generate Report", type="primary", key="gen_report_btn"):
             with st.spinner("Generating the PDF; chart rendering takes about 30 seconds…"):

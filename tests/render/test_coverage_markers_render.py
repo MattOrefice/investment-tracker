@@ -476,7 +476,7 @@ def test_the_named_error_reaches_the_pdfs_sentences(tmp_path, monkeypatch):
     html = reports.generate_quarterly_report_bytes(start, end, is_demo=True).decode("utf-8")
     period = reports._format_period_label(start, end)
     for subject, consequence in (
-            (f"The portfolio's return in {period}",
+            (f"The portfolio's return from {period}",
              "this summary states no portfolio return and no comparison with a benchmark"),
             ("The portfolio's period returns and cumulative return",
              "no period return table or cumulative return chart is shown"),
