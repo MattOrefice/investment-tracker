@@ -443,7 +443,7 @@ with col:
     st.subheader("Endowment Context")
     st.markdown(
         f"This portfolio holds public markets only. At June 30, 2024, Yale had "
-        f"{alternatives_share(YALE):.0f}% of its investments in private equity, hedge funds "
+        f"{alternatives_share(YALE):.0f}% of its investments in private equity, hedge funds, "
         f"and real assets, and Princeton {alternatives_share(PRINCETON):.0f}%."
     )
 
@@ -470,6 +470,7 @@ with col:
             text=[f"{w:.0f}%" if w >= 6 else "" for w in weights],
             textposition="inside",
             insidetextanchor="middle",
+            textangle=0,
             textfont=dict(color="white", size=11),
             hovertemplate=f"%{{y}}<br>{cat}: %{{x:.1f}}%<extra></extra>",
         ))
@@ -480,6 +481,9 @@ with col:
         plot_bgcolor="white",
         margin=dict(l=0, r=0, t=4, b=4),
         showlegend=False,
+        # A figure that does not fit its segment is left to the hover: on a phone the small
+        # ones were turned on their sides.
+        uniformtext=dict(minsize=10, mode="hide"),
         xaxis=dict(range=[0, 100], ticksuffix="%", gridcolor="#EBEBEB", showgrid=True),
         yaxis=dict(showgrid=False, ticksuffix="  "),
     )
