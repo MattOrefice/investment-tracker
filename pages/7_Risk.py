@@ -334,14 +334,10 @@ with col:
 
     # ── Proxy disclosure ──────────────────────────────────────────────────────
     st.caption(
-        f"**Proxy disclosure.** {RATES_PROXY_DISCLOSURE} {CREDIT_PROXY_DISCLOSURE} "
-        "Both are tradeable ETF stand-ins for the academic term and credit premia, "
-        "disclosed as proxies."
+        f"**Proxies.** {RATES_PROXY_DISCLOSURE} {CREDIT_PROXY_DISCLOSURE} "
+        "Both are tradeable ETF stand-ins for the academic term and credit premia."
     )
 
-    st.divider()
-
-    # ── Methodology ───────────────────────────────────────────────────────────
     with st.expander("Methodology & Disclosure", expanded=False):
         for note in methodology_notes():
             st.markdown(f"- {note}")
@@ -379,31 +375,28 @@ with col:
     if scen.get("low_confidence"):
         st.warning(low_confidence_caveat(scen.get("n", result["n"])))
 
-    # Per-scenario cards: factor moves, the translation chain, and total P&L.
-    for s in scen["scenarios"]:
-        with st.container(border=True):
-            usd = f" &nbsp;·&nbsp; **{_usd(s['total_usd'])}**" if s["total_usd"] is not None else ""
-            st.markdown(f"**{s['name']}** &nbsp;·&nbsp; estimated impact **{s['total_pct'] * 100:+.2f}%**{usd}")
-            st.caption(s["summary"])
-            for leg in s["legs"]:
-                st.markdown(f"- {leg['chain']}")
-
-    # Summary comparison of the five scenarios.
-    st.markdown("**Scenario comparison**")
-    summary_rows = []
-    for s in scen["scenarios"]:
-        summary_rows.append({
-            "Scenario":            s["name"],
-            "Estimated impact":    f"{s['total_pct'] * 100:+.2f}%",
-            "Estimated $ impact":  (_usd(s["total_usd"]) if s["total_usd"] is not None else "—"),
-        })
-    st.dataframe(pd.DataFrame(summary_rows).set_index("Scenario"), height="content", width="stretch")
+    # The five side by side, then how each is built. The cards came first, so the
+    # comparison sat two screens below the heading.
+    st.dataframe(
+        pd.DataFrame([{
+            "Scenario":           s["name"],
+            "What moves":         ", ".join(leg["native"] for leg in s["legs"]),
+            "Estimated impact":   f"{s['total_pct'] * 100:+.2f}%",
+            "Estimated $ impact": _usd(s["total_usd"]) if s["total_usd"] is not None else "—",
+        } for s in scen["scenarios"]]).set_index("Scenario"),
+        height="content", width="stretch")
     st.caption(
-        "Risk-off is the diversification-works case: a flight-to-quality rate "
-        "rally offsets part of the equity loss. The 2022-style regime is the "
-        "diversification-fails case: rates and equity fall together and the "
-        "losses compound."
+        "In the risk-off case diversification works: a rate rally offsets part of the "
+        "equity loss. In the 2022-style case it fails: rates and equity fall together and "
+        "the losses compound."
     )
+    with st.expander("How each estimate is built", expanded=False):
+        for s in scen["scenarios"]:
+            usd = f" &nbsp;·&nbsp; **{_usd(s['total_usd'])}**" if s["total_usd"] is not None else ""
+            st.markdown(
+                f"**{s['name']}** &nbsp;·&nbsp; estimated impact "
+                f"**{s['total_pct'] * 100:+.2f}%**{usd}\n\n{s['summary']}\n\n"
+                + "\n".join(f"- {leg['chain']}" for leg in s["legs"]))
 
     with st.expander("Scenario methodology & disclosure", expanded=False):
         for note in scenario_methodology_notes(scen.get("durations")):

@@ -319,8 +319,8 @@ def methodology_notes() -> list[str]:
         "simultaneously: (R_p − RF) ~ α + β·Mkt-RF + β·SMB + β·HML + β·RATES + "
         "β·CREDIT. Because all five enter one regression, each beta is a marginal "
         "exposure: the loading on that factor controlling for the other four. "
-        "This is deliberately not five separate univariate regressions, which "
-        "would double-count exposure shared across correlated factors.",
+        "Five separate regressions would double-count exposure that correlated "
+        "factors share.",
 
         "Factors: Mkt-RF, SMB, and HML are Ken French US daily factors "
         "(Dartmouth), the same data path the sleeve regressions use. "
@@ -328,10 +328,9 @@ def methodology_notes() -> list[str]:
         "legs are ETF-based proxies, disclosed as such: tradeable stand-ins for "
         "the academic term and credit premia, not the academic series themselves.",
 
-        "Returns: the portfolio excess return reuses the settled-frontier-anchored "
-        "total-return series shown on the Performance page (portfolio total return "
-        "minus the Ken French US daily risk-free rate). A partial intraday "
-        "today-bar is never used as the right-edge anchor.",
+        "Returns: the total-return series the Performance page shows, less the Ken "
+        "French US daily risk-free rate. It ends at the last settled close, never at a "
+        "price from the middle of a trading day.",
 
         "Fit: R² is the share of the portfolio's return variance the five factors "
         "jointly explain; the residual (unexplained) share is 1 − R², the "
@@ -587,8 +586,7 @@ def scenario_methodology_notes(durations: Optional[dict] = None) -> list[str]:
         f"Duration assumptions: IEF duration ≈ {durations['rates']:g}y (the ETF "
         f"metadata's {_IEF_ENTRY['duration_measure']}, as of "
         f"{format_long_date(_IEF_ENTRY['as_of'])}) and HY spread duration ≈ "
-        f"{durations['credit']:g}y (HYG fact sheet, ~3–4y). Both are stated "
-        "assumptions, disclosed like the Phase 1 ETF-proxy disclosure.",
+        f"{durations['credit']:g}y (HYG fact sheet, ~3–4y). Both are assumptions.",
 
         "Curve shape: the rate shock is modeled as a parallel shift: a single "
         "duration point translating a uniform yield change across the curve. It "
@@ -801,10 +799,9 @@ def risk_contribution_methodology_notes() -> list[str]:
         "not 10% of the risk.",
 
         "Inputs: sleeve returns are the SAA sleeve-benchmark series used across "
-        "the Correlations and Asset Evaluation pages (single source), anchored on "
-        "the settled trading frontier. The weight vector is the SAA target "
-        "(policy) weights, ex-cash, normalized to 100%. Actual drift from target "
-        "is small in this buy-and-hold book.",
+        "the Correlations and Asset Evaluation pages, through the last settled close. "
+        "The weights are the SAA targets, ex-cash, scaled to 100%. Actual drift from "
+        "target is small in this buy-and-hold book.",
 
         "Covariance: the realized sample covariance over the since-inception "
         "window, an estimate with estimation error concentrated in the "

@@ -224,3 +224,18 @@ def test_both_short_render_both_empty_states(monkeypatch):
     assert not any("Policy / SAA volatility" in str(m.label) for m in at.metric)
     infos = " ".join(str(i.value) for i in at.info)
     assert "40" in infos, f"risk contribution's empty state must state ITS n (40): {infos}"
+
+
+def test_the_scenarios_open_with_their_comparison(risk_app: AppTest) -> None:
+    """The five cards came before the table that compares them, two screens below the
+    heading. The table leads and says what each scenario moves; the workings follow it."""
+    table = next((d.value for d in risk_app.dataframe if "What moves" in d.value.columns), None)
+    if table is None:
+        pytest.skip("history too short: the scenarios are not shown")
+    assert len(table) == 5
+    assert table.loc["2022-style regime (hedge inverts)", "What moves"] == (
+        "Rates +200bps, Equity -20%")
+    built = next(e for e in risk_app.expander if e.label == "How each estimate is built")
+    assert len(built.markdown) == 5
+    for block, (name, row) in zip(built.markdown, table.iterrows()):
+        assert block.value.startswith(f"**{name}**") and row["Estimated impact"] in block.value
