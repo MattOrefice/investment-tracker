@@ -159,3 +159,14 @@ def test_an_alpha_that_rounds_to_zero_reads_in_line(alpha, phrase):
 def test_in_line_is_a_declared_versus_benchmark_class():
     from src.prose_helpers import LABEL_CLASSES
     assert LABEL_CLASSES["versus_benchmark"] == ("out", "under", "in_line")
+
+
+def test_no_text_says_what_a_named_institution_uses():
+    """The report, the README and factors.py said two named institutions define alpha this
+    way, with no source (December 2026). The definition stands without them."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parent.parent
+    for path in ("README.md", "templates/quarterly_report.html", "src/factors.py",
+                 "docs/phase_11_diagnostic.md"):
+        text = (root / path).read_text(encoding="utf-8")
+        assert "PRINCO" not in text and "JPM IDD" not in text, path

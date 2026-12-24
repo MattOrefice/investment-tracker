@@ -213,7 +213,7 @@ ir = (ann_port - ann_bench) / tracking_error
 
 **Verdict: IR formula is internally consistent — no bug.** The formula uses geometric annualization for both port and bench returns, and the resulting active return equals IR × TE exactly (gap = 0 bps). IR = 2.75 is correct by the formula used.
 
-**Convention note:** The formula uses geometric annualization for the active return numerator, which is less common than arithmetic in institutional practice. CFA curriculum and PRINCO/JPM IDD convention uses arithmetic mean daily active × √252 for the IR numerator (the "annualized tracking contribution" form). Under that convention, IR would be 2.49% / 1.09% ≈ 2.28, not 2.75. The ~50 bps Jensen's gap between geometric and arithmetic annualization is expected given this portfolio's volatility regime.
+**Convention note:** The formula uses geometric annualization for the active return numerator, which is less common than arithmetic in institutional practice. The common alternative uses arithmetic mean daily active × √252 for the IR numerator (the "annualized tracking contribution" form). Under that convention, IR would be 2.49% / 1.09% ≈ 2.28, not 2.75. The ~50 bps Jensen's gap between geometric and arithmetic annualization is expected given this portfolio's volatility regime.
 
 **The 168 bps gap cited in the Phase 11 prompt** (IR × TE = 310 bps vs. annualized active 478 bps) reflects a different active return figure ("486 bps vs Custom Blended") that was computed using a different benchmark or a different TWR method at the time of the PDF. The current computed figures (geometric ann. active = 299 bps, arithmetic = 249 bps) are consistent with IR × TE = 299 bps. No formula bug detected at current state.
 

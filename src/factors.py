@@ -2045,8 +2045,7 @@ def _ols_benchmark(R_p_excess: pd.Series, factors: pd.DataFrame) -> dict:
     factors    : DataFrame with columns Bench-RF, HML, SMB, RMW, decimal
 
     The model is: R_p − RF ~ const + β_b*(R_b − RF) + β_hml*HML + β_smb*SMB + β_rmw*RMW
-    The intercept is "active return after controlling for benchmark beta and style tilts"
-    — the institutional alpha definition used by PRINCO, JPM IDD, and similar.
+    The intercept is the active return left after benchmark beta and style tilts.
 
     Alpha is annualized as alpha_daily * 252.
     Both HAC and plain OLS standard errors are returned.
