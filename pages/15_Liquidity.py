@@ -31,7 +31,8 @@ from src.household_data import load_latest_positions
 from src.household import exclude_non_household_positions
 from src.holdings import PortfolioAccountUnresolved, get_portfolio_account
 from src.liquidity import (
-    EARLY_WITHDRAWAL_PENALTY, build_liquidity_ladder, gain_tax_note,
+    EARLY_WITHDRAWAL_PENALTY, HSA_AGE, HSA_NONMEDICAL_PENALTY,
+    build_liquidity_ladder, gain_tax_note,
     residence_names, residence_tax_profile, tier_labels,
 )
 from src.location_config import ordinary_rate
@@ -478,6 +479,7 @@ with col:
 # ── Marginal cost-to-cash exhibit (Part 3) — derived from the same per-row columns ─
 # Marginal cost of each successive block (tier), cheapest-first: cost ÷ gross. Reuses
 # the ladder's Value + Cost-to-cash columns — no tax recomputation.
+_has_hsa = bool((ladder["tax_treatment"] == "hsa").any())
 with col:
     st.subheader("Marginal cost of the next dollar raised")
     _mc = ladder.groupby("tier").agg(gross=("value", "sum"), cost=("cost_to_cash", "sum")).sort_index()
@@ -500,9 +502,10 @@ with col:
     st.caption(
         f"Cost ÷ gross of each block, cheapest first: **Tier 1 ≈ {_p(1):.1f}%** → "
         f"**Tier 2 ≈ {_p(2):.1f}%** ({_gain_note}, on the embedded gain only) → "
-        f"**Tier 3 ≈ {_p(3):.1f}%** ({EARLY_WITHDRAWAL_PENALTY:.0%} penalty + ordinary on "
-        f"the whole withdrawal). You can raise ~{_d(_b1)} before touching a taxable gain, "
-        f"and ~{_d(_b2)} before touching retirement."
+        f"**Tier 3 ≈ {_p(3):.1f}%** ({EARLY_WITHDRAWAL_PENALTY:.0%} penalty"
+        + (f", {HSA_NONMEDICAL_PENALTY:.0%} in the HSA," if _has_hsa else "")
+        + f" + ordinary on the whole withdrawal). You can raise ~{_d(_b1)} before touching "
+        f"a taxable gain, and ~{_d(_b2)} before touching retirement."
     )
     st.divider()
 
@@ -515,7 +518,10 @@ with col:
             f"embedded gain ({_gain_note}), and a lot at a loss costs nothing "
             "and even harvests a deduction. Money in a Roth, either IRA, or the 401(k) "
             "is **locked**: a withdrawal before age 59½ triggers a **10% early-withdrawal "
-            "penalty plus ordinary income tax** on the amount taken.\n\n"
+            "penalty plus ordinary income tax** on the amount taken. An HSA pays for "
+            f"medical care free of tax at any age; for anything else before {HSA_AGE} it "
+            f"owes a **{HSA_NONMEDICAL_PENALTY:.0%} penalty plus ordinary income tax** "
+            "(IRC § 223(f)).\n\n"
             "**The three tiers.**\n"
             "- **Tier 1 — free / cheap.** Taxable holdings at a loss or a small gain, "
             "and taxable cash. Sell first: little or no tax.\n"
@@ -527,7 +533,9 @@ with col:
             "taken before 59½* — "
             "deliberately conservative. Your real cost is lower if you're over 59½, or "
             "(for a Roth) if you withdraw contributions first, which come out penalty- "
-            "and tax-free. Never treat the shown cost as exact — confirm with Fidelity.\n\n"
+            "and tax-free. An HSA sits here too, at its own "
+            f"{HSA_NONMEDICAL_PENALTY:.0%} penalty. "
+            "Never treat the shown cost as exact — confirm with Fidelity.\n\n"
             "**Why this matters for the IRA.** This is the mirror image of the Asset "
             "Location page, and the reason **not to over-fund the IRA if a house or car "
             "purchase is likely in the next 5–10 years.** Every dollar you shelter for "

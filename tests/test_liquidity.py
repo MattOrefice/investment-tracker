@@ -102,6 +102,28 @@ def test_liquidity_tiers_and_costs():
         )
 
 
+def test_an_hsa_is_priced_by_its_own_rule():
+    """It was priced as an IRA, at 10% until 59½. A withdrawal before 65 that is not spent
+    on medical care owes 20% and income tax (IRC § 223(f))."""
+    accounts = pd.DataFrame([
+        {"pseudonym": "hsa",  "tax_treatment": "hsa",             "display_name": "HSA"},
+        {"pseudonym": "trad", "tax_treatment": "traditional_ira", "display_name": "Trad IRA"},
+    ])
+    rows = [("hsa", "HFUND", 1000.0), ("trad", "TFUND", 1000.0), ("hsa", "Pending activity", 50.0)]
+    positions = pd.DataFrame([{"pseudonym": a, "symbol": s, "current_value": v,
+                               "total_gain_loss": float("nan"), "cost_basis_total": float("nan")}
+                              for a, s, v in rows])
+    lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE).set_index("symbol")
+    income_tax = ordinary_rate(SYNTHETIC_TAX_PROFILE)
+    assert lad.loc["HFUND", "cost_to_cash"] == pytest.approx(1000.0 * (0.20 + income_tax))
+    assert lad.loc["Pending activity", "cost_to_cash"] == pytest.approx(50.0 * (0.20 + income_tax))
+    assert lad.loc["TFUND", "cost_to_cash"] == pytest.approx(1000.0 * (0.10 + income_tax))
+    for symbol in ("HFUND", "Pending activity"):
+        assert "20% penalty" in lad.loc[symbol, "note"] and "medical care" in lad.loc[symbol, "note"]
+        assert "59½" not in lad.loc[symbol, "note"]
+    assert set(lad["tier"]) == {3}
+
+
 def test_liquidity_roth_basis_tranches():
     """Basis-aware Roth ordering (contributions first, then earnings) — NOT pro-rata.
     With a $1,500 basis on a $2,500 Roth and the owner under 59½: $1,500 becomes a

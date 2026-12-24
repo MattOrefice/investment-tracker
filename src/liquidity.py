@@ -27,8 +27,12 @@ from src.household import compute_embedded_gain
 from src.ingestion.fidelity import PENDING_ACTIVITY_LABEL, is_pending_activity
 from src.location_config import ordinary_rate, ltcg_rate
 
-# Early-withdrawal penalty on tax-advantaged accounts before age 59½.
+# Early-withdrawal penalty on IRAs and workplace plans before age 59½.
 EARLY_WITHDRAWAL_PENALTY: float = 0.10
+# An HSA has its own: 20% on a withdrawal before 65 that is not spent on medical care,
+# and none on one that is (IRC § 223(f)). It was priced as an IRA, at 10% until 59½.
+HSA_NONMEDICAL_PENALTY: float = 0.20
+HSA_AGE = 65
 # Embedded-gain % below which a taxable lot is "small gain" (Tier 1, minimal tax).
 SMALL_GAIN_PCT: float = 10.0
 
@@ -118,8 +122,9 @@ def build_liquidity_ladder(
       2  taxable with a meaningful embedded gain — the profile's long-term rate on the
          gain, its note naming the parts (gain_tax_note; ``tax_location`` names the
          state and local jurisdictions).
-      3  pre-tax IRA/401k (10% penalty + ordinary income on the whole withdrawal),
-         and the Roth EARNINGS tranche when the owner is under 59½ — locked.
+      3  pre-tax IRA/401k (10% penalty + ordinary income on the whole withdrawal), an
+         HSA (20% + ordinary income, unless it pays for medical care), and the Roth
+         EARNINGS tranche when the owner is under 59½ — locked.
 
     Roth IRA — basis-aware ordering, NOT pro-rata. The IRS Roth withdrawal order is
     contributions first (tax- and penalty-free at any age), then earnings (free only
@@ -146,6 +151,15 @@ def build_liquidity_ladder(
     ltcg = ltcg_rate(tax_profile)           # federal LTCG + state + local on gains
     penord = EARLY_WITHDRAWAL_PENALTY + ord_rate
     gain_note = gain_tax_note(tax_profile, tax_location)
+
+    def _locked(treatment: str) -> "tuple[float, str, str]":
+        """A pre-tax account's (cost as a share of the withdrawal, kind, why)."""
+        if treatment == "hsa":
+            return HSA_NONMEDICAL_PENALTY + ord_rate, "an HSA", (
+                f"{HSA_NONMEDICAL_PENALTY:.0%} penalty + ordinary income on a withdrawal "
+                f"before {HSA_AGE}, unless it pays for medical care")
+        return penord, "a pre-tax account", (
+            "10% penalty + ordinary income on the whole withdrawal if before 59½")
     eg, _ = compute_embedded_gain(positions_df)
 
     merged = (
@@ -172,9 +186,9 @@ def build_liquidity_ladder(
             if tt == "taxable":
                 tier, cost, note = 1, 0.0, "Pending activity — cash in this account, no tax"
             else:
-                tier, cost = 3, value * penord
-                note = ("Pending activity — cash in a pre-tax account: 10% penalty + "
-                        "ordinary income on the whole withdrawal if before 59½")
+                rate, kind, why = _locked(tt)
+                tier, cost = 3, value * rate
+                note = f"Pending activity — cash in {kind}: {why}"
             rows.append({
                 "symbol": PENDING_ACTIVITY_LABEL, "account": account, "tax_treatment": tt,
                 "value": round(value, 2), "embedded_gain": None, "tier": tier,
@@ -197,10 +211,10 @@ def build_liquidity_ladder(
                     tier, note = 2, f"Taxable with a meaningful gain — {gain_note}"
         else:
             # Pre-tax (Traditional IRA, 401(k)/workplace, HSA): LOCKED — the WHOLE
-            # withdrawal is penalized + ordinary-taxed if taken before 59½.
-            cost = value * penord
-            tier = 3
-            note = "Pre-tax — 10% penalty + ordinary income on the whole withdrawal if before 59½"
+            # withdrawal is penalized + ordinary-taxed if taken early.
+            rate, _kind, why = _locked(tt)
+            tier, cost = 3, value * rate
+            note = ("HSA — " if tt == "hsa" else "Pre-tax — ") + why
 
         rows.append({
             "symbol": r["symbol"],
