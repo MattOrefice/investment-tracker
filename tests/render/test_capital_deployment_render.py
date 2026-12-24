@@ -147,3 +147,17 @@ def test_holdings_last_priced_weeks_ago_are_sized_at_that_close(tmp_path, monkey
     finally:
         unpin_leftovers()
         st.cache_data.clear()
+
+
+def test_the_demo_opens_on_an_example_and_asks_for_no_cash_it_has_no_use_for() -> None:
+    """The page opened on two empty boxes. The demo now shows the split of an example
+    amount, and the corrective-cash box waits for a sleeve outside its band."""
+    from src.config import IS_DEMO
+    at = AppTest.from_file("pages/11_Capital_Deployment.py", default_timeout=300).run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    if IS_DEMO:
+        assert at.number_input(key="contrib_cash").value == 100.0
+        assert next(m for m in at.metric if m.label == "Total allocated").value == "$100.00"
+    asked = [n for n in at.number_input if n.key == "rebal_cash"]
+    outside = any("outside" in w.value for w in at.warning)
+    assert bool(asked) == outside, (asked, [w.value for w in at.warning])

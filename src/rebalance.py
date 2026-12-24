@@ -4,6 +4,7 @@ Pure functions only — no DB access. DB-backed helpers live in the page layer.
 """
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import pandas as pd
@@ -14,6 +15,25 @@ _CASH_SLEEVE = "Cash / SPAXX"
 _CASH_TICKER = "SPAXX"
 
 SUM_INVARIANT_TOLERANCE = 0.10
+
+
+def _to_the_cent(amounts: "list[float]") -> "list[float]":
+    """Each amount in whole cents, adding to the amounts' own total. Rounded one at a
+    time, the splits of an even sum came to a cent more or less than it, and the page
+    called the difference overallocated. Each is rounded down, and the cents left over go
+    to the amounts that lost the most."""
+    cents = [math.floor(a * 100 + 1e-6) for a in amounts]
+    left = round(sum(amounts) * 100) - sum(cents)
+    for i in sorted(range(len(amounts)), key=lambda i: cents[i] - amounts[i] * 100)[:left]:
+        cents[i] += 1
+    return [c / 100 for c in cents]
+
+
+def _place_to_the_cent(rows: "list[dict]") -> None:
+    """Set each row's dollars to the cent and its shares to match, in place."""
+    for row, dollars in zip(rows, _to_the_cent([r["Suggested $"] for r in rows])):
+        row["Suggested Shares"] = round(dollars / row.pop("_price"), 6)
+        row["Suggested $"] = dollars
 
 
 class UnpricedAllocationError(ValueError):
@@ -309,10 +329,12 @@ def suggest_buys(
                     "Ticker":           ticker,
                     "Sleeve":           sleeve,
                     "Price":            round(price, 2),
-                    "Suggested $":      round(per_ticker, 2),
-                    "Suggested Shares": round(per_ticker / price, 6),
+                    "Suggested $":      per_ticker,
+                    "Suggested Shares": None,
+                    "_price":           price,
                 }
             )
+    _place_to_the_cent(rows)
 
     # COMPLETENESS BACKSTOP: no allocated sleeve may be dropped silently.
     #
@@ -493,10 +515,12 @@ def suggest_contributions(
                     "Sleeve":           sleeve,
                     "Rationale":        rationale,
                     "Price":            round(price, 2),
-                    "Suggested $":      round(per_ticker, 2),
-                    "Suggested Shares": round(per_ticker / price, 6),
+                    "Suggested $":      per_ticker,
+                    "Suggested Shares": None,
+                    "_price":           price,
                 }
             )
+    _place_to_the_cent(rows)
 
     if rows:
         final_sum = sum(r["Suggested $"] for r in rows)
