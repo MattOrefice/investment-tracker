@@ -1801,8 +1801,11 @@ def intl_controls_note() -> str:
     )
 
 
-def build_intl_tilt_disclosure(entry: dict) -> list[str]:
+def build_intl_tilt_disclosure(entry: dict, same_as: "str | None" = None) -> list[str]:
     """Per-fund disclosure paragraphs for one international tilt sleeve.
+
+    ``same_as`` names an Avantis fund whose paragraphs the page has just printed: AVIV's
+    and AVDV's differ by one figure, so the second says what is the same and gives its own.
 
     ASYMMETRIC by design (`entry['disclosure']`):
       - IDHQ ('idhq') guards against reading the residual as skill — part of its
@@ -1844,6 +1847,15 @@ def build_intl_tilt_disclosure(entry: dict) -> list[str]:
 
     # Avantis funds (AVDV, AVIV) — the "not-Korea" side of the asymmetry.
     israel = entry.get("israel_pct") or "a few"
+    if same_as:
+        return [
+            f"**{fund}'s residual is read as {same_as}'s is.** It held no South Korea position "
+            f"in the same N-PORT disclosure ({_NPORT_ASOF}), and the {control} control ({cidx}) "
+            "leaves Korea out as well. The same sector bet, fees, dividend withholding, and "
+            "microcap tail account for most of what remains, and Avantis selects on value and "
+            f"profitability together here too. Israel is roughly {israel}% of this fund, so it "
+            "adds its own share to the residual.",
+        ]
     return [
         f"**The Korea explanation does not apply to {fund}.** As of the "
         f"Avantis N-PORT holdings disclosure for the period ending {_NPORT_ASOF}, the latest "
