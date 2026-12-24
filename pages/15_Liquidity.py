@@ -15,7 +15,7 @@ st.set_page_config(page_title="Liquidity", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header, table_height, wide_page
+from src.ui_helpers import WHOLE_DOLLARS, render_page_header, table_height, wide_page
 
 render_page_header()
 
@@ -168,17 +168,21 @@ _total_net = float(ladder["net_cash"].sum())
 
 with col:
     _c1, _c2, _c3 = st.columns(3)
-    _c1.metric("Tier 1 · taxable, minimal gains", f"${_t1g:,.0f}", f"net ${_t1n:,.0f} if sold", delta_color="off")
-    _c2.metric("Tier 2 · taxable with gains", f"${_t2g:,.0f}", f"net ${_t2n:,.0f} if sold", delta_color="off")
-    _c3.metric("Tier 3 · locked (retirement)", f"${_t3g:,.0f}", f"net ${_t3n:,.0f} if sold", delta_color="off")
+    # The net under each is a caption: in the delta slot it carried an up-arrow.
+    for _c, _label, _g, _n in (
+            (_c1, "Tier 1 · taxable, minimal gains", _t1g, _t1n),
+            (_c2, "Tier 2 · taxable with gains", _t2g, _t2n),
+            (_c3, "Tier 3 · locked (retirement)", _t3g, _t3n)):
+        _c.metric(_label, f"${_g:,.0f}")
+        _c.caption(f"Net {_d(_n)} if sold")
     # "Accessible now" is the genuinely-spendable number on a page titled "if you need
     # cash": Tier 1 + Tier 2, reached without the 10% early-withdrawal penalty. It
     # REUSES the tier totals above (_tier), so it can never disagree with them. Tier 3
     # (locked retirement) is deliberately excluded — the portfolio total is separate.
     _acc_gross, _acc_net = _t1g + _t2g, _t1n + _t2n
     _tc1, _tc2, _tc3 = st.columns(3)
-    _tc1.metric("Accessible now — no penalty (Tier 1 + Tier 2)", f"${_acc_gross:,.0f}",
-                f"net ${_acc_net:,.0f} after tax", delta_color="off")
+    _tc1.metric("Accessible now, no penalty (Tier 1 + Tier 2)", f"${_acc_gross:,.0f}")
+    _tc1.caption(f"Net {_d(_acc_net)} after tax")
     _tc2.metric("Total portfolio (gross)", f"${_total_gross:,.0f}")
     _tc3.metric("Total net if fully liquidated", f"${_total_net:,.0f}")
     st.caption(
@@ -303,11 +307,13 @@ with col:
                 "shares": "Shares", "value": "Value ($)", "cost_basis": "Cost basis ($)",
                 "realized_gain": "Est. realized gain/loss ($)"})
             st.dataframe(
-                _pk.style.format({"Shares": "{:,.3f}", "Value ($)": "${:,.2f}",
-                                  "Cost basis ($)": "${:,.2f}",
-                                  "Est. realized gain/loss ($)": "${:,.2f}"}, na_rep="—"),
+                _pk,
                 height=table_height(len(_pk)),
-                width="stretch", hide_index=True,
+                width="stretch", hide_index=True, placeholder="—",
+                column_config={
+                    "Shares": st.column_config.NumberColumn(format="%.3f"),
+                    **{c: st.column_config.NumberColumn(format="dollar") for c in
+                       ("Value ($)", "Cost basis ($)", "Est. realized gain/loss ($)")}},
             )
             _m1, _m2 = st.columns(2)
             _m1.metric("Total raised", f"${plan.raised:,.2f}")
@@ -332,10 +338,11 @@ with col:
         st.dataframe(
             _ws.rename(columns={"account": "Account", "symbol": "Ticker",
                                 "value": "Value ($)", "loss": "Loss ($)",
-                                "also_held_in": "Also held in"})
-            .style.format({"Value ($)": "${:,.2f}", "Loss ($)": "${:,.2f}"}),
+                                "also_held_in": "Also held in"}),
             height="content",
-            width="stretch", hide_index=True,
+            width="stretch", hide_index=True, placeholder="—",
+            column_config={c: st.column_config.NumberColumn(format="dollar")
+                           for c in ("Value ($)", "Loss ($)")},
         )
         st.caption(
             "A wash sale occurs when you sell at a loss and, within "
@@ -370,12 +377,13 @@ with col:
             "before_pct": "Before", "after_pct": "After the plan"})
         _al["Change (pts)"] = _al["After the plan"] - _al["Before"]
         st.dataframe(
-            _al[["Class", "Policy target", "Before", "After the plan", "Change (pts)"]]
-            .style.format({"Policy target": "{:.1f}%", "Before": "{:.1f}%",
-                           "After the plan": "{:.1f}%", "Change (pts)": "{:+.1f}"},
-                          na_rep="—"),
+            _al[["Class", "Policy target", "Before", "After the plan", "Change (pts)"]],
             height="content",
-            width="stretch", hide_index=True,
+            width="stretch", hide_index=True, placeholder="—",
+            column_config={
+                **{c: st.column_config.NumberColumn(format="%.1f%%")
+                   for c in ("Policy target", "Before", "After the plan")},
+                "Change (pts)": st.column_config.NumberColumn(format="%+.1f")},
         )
         _held = set(positions_df["symbol"].astype(str))
         _blends = sorted(set(compositions_df["fund_symbol"].astype(str)) & _held)
@@ -410,16 +418,18 @@ with col:
         "cumulative_net_cash": "Cumulative net cash ($)", "note": "Why",
     }
     _disp = _disp[list(_cols)].rename(columns=_cols)
-    _fmt = {c: "${:,.0f}" for c in ["Value ($)", "Embedded Gain ($)", "Cost to cash ($)",
-                                    "Net cash ($)", "Cumulative net cash ($)"]}
-    _fmt["Cost %"] = "{:.1f}%"          # Feature C — one decimal, no more 0% on small lots
-
-    _sty = (
-        _disp.style
-        .format(_fmt, na_rep="—")
-        .set_properties(subset=["Account"], **{"font-weight": "700"})   # Feature B — bold account
+    _dollars = ["Value ($)", "Embedded Gain ($)", "Cost to cash ($)", "Net cash ($)",
+                "Cumulative net cash ($)"]
+    st.dataframe(
+        _disp.assign(**{c: _disp[c].round(0) + 0.0 for c in _dollars}),     # never -$0
+        height=table_height(len(_disp)), width="stretch", hide_index=True, placeholder="—",
+        column_config={
+            **{c: st.column_config.NumberColumn(**WHOLE_DOLLARS) for c in _dollars},
+            "Cost %": st.column_config.NumberColumn(format="%.1f%%"),
+            # Wide enough for the longest account name and "Pending activity", both cut off.
+            "Account": st.column_config.TextColumn(width=225),
+            "Symbol": st.column_config.TextColumn(width=125)},
     )
-    st.dataframe(_sty, height=table_height(len(_disp)), width="stretch", hide_index=True)
     if (ladder["pending_netted"] > 0).any():
         st.caption(
             "Fidelity's **pending activity** line is cash in its account. A negative "

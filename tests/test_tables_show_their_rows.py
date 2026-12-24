@@ -48,6 +48,11 @@ def test_no_dollar_column_is_formatted_with_printf() -> None:
               if k.arg == "format" and isinstance(k.value, ast.Constant)
               and str(k.value.value).startswith("$%")]
     assert not printf, printf
+    # A Styler's "${:,.0f}" does the same: the Liquidity page's losses read "$-" and the figure.
+    styled = [f"{p.name}:{n.lineno}" for p in PAGES
+              for n in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+              if isinstance(n, ast.Constant) and str(n.value).startswith("${:")]
+    assert not styled, styled
 
 
 def test_a_text_column_of_figures_is_set_flush_right_and_words_are_not() -> None:
