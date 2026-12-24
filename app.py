@@ -14,7 +14,9 @@ st.set_page_config(
 from src.asof import as_of_banner, format_long_date
 from src.config import IS_DEMO
 from src.db import initialize_db
-from src.ui_helpers import render_footer, render_sidebar_footer, set_home_page
+from src.ui_helpers import (
+    render_footer, render_sidebar_footer, set_home_page, show_page_failure,
+)
 
 # Defined for BOTH branches: the render guard below reads it, and relying on `not
 # IS_DEMO` short-circuiting before an undefined name is a NameError waiting for anyone
@@ -433,6 +435,8 @@ nav = st.navigation(_page_groups, expanded=True)
 
 try:
     nav.run()
+except Exception as exc:
+    show_page_failure(exc)
 finally:
     # The personal book refreshes through each page's own reads: get_prices fetches
     # what lies past a ticker's newest stored close. After a load whose reads fetched,

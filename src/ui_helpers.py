@@ -1,4 +1,6 @@
 """Shared Streamlit UI helpers used across all pages."""
+import logging
+import os
 import re
 
 import streamlit as st
@@ -36,6 +38,22 @@ def render_footer() -> None:
     caption = render_build_caption()
     if caption:
         st.caption(caption)
+
+
+def show_page_failure(exc: Exception) -> None:
+    """What app.py does with an error a page did not handle. The public demo says so in a
+    sentence and logs the traceback: Streamlit's own box prints the traceback to the
+    visitor, or, on Community Cloud, directions to the app owner's logs, and the footer
+    below it is never drawn. The personal book raises, so its one reader sees what broke.
+
+    DEMO_HIDE_ERRORS=0 makes the demo raise too; the test suite sets it, so a page that
+    breaks still fails its test."""
+    from src.config import IS_DEMO
+    if not IS_DEMO or os.environ.get("DEMO_HIDE_ERRORS", "1") == "0":
+        raise exc
+    logging.error("a page failed in the demo", exc_info=exc)
+    st.error("This page did not finish loading. Reload it to try again, or open another "
+             "page from the menu.")
 
 
 # Where app.py leaves the Home page for the header to link to.

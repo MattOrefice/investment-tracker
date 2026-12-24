@@ -53,6 +53,11 @@ os.environ["DEMO_FRED_WARM"] = "0"
 # and write into it. Its own tests turn it on for themselves.
 os.environ["PRICE_GAP_REASK"] = "0"
 
+# The demo answers a page that breaks with a sentence and a line in its log
+# (src.ui_helpers.show_page_failure). Here the error is raised, so that every test that
+# asserts ``not at.exception`` still sees it; tests/test_page_failure.py turns it on.
+os.environ["DEMO_HIDE_ERRORS"] = "0"
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TRACKED-DB WRITE REDIRECT (GitHub #227)
 # ══════════════════════════════════════════════════════════════════════════════
