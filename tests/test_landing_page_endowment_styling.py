@@ -5,6 +5,7 @@ invariants introduced by the Phase 27 restyle.
 """
 from __future__ import annotations
 
+import ast
 import pathlib
 
 APP_PY = pathlib.Path(__file__).resolve().parent.parent / "app.py"
@@ -53,49 +54,56 @@ def test_navy_color_is_correct():
     )
 
 
-# ── Test 4: card description text unchanged ───────────────────────────────────
+# ── Test 4: the cards ─────────────────────────────────────────────────────────
+
+def _literal(name: str):
+    """app.py's module-level ``name = <literal>``."""
+    return next(ast.literal_eval(n.value) for n in ast.parse(_app_text()).body
+                if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == name)
+
+
+def _registered() -> "dict[str, list[str]]":
+    """The scripts app.py registers with st.Page, by the sidebar group each is in."""
+    groups = next(n.value for n in ast.parse(_app_text()).body
+                  if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "_page_groups")
+    return {key.value: [c.args[0].value for c in value.elts if isinstance(c, ast.Call)]
+            for key, value in zip(groups.keys, groups.values)}
+
+
+def test_every_page_has_a_card_in_its_sidebar_group():
+    """Six of the thirteen pages had a card, so Risk, Correlations, Research and the
+    Operations pages were found only by reading the sidebar (December 2026)."""
+    cards = {group: [script for script, _name, _text in cards]
+             for group, cards in _literal("_CARDS").items()}
+    assert cards == _registered()
+
+
+def test_no_card_is_cut_short():
+    """Each description was clamped to three lines and ended in "…" on a laptop."""
+    assert "-webkit-line-clamp" not in _app_text()
+
 
 def test_card_descriptions_unchanged():
-    """The six card body descriptions must match the Phase 36 locked text.
-
-    Phase 36 expanded from 4 to 6 cards (added Benchmark Attribution, Factor Profile)
-    and trimmed Asset Evaluation to one sentence.
-
-    Pins phrases unique to each card — would fail on revert to old copy.
-    """
-    src = _app_words()
-
-    # Migrated deliberately by the writing sweep (2026-09-25 audit, item 14): the
-    # phrases below are unique to the rewritten cards, so a revert to the Phase 36
-    # copy ("SAA is treated", "SAA-target-weighted blended benchmark", "mean-variance
-    # contribution analysis") fails here. The owner's review of the calibration (14a)
-    # restored the positive claim on the SAA card and the serial comma.
-    saa_phrase = "the bands set when rebalancing is warranted, and positions follow the targets."
-    perf_phrase = "blended SAA benchmark: summary, cumulative return chart, and Brinson-Fachler"
-    macro_phrase = "CAPE, ECY"
-    ae_phrase = "regime-conditional correlation with the SAA sleeves, and mean-variance contribution."
-    # New cards (Phase 36)
-    ba_phrase = "Newey-West HAC standard errors"
-    fp_phrase = "TERM/CREDIT decomposition"
-
-    assert saa_phrase in src, (
-        f"SAA card description changed — phrase not found: {saa_phrase!r}"
-    )
-    assert perf_phrase in src, (
-        f"Performance card description changed — phrase not found: {perf_phrase!r}"
-    )
-    assert macro_phrase in src, (
-        f"Macro card description changed — phrase not found: {macro_phrase!r}"
-    )
-    assert ae_phrase in src, (
-        f"Asset Evaluation card description changed — phrase not found: {ae_phrase!r}"
-    )
-    assert ba_phrase in src, (
-        f"Benchmark Attribution card missing — phrase not found: {ba_phrase!r}"
-    )
-    assert fp_phrase in src, (
-        f"Factor Profile card missing — phrase not found: {fp_phrase!r}"
-    )
+    """Migrated deliberately by the writing sweep (2026-09-25 audit, item 14), and with the
+    cards for the other seven pages (December 2026): phrases unique to the reviewed copy.
+    The owner's review of the calibration (14a) restored the positive claim on the SAA card
+    and the serial comma. The Factor Profile card no longer offers the equity style view,
+    withdrawn in #468."""
+    text = {script: text for cards in _literal("_CARDS").values() for script, _name, text in cards}
+    for script, phrase in {
+        "pages/1_SAA.py": "the bands set when rebalancing is warranted, and positions follow "
+                          "the targets.",
+        "pages/2_Performance.py": "blended SAA benchmark: summary, cumulative return chart, and "
+                                  "Brinson-Fachler",
+        "pages/3_Macro.py": "CAPE, ECY",
+        "pages/5_Asset_Evaluation.py": "regime-conditional correlation with the SAA sleeves, "
+                                       "and mean-variance contribution.",
+        "pages/6_Benchmark_Attribution.py": "Newey-West HAC standard errors",
+        "pages/4_Factor_Profile.py": "TERM/CREDIT decomposition",
+        "pages/16_Policy_Backtest.py": "Hypothetical:",
+    }.items():
+        assert phrase in text[script], (script, text[script])
+    assert "style and fixed-income duration views" not in " ".join(text.values())
 
 
 # ── Sleeve count derived, not hardcoded ───────────────────────────────────────
@@ -138,17 +146,6 @@ def test_sidebar_footer_call_still_present():
 
 
 # ── Phase 36 additions ────────────────────────────────────────────────────────
-
-def test_new_cards_route_to_correct_pages():
-    """Benchmark Attribution and Factor Profile cards must link to their page files. Pinned: Phase 36."""
-    src = _app_text()
-    assert "pages/6_Benchmark_Attribution.py" in src, (
-        "Benchmark Attribution page_link missing from landing page — Phase 36 regression"
-    )
-    assert "pages/4_Factor_Profile.py" in src, (
-        "Factor Profile page_link missing from landing page — Phase 36 regression"
-    )
-
 
 def test_intro_prose_positions_follow_the_policy():
     """The intro says positions follow the SAA, not the macro dashboard. Pinned: Phase 36

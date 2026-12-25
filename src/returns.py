@@ -1,4 +1,4 @@
-"""Time-weighted return calculations: daily-linked (GIPS) and Modified Dietz."""
+"""Time-weighted return calculations: daily-linked and Modified Dietz."""
 from datetime import date, timedelta
 from typing import Literal
 
@@ -84,7 +84,7 @@ def period_window_predates_inception(
 
 def twr_daily_linked(values: pd.Series, cashflows: pd.Series) -> float:
     """
-    Chain-linked daily TWR (GIPS-compliant).
+    Chain-linked daily TWR.
 
     For each day t: r_t = (V_t - V_{t-1} - CF_t) / V_{t-1}
     Cash flows are assumed to occur at the END of day t (after the day's market

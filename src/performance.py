@@ -199,9 +199,10 @@ def compute_risk_metrics(
     else:
         sortino = float("nan")
 
-    # Max drawdown (most negative peak-to-trough)
+    # Max drawdown (most negative peak-to-trough). The window's starting value, 1.0, is a
+    # peak too: left out, a window that opened with a fall lost that first day's loss.
     cum   = (1 + port_ret).cumprod()
-    peak  = cum.cummax()
+    peak  = cum.cummax().clip(lower=1.0)
     max_dd = float(((cum - peak) / peak).min())
 
     # Annualized portfolio volatility (std dev of daily returns * sqrt(252))
@@ -239,7 +240,7 @@ def compute_risk_metrics(
     else:
         bench_sortino = float("nan")
     bench_cum      = (1 + bench_ret).cumprod()
-    bench_peak     = bench_cum.cummax()
+    bench_peak     = bench_cum.cummax().clip(lower=1.0)
     bench_max_dd   = float(((bench_cum - bench_peak) / bench_peak).min())
     bench_ann_vol  = float(bench_ret.std(ddof=1)) * math.sqrt(252)
     bench_var_thr  = float(np.percentile(bench_ret, 5))

@@ -1,0 +1,64 @@
+"""Factor Profile's two comparisons are each one table (December 2026).
+
+The page had nine regressions in nine tables: a tilt fund and the control it is read
+against sat two screens apart, and no view held every sleeve. And AVIV's three paragraphs
+were printed again under AVDV with one figure changed.
+"""
+from __future__ import annotations
+
+import pytest
+from streamlit.testing.v1 import AppTest
+
+pytestmark = pytest.mark.usefixtures("frozen_book_module")
+FACTORS = ["Mkt-RF", "SMB", "HML", "RMW", "CMA"]
+
+
+@pytest.fixture(scope="module")
+def page(frozen_book_module) -> AppTest:
+    at = AppTest.from_file("pages/4_Factor_Profile.py", default_timeout=300).run()
+    assert not at.exception, at.exception
+    return at
+
+
+@pytest.fixture(scope="module")
+def tilts(frozen_book_module) -> dict:
+    from src.asof import today_et
+    from src.factors import run_intl_tilt_regressions
+    from src.holdings import get_inception_date, get_portfolio_account_id
+    return run_intl_tilt_regressions(
+        get_inception_date(account_id=get_portfolio_account_id()), today_et().isoformat())
+
+
+def test_the_summary_holds_every_equity_regression(page, tilts):
+    from src.factors import sig_marker
+    table = next(d.value for d in page.dataframe if "Residual (bps/yr)" in d.value.columns)
+    assert list(table.index) == [
+        "US Equity", "International Core", *(f"{e['sleeve']} ({e['fund']})" for e in tilts.values())]
+    for entry in tilts.values():
+        row, r = table.loc[f"{entry['sleeve']} ({entry['fund']})"], entry["fund_result"]
+        for f in FACTORS:
+            assert row[f] == f"{r['betas'][f]:+.2f}{sig_marker(r['p_values'][f])}"
+        assert row["Residual (bps/yr)"] == (
+            f"{r['alpha_annual_bps']:+.0f}{sig_marker(r['p_alpha'])}")
+
+
+def test_a_fund_and_its_control_share_a_table(page, tilts):
+    from src.factors import alpha_ci_str
+    assert len(tilts) == 3, "premise: the tilted book"
+    for entry in tilts.values():
+        fund, control = entry["fund"], f"{entry['control']} control"
+        table = next(d.value for d in page.dataframe if control in d.value.columns)
+        assert list(table.index) == ["Residual", *FACTORS]
+        for name, r in ((fund, entry["fund_result"]), (control, entry["control_result"])):
+            assert table.loc["Residual", name] == alpha_ci_str(r)
+            assert table.loc["HML", name] == f"{r['betas']['HML']:.3f}"
+            assert table.loc["HML", f"{name} t"] == f"{r['t_stats']['HML']:.2f}"
+    text = " ".join(m.value for m in page.markdown)
+    assert "(fund)" not in text, "a separate table for the fund"
+
+
+def test_the_second_avantis_fund_does_not_repeat_the_first(page):
+    text = [m.value for m in page.markdown]
+    assert sum("The Korea explanation does not apply to" in t for t in text) == 1
+    second = next(t for t in text if t.startswith("**AVDV's residual is read as AVIV's is.**"))
+    assert "roughly 4.5% of this fund" in second and "no South Korea position" in second

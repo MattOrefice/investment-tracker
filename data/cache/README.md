@@ -9,7 +9,7 @@ verification discipline. Refresh is a deliberate, committed, human step.
 | `ff_factors_us.csv` | tracked input, tool-refreshed | `tools/refresh_market_data.py` | Ken French daily FF5, US. Publication lags ~4-6 weeks; refresh monthly-ish. |
 | `ff_factors_developed_exus.csv` | tracked input, tool-refreshed | `tools/refresh_market_data.py` | Ken French daily FF5, Developed ex-US. |
 | `ff_umd_us.csv` | tracked input, tool-refreshed | `tools/refresh_market_data.py` | Ken French daily momentum (UMD). |
-| `ff_beme_breakpoints.csv` | **gitignored cache** | `src/factors.py` (auto) | The one pure-cache case: regenerated on demand, never committed. |
+| `ff_beme_breakpoints.csv` | tracked input, tool-refreshed | `tools/refresh_market_data.py` | Ken French NYSE book-to-market breakpoints, one row a year, formed each June. A gitignored cache the Macro page downloaded until December 2026. |
 
 Also governed by the same policy, outside this directory:
 `data/shiller_cape.csv` and `data/trailing_pe.csv` (tracked inputs, refreshed

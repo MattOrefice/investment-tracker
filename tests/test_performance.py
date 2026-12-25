@@ -43,6 +43,25 @@ def at_series_end(monkeypatch):
     unpin_leftovers()
 
 
+# ── Max drawdown ──────────────────────────────────────────────────────────────
+
+def test_a_window_that_opens_with_a_fall_counts_that_days_loss():
+    """The peak was taken over the values after the first return, so a window whose first
+    day was its worst reported no drawdown for it: 4% down, then flat, read 0.0%."""
+    returns = np.array([0.0, -0.04] + [0.001, -0.001] * 15)
+    pv = _make_series(returns)
+    m = compute_risk_metrics(pv, pv)
+    low = float((pv / pv.iloc[0]).min() - 1)
+    assert m["max_drawdown_pct"] == pytest.approx(low * 100) and low < -0.04
+    assert m["bench_max_drawdown_pct"] == pytest.approx(low * 100)
+
+
+def test_a_window_that_rises_first_keeps_its_drawdown():
+    returns = np.array([0.0, 0.05, -0.10] + [0.001, -0.0005] * 15)
+    m = compute_risk_metrics(_make_series(returns), _make_series(returns))
+    assert m["max_drawdown_pct"] == pytest.approx(-10.0)
+
+
 # ── VaR and CVaR unit tests ───────────────────────────────────────────────────
 
 def test_var_95_positive_loss():

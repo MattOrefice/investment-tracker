@@ -35,6 +35,7 @@ import pandas as pd
 from src.household import (
     compute_embedded_gain, compute_sleeve_by_account, sleeve_display_name,
 )
+from src.prose_helpers import and_list, escape_md
 
 # Distinguishes "argument omitted — resolve it" from an explicit None, which means
 # "known to be unknown". Both are meaningful for ordinary income, so they cannot
@@ -824,7 +825,10 @@ def _deploy_placeholders(state: "dict | None") -> dict:
     if state is None:
         return dict.fromkeys(_DEPLOY_PLACEHOLDER_KEYS)
     lg = state["largest"]
-    pct = lambda f: f"{f * 100:.1f}%"
+
+    def pct(f: float) -> str:
+        return f"{f * 100:.1f}%"
+
     return {
         "value_exact": f"${state['cash']:,.2f}",
         "deploy_floor": _fmt_dollars(state["floor"]),
@@ -1336,9 +1340,9 @@ class DragCoverage(NamedTuple):
     ``total`` covers only the rows whose income the model could size. The rest of the
     fields exist because pandas reads NaN as zero: ``reg["annual_benefit"].sum()``
     returns exactly this total whether the refused rows are present or absent, so the
-    bare sum is numerically right and silently incomplete. That is the same shape as
-    holdings.py:325 in a different column — a default nobody typed turning a partial
-    figure into one that renders as complete.
+    bare sum is numerically right and silently incomplete. That is the same shape as a
+    value series summed past a holding with no price (#188) — a default nobody typed
+    turning a partial figure into one that renders as complete.
 
     ``not_modelled_value`` is position market value, NOT a benefit: the whole point is
     that the benefit is unknown. It sizes what the total is blind to.
@@ -1374,7 +1378,7 @@ def format_drag_exclusion(coverage: DragCoverage) -> "str | None":
     """
     if not coverage.n_not_modelled:
         return None
-    names = _join_tickers(sorted(set(coverage.symbols)))
+    names = and_list(sorted(set(coverage.symbols)))
     return (
         f"Excludes {coverage.n_not_modelled} holding"
         f"{'' if coverage.n_not_modelled == 1 else 's'} "
@@ -1638,15 +1642,6 @@ def yield_assumption_note(register, *, today=None) -> str:
     return note
 
 
-def _join_tickers(tickers: list[str]) -> str:
-    """Grammatical join: "AVUV", "AVUV and IEMG", "AVUV, SPHQ, and IEMG"."""
-    if len(tickers) == 1:
-        return tickers[0]
-    if len(tickers) == 2:
-        return " and ".join(tickers)
-    return ", ".join(tickers[:-1]) + ", and " + tickers[-1]
-
-
 def deploy_targets_split(deploy_answer: dict) -> dict[str, str | None]:
     """The {deploy_targets}/{deploy_largest} placeholders for the deploy_roth_cash
     action line: the tickers the idle Roth cash buys, grammatically joined, and the
@@ -1661,7 +1656,7 @@ def deploy_targets_split(deploy_answer: dict) -> dict[str, str | None]:
         return {"deploy_targets": None, "deploy_largest": None}
     tickers = tbl["ticker"].tolist()
     largest = str(tbl.loc[tbl["dollar"].idxmax(), "ticker"])
-    return {"deploy_targets": _join_tickers(tickers), "deploy_largest": largest}
+    return {"deploy_targets": and_list(tickers), "deploy_largest": largest}
 
 
 def capital_gains_headroom(
@@ -2088,7 +2083,7 @@ def resolve_placeholders(
     # The municipal funds a book-bound group holds (bind_groups_to_book), named from
     # the book. An unbound group has none to name and resolves to None.
     muni = group.get("muni_symbols")
-    muni_symbols = _join_tickers(muni) if muni else None
+    muni_symbols = and_list(muni) if muni else None
     muni_sentence = (None if muni is None else
                      _MUNI_SENTENCE[len(muni) if len(muni) < 2 else "many"]
                      .format(muni_symbols=muni_symbols))
@@ -2157,15 +2152,6 @@ def render_prose(template: str, resolved: dict[str, str | None]) -> str:
             )
         return val
     return _PLACEHOLDER_RE.sub(_repl, template)
-
-
-def escape_md(text: str) -> str:
-    r"""Escape "$" as "\$" so Streamlit Markdown does not read it as a LaTeX math
-    delimiter. An unescaped "$" opens math mode and swallows following text (and
-    the "$" itself) into monospace — the visible bug where a "-$" figure rendered
-    as "- " and its digits, and a workplace-plan balance rendered without its
-    leading "$"."""
-    return text.replace("$", "\\$")
 
 
 def render_prose_md(template: str, resolved: dict[str, str | None]) -> str:
@@ -2291,7 +2277,7 @@ def resolve_caption(
     muni = group.get("muni_symbols")
     muni_caption = (None if muni is None else
                     _MUNI_CAPTION[len(muni) if len(muni) < 2 else "many"]
-                    .format(muni_symbols=_join_tickers(muni) if muni else ""))
+                    .format(muni_symbols=and_list(muni) if muni else ""))
     resolved = {
         "population_count": str(len(pop)) if not pop.empty else None,
         "population_value": _fmt_dollars(pop["current_value"].sum()) if not pop.empty else None,

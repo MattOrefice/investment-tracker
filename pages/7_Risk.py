@@ -14,7 +14,8 @@ import plotly.graph_objects as go
 
 st.set_page_config(page_title="Risk", layout="wide")
 
-from src.asof import as_of_banner
+from src.asof import as_of_banner, today_et
+from src.asset_evaluation import sleeves_left_out
 from src.config import get_demo_banner_text, IS_DEMO
 from src.factors import SIG_LEGEND, fmt_p, sig_marker
 from src.holdings import (UnpricedHoldingError, get_current_market_value, get_inception_date,
@@ -36,8 +37,8 @@ from src.risk import (
     scenario_insufficient_history_message,
     scenario_methodology_notes,
 )
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account)
+from src.ui_helpers import (demo_portfolio_phrase, figures_right, render_footer,
+                            render_page_header, require_portfolio_account)
 
 
 def _usd(v: float) -> str:
@@ -61,7 +62,7 @@ _FACTOR_LABEL = {
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Risk")
     st.caption(
@@ -79,6 +80,8 @@ with col:
     _asof_slot = st.empty()
     _asof_slot.caption(as_of_banner())
     st.divider()
+
+    st.subheader("Factor Decomposition")
 
     with st.expander("How to read this section", expanded=False):
         st.markdown(
@@ -103,10 +106,8 @@ with col:
             "window are shown so the estimates can be judged in context."
         )
 
-    st.subheader("Factor decomposition")
-
     inception = get_inception_date(account_id=get_portfolio_account_id())
-    end_date  = date.today().isoformat()
+    end_date  = today_et().isoformat()
 
     @st.cache_data(ttl=3600, show_spinner=False)
     def _get_decomposition(inception_date: str, end: str) -> dict:
@@ -136,7 +137,7 @@ with col:
         #  Section 3 — Risk contribution (Euler / marginal-contribution-to-risk)
         # ══════════════════════════════════════════════════════════════════════════
         st.divider()
-        st.subheader("Risk contribution")
+        st.subheader("Risk Contribution")
         st.caption(
             "Total policy volatility decomposed into each sleeve's contribution: "
             "risk share beside capital share, because correlation makes them differ."
@@ -162,6 +163,9 @@ with col:
         if rc["status"] == "insufficient_history":
             st.info(risk_contribution_insufficient_history_message(rc["n"], rc["min_obs"]))
         else:
+            if _left_out := sleeves_left_out([s["sleeve"] for s in rc["sleeves"]]):
+                st.warning(_left_out)
+
             # ── Low-confidence caveat on the [60, 120) observation band ───────────
             if rc.get("low_confidence"):
                 st.warning(risk_contribution_low_confidence_caveat(rc["n"]))
@@ -225,7 +229,9 @@ with col:
                     "Risk − Weight": f"{divergence:+.1f} pp",
                     "Sleeve vol":  f"{s['vol'] * 100:.1f}%",
                 })
-            st.dataframe(pd.DataFrame(rc_rows).set_index("Sleeve"), width="stretch")
+            _rc_table = pd.DataFrame(rc_rows).set_index("Sleeve")
+            st.dataframe(_rc_table, height="content", width="stretch",
+                         column_config=figures_right(_rc_table))
 
             # The Euler summation, surfaced as the correctness proof.
             _rc_sum_pct = sum(s["risk_pct"] for s in rc["sleeves"]) * 100
@@ -269,7 +275,7 @@ with col:
             "with the rest of the app's treatment of short histories."
         )
         st.divider()
-        st.subheader("Scenario stress test")
+        st.subheader("Scenario Stress Test")
         _scn_empty = run_scenarios(result)  # inherits the insufficient-history state
         st.info(scenario_insufficient_history_message(_scn_empty["n"], _scn_empty["min_obs"]))
         # Risk contribution runs on PRICES, not the factor cache, so the
@@ -301,9 +307,12 @@ with col:
             "Significance": sig_marker(p),
         })
 
+    _beta_table = pd.DataFrame(table_rows).set_index("Factor")
     st.dataframe(
-        pd.DataFrame(table_rows).set_index("Factor"),
+        _beta_table,
+        height="content",
         width="stretch",
+        column_config=figures_right(_beta_table),
     )
     st.caption(
         SIG_LEGEND + " &nbsp;|&nbsp; "
@@ -333,14 +342,10 @@ with col:
 
     # ── Proxy disclosure ──────────────────────────────────────────────────────
     st.caption(
-        f"**Proxy disclosure.** {RATES_PROXY_DISCLOSURE} {CREDIT_PROXY_DISCLOSURE} "
-        "Both are tradeable ETF stand-ins for the academic term and credit premia, "
-        "disclosed as proxies."
+        f"**Proxies.** {RATES_PROXY_DISCLOSURE} {CREDIT_PROXY_DISCLOSURE} "
+        "Both are tradeable ETF stand-ins for the academic term and credit premia."
     )
 
-    st.divider()
-
-    # ── Methodology ───────────────────────────────────────────────────────────
     with st.expander("Methodology & Disclosure", expanded=False):
         for note in methodology_notes():
             st.markdown(f"- {note}")
@@ -349,7 +354,7 @@ with col:
     #  Section 2 — Scenario stress test (consumes the Phase 1 betas above)
     # ══════════════════════════════════════════════════════════════════════════
     st.divider()
-    st.subheader("Scenario stress test")
+    st.subheader("Scenario Stress Test")
     st.caption(
         "Estimated instantaneous portfolio impact under five factor shocks, "
         "applying the betas above to duration-translated factor moves."
@@ -378,31 +383,28 @@ with col:
     if scen.get("low_confidence"):
         st.warning(low_confidence_caveat(scen.get("n", result["n"])))
 
-    # Per-scenario cards: factor moves, the translation chain, and total P&L.
-    for s in scen["scenarios"]:
-        with st.container(border=True):
-            usd = f" &nbsp;·&nbsp; **{_usd(s['total_usd'])}**" if s["total_usd"] is not None else ""
-            st.markdown(f"**{s['name']}** &nbsp;·&nbsp; estimated impact **{s['total_pct'] * 100:+.2f}%**{usd}")
-            st.caption(s["summary"])
-            for leg in s["legs"]:
-                st.markdown(f"- {leg['chain']}")
-
-    # Summary comparison of the five scenarios.
-    st.markdown("**Scenario comparison**")
-    summary_rows = []
-    for s in scen["scenarios"]:
-        summary_rows.append({
-            "Scenario":            s["name"],
-            "Estimated impact":    f"{s['total_pct'] * 100:+.2f}%",
-            "Estimated $ impact":  (_usd(s["total_usd"]) if s["total_usd"] is not None else "—"),
-        })
-    st.dataframe(pd.DataFrame(summary_rows).set_index("Scenario"), width="stretch")
+    # The five side by side, then how each is built. The cards came first, so the
+    # comparison sat two screens below the heading.
+    _scenario_table = pd.DataFrame([{
+        "Scenario":           s["name"],
+        "What moves":         ", ".join(leg["native"] for leg in s["legs"]),
+        "Estimated impact":   f"{s['total_pct'] * 100:+.2f}%",
+        "Estimated $ impact": _usd(s["total_usd"]) if s["total_usd"] is not None else "—",
+    } for s in scen["scenarios"]]).set_index("Scenario")
+    st.dataframe(_scenario_table, height="content", width="stretch",
+                 column_config=figures_right(_scenario_table))
     st.caption(
-        "Risk-off is the diversification-works case: a flight-to-quality rate "
-        "rally offsets part of the equity loss. The 2022-style regime is the "
-        "diversification-fails case: rates and equity fall together and the "
-        "losses compound."
+        "In the risk-off case diversification works: a rate rally offsets part of the "
+        "equity loss. In the 2022-style case it fails: rates and equity fall together and "
+        "the losses compound."
     )
+    with st.expander("How each estimate is built", expanded=False):
+        for s in scen["scenarios"]:
+            usd = f" &nbsp;·&nbsp; **{_usd(s['total_usd'])}**" if s["total_usd"] is not None else ""
+            st.markdown(
+                f"**{s['name']}** &nbsp;·&nbsp; estimated impact "
+                f"**{s['total_pct'] * 100:+.2f}%**{usd}\n\n{s['summary']}\n\n"
+                + "\n".join(f"- {leg['chain']}" for leg in s["legs"]))
 
     with st.expander("Scenario methodology & disclosure", expanded=False):
         for note in scenario_methodology_notes(scen.get("durations")):

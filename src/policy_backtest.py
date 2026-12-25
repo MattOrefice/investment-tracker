@@ -46,13 +46,13 @@ from urllib.parse import urlparse
 
 import pandas as pd
 
-from src.prose_helpers import _list
+from src.prose_helpers import and_list
 
 ROOT = Path(__file__).resolve().parent.parent
 HISTORY = ROOT / "data" / "backtest" / "monthly_returns.csv"
 SPEC = ROOT / "data" / "backtest" / "series.json"
-# The history's only writer, as the page names it: tools/refresh_backtest_history.py's
-# usage line.
+# The history's only writer, as the page names it on the personal book:
+# tools/refresh_backtest_history.py's usage line.
 REFRESH_COMMAND = "python tools/refresh_backtest_history.py"
 
 # The growth chart's starting amount, and the rolling chart's window in months.
@@ -760,11 +760,11 @@ def disclosure(bt: Backtest, spec: dict, demo: bool) -> str:
     named = "each named in the sleeve table below"
     if launch and index:
         parts.append("Funds are represented by named proxies before their launch, and "
-                     f"{_list(index)} by {broad}, {named}.")
+                     f"{and_list(index)} by {broad}, {named}.")
     elif launch:
         parts.append(f"Funds are represented by named proxies before their launch, {named}.")
     elif index:
-        parts.append(f"{_list(index)} {'is' if one else 'are'} represented by {broad}, "
+        parts.append(f"{and_list(index)} {'is' if one else 'are'} represented by {broad}, "
                      f"{named}.")
     parts.append("Returns are after fund expenses and before trading costs and taxes, and "
                  "the policy was set with knowledge of this period.")
@@ -952,7 +952,7 @@ def summary_read(bt: Backtest) -> str:
                  else f"no tracking error ({FEWER_THAN_TWO_MONTHS})"]
         out.append(f"Against {them}, the policy's active return was "
                    f"{_ret(c.active_return, signed=True)} a year ({_ret(policy)} against "
-                   f"{_ret(bt.statistics[name].annual_return)}), with {_list(joint)}.")
+                   f"{_ret(bt.statistics[name].annual_return)}), with {and_list(joint)}.")
         out.append(f"The policy had {_capture('up', c.up_months, c.up_capture, them, True)}, "
                    f"and {_capture('down', c.down_months, c.down_capture, them, False)}.")
     return " ".join(out)
@@ -965,7 +965,7 @@ def growth_read(bt: Backtest) -> str:
     values = [f"{money(bt.statistics[x].ending_value)} in {series_name(x)}"
               for x in bt.returns.columns]
     out = [f"From the end of {start} to the end of {month_name(bt.returns.index[-1])}, "
-           f"{money(GROWTH_OF)} became {_list(values)}."]
+           f"{money(GROWTH_OF)} became {and_list(values)}."]
     years = bt.statistics[POLICY].episodes
     shaded = [f"{y}, {month_name(e.peak)} to {month_name(e.trough)}"
               for y, e in years.items() if e is not None]
@@ -974,7 +974,7 @@ def growth_read(bt: Backtest) -> str:
                    f"its deepest fall reaching into the year it names: {'; '.join(shaded)}.")
     unshaded = [str(y) for y, e in years.items() if e is None]
     if unshaded:
-        out.append(f"No fall of the policy reaches into {_list(unshaded)}, so no band is "
+        out.append(f"No fall of the policy reaches into {and_list(unshaded)}, so no band is "
                    f"shaded for {'it' if len(unshaded) == 1 else 'them'}.")
     return " ".join(out)
 
@@ -989,7 +989,7 @@ def drawdown_read(bt: Backtest) -> str:
     window = _cap(_window(bt))
     if not years:
         return (f"{window}, the backtest's months reach none of "
-                f"{_list([str(y) for y in WINDOWS])}.")
+                f"{and_list([str(y) for y in WINDOWS])}.")
     out = []
     for i, y in enumerate(years):
         parts = []
@@ -1006,7 +1006,7 @@ def drawdown_read(bt: Backtest) -> str:
                              "after its low")
         lead = f"{window}, in" if i == 0 else "In"
         out.append(f"{lead} the deepest fall of each series reaching into {y}, "
-                   f"{_list(parts)}.")
+                   f"{and_list(parts)}.")
     return " ".join(out)
 
 
@@ -1035,7 +1035,7 @@ def rolling_read(bt: Backtest) -> str:
                f"{_ret(best.value)} a year, and its worst in {month_name(worst.month)}, at "
                f"{_ret(worst.value)} a year.")
     latest = [f"{_ret(p.value)} for {series_name(name)}" for name, p in r.latest.items()]
-    out.append(f"In the latest window, the annualized returns were {_list(latest)}.")
+    out.append(f"In the latest window, the annualized returns were {and_list(latest)}.")
     return " ".join(out)
 
 
@@ -1054,7 +1054,7 @@ def calendar_read(bt: Backtest) -> str:
         y = full[0]
         returns = [f"{_ret(bt.statistics[x].calendar_years[y], signed=True)} for "
                    f"{series_name(x)}" for x in bt.returns.columns]
-        out.append(f"In {y}, the only full calendar year, the returns were {_list(returns)}.")
+        out.append(f"In {y}, the only full calendar year, the returns were {and_list(returns)}.")
     else:
         for i, name in enumerate(bt.comparisons):
             theirs = bt.statistics[name].calendar_years
@@ -1071,7 +1071,7 @@ def calendar_read(bt: Backtest) -> str:
                    f"{_ret(st.calendar_years[worst], signed=True)}.")
     partial = [f"{y} ({year_span(y, bt)})" for y in st.partial_years]
     if partial:
-        out.append(f"{_list(partial)} "
+        out.append(f"{and_list(partial)} "
                    f"{'is a partial year' if len(partial) == 1 else 'are partial years'}, "
                    "not counted here.")
     return " ".join(out)
@@ -1086,7 +1086,7 @@ def rebalance_read(bt: Backtest) -> str:
     if k == 1:
         r = done[0]
         one = len(r.triggers) == 1
-        out.append(f"It came in {month_name(r.month)}, when {_list(list(r.triggers))} "
+        out.append(f"It came in {month_name(r.month)}, when {and_list(list(r.triggers))} "
                    f"{'was' if one else 'were'} outside {'its band' if one else 'their bands'}"
                    f", with a turnover of {_ret(r.turnover)} of the portfolio.")
     elif k > 1:
@@ -1100,10 +1100,10 @@ def rebalance_read(bt: Backtest) -> str:
             out.append(f"{often[0]} was outside its band at {most} of the {k} checks, the "
                        "most of any sleeve.")
         elif most == 1:
-            out.append(f"{_list(often)} were each outside their bands at one of the {k} "
+            out.append(f"{and_list(often)} were each outside their bands at one of the {k} "
                        "checks, and no sleeve at two.")
         else:
-            out.append(f"{_list(often)} were each outside their bands at {most} of the {k} "
+            out.append(f"{and_list(often)} were each outside their bands at {most} of the {k} "
                        "checks, the most of any sleeve.")
         top = max(done, key=lambda r: r.turnover)
         out.append(f"The largest turnover of the {k}, half the sum of each sleeve's distance "

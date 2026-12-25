@@ -49,7 +49,9 @@ from src.cache import (
     label_to_quarter_id,
     snapshot_price_context,
 )
+from src.asset_evaluation import fmt_corr
 from src.benchmarks import blended_rule_note, get_custom_blended_series, get_sp500_series
+from src.charts import correlation_bars
 from src.config import IS_DEMO
 from src.db import get_connection
 from src.drip import distribution_gaps_for_holdings, drip_distribution_gap_notice
@@ -98,10 +100,26 @@ _PALETTE = {
 # Holding / benchmark ticker per sleeve, DERIVED from the DB so the maps describe
 # whatever book this process is pointed at (9 sleeves personal, 12 demo) rather
 # than freezing a taxonomy. Benchmark comes straight from asset_classes.
-# benchmark_ticker; holdings from the securities table (see sleeve_holdings —
-# Real Assets resolves to its commodity holding since VNQ is dual-role).
+# benchmark_ticker; holdings from the securities table.
 def sleeve_holding_ticker() -> dict[str, str]:
-    return {s: " / ".join(t) for s, t in _sleeve_holdings().items()}
+    """{sleeve: its funds, "VNQ / PDBC"}, for a sentence about the sleeve's own return.
+
+    sleeve_holdings() leaves out a fund that is also a leg of its sleeve's benchmark, since
+    the securities table cannot say whether such a ticker is held. The portfolio's trades
+    can: Real Assets holds VNQ beside PDBC, and the report and the Benchmark Attribution
+    page printed the two funds' return as PDBC's alone.
+    """
+    from src import policy
+    with get_connection() as conn:
+        traded = {r["ticker"] for r in conn.execute(
+            "SELECT DISTINCT ticker FROM trades WHERE account_id = ?",
+            (get_portfolio_account_id(),))}
+    holds = {sleeve: set(tickers) for sleeve, tickers in _sleeve_holdings().items()}
+    out: dict[str, list[str]] = {}
+    for ticker, sleeve in policy.sleeve_of_ticker().items():
+        if ticker in traded or ticker in holds.get(sleeve, ()):
+            out.setdefault(sleeve, []).append(ticker)
+    return {sleeve: " / ".join(tickers) for sleeve, tickers in out.items()}
 
 
 def sleeve_bench_ticker() -> dict[str, str]:
@@ -118,9 +136,9 @@ def _sleeve_driver_tickers(
     emitting a dash or the sleeve name where a ticker belongs (PDF #7: the in-domain
     default that renders a plausible-looking value instead of announcing absence).
 
-    A sleeve is absent from ``sleeve_holding_ticker()`` when it has no distinct holding
-    security — every security mapped to it is one of its own benchmark legs (Real Assets
-    survives only because PDBC is not one) or none is mapped. Logs a warning; because a
+    A sleeve is absent from ``sleeve_holding_ticker()`` when no security mapped to it is a
+    holding: none is mapped, or each is one of its own benchmark legs that the portfolio
+    has never traded. Logs a warning; because a
     server log is invisible in a Cloud render, callers ALSO surface the omission in the
     report so a driver never silently vanishes.
     """
@@ -310,11 +328,17 @@ def _render_pdf(html_content: str) -> bytes:
     """Try WeasyPrint (Linux/Cloud — full CSS support), fall back to xhtml2pdf (Windows)."""
     try:
         from weasyprint import HTML
-        result = HTML(string=html_content).write_pdf()
-        if result:
-            return result
-    except Exception:
-        pass  # Fall through to xhtml2pdf (handles Windows/no-GTK cases)
+    except (ImportError, OSError):
+        HTML = None                      # Windows, where its GTK libraries are not installed
+    if HTML is not None:
+        try:
+            result = HTML(string=html_content).write_pdf()
+            if result:
+                return result
+        except Exception:
+            # Logged: without it a page WeasyPrint cannot set reached the reader as "No PDF
+            # renderer available", with nothing anywhere to say why.
+            logging.exception("WeasyPrint could not render the report")
 
     # xhtml2pdf doesn't support @page margin boxes — strip them first
     try:
@@ -324,12 +348,12 @@ def _render_pdf(html_content: str) -> bytes:
         if pisa_result.err:
             raise RuntimeError(f"xhtml2pdf reported errors (code {pisa_result.err})")
         return buf.getvalue()
-    except ImportError:
+    except ImportError as exc:
         raise RuntimeError(
             "No PDF renderer available. "
             "On Linux: install weasyprint + packages.txt system libs. "
             "On Windows: pip install xhtml2pdf"
-        )
+        ) from exc
 
 
 # ── Chart helpers ─────────────────────────────────────────────────────────────
@@ -421,6 +445,20 @@ def _format_period_label(start_date: str, end_date: str) -> str:
     if s.year == e.year:
         return f"{s.strftime('%b')} {s.day} to {e.strftime('%b')} {e.day}, {e.year}"
     return f"{s.strftime('%b')} {s.day}, {s.year} to {e.strftime('%b')} {e.day}, {e.year}"
+
+
+def _measured_from(start_date: str, end_date: str) -> str:
+    """The date a report's returns are measured from: ``start_date``'s close, or for a
+    quarter picked by its first day the close before it, as every quarter's is.
+
+    July 1 to September 30 is labelled Q3 and served from Q3's lock, but was measured from
+    July 1's close: a report titled "Q3 2026" that read 0.20% where the quarter's own
+    report, from June 30's close, reads -0.53%.
+    """
+    if not label_to_quarter_id(_format_period_label(start_date, end_date)):
+        return start_date
+    end = date.fromisoformat(end_date)
+    return (date(end.year, end.month - 2, 1) - timedelta(days=1)).isoformat()
 
 
 def _format_filename(start_date: str, end_date: str, period_label: str) -> str:
@@ -569,12 +607,12 @@ def _cape_reading_sentence(cape_val: float, cape_pct: float) -> str:
     is months old, and a reading taken before its month ended can be told from the
     month's own. That replaced a "(CAPE data through ...)" clause shown only when the
     series was stale."""
-    from src.prose_helpers import label, ordinal
+    from src.prose_helpers import label, percentile_ordinal
     from src.shiller import latest_reading, reading_label
     band = _cape_regime_class(int(round(cape_pct)))
     regime = label("cape_regime", band, _CAPE_REGIME_WORDS[band])
     sentence = (
-        f"CAPE stands at {cape_val:.1f}x, in the {ordinal(cape_pct)} percentile: "
+        f"CAPE stands at {cape_val:.1f}x, in the {percentile_ordinal(cape_pct)} percentile: "
         f"{regime} versus history"
     )
     # Inside a quarter lock the reading is the quarter's last monthly observation by
@@ -711,6 +749,8 @@ def _build_executive_summary(start_date: str, end_date: str) -> dict:
             "this summary states no valuation regime")
 
     period_label = _format_period_label(start_date, end_date)
+    # "in Q3 2026", but "from May 1, 2025 to Dec 22, 2026".
+    when = f"in {period_label}" if label_to_quarter_id(period_label) else f"from {period_label}"
 
     # A reference-benchmark gap (see src/benchmarks.py) can NaN-sentinel
     # alpha_sp_bps/alpha_bl_bps — "outperforming/underperforming by nan bps"
@@ -729,12 +769,12 @@ def _build_executive_summary(start_date: str, end_date: str) -> dict:
 
     if _unpriced is not None:
         narrative = [not_computed_sentence(
-            f"The portfolio's return in {period_label}", _unpriced,
+            f"The portfolio's return {when}", _unpriced,
             "this summary states no portfolio return and no comparison with a benchmark",
             reason=_unpriced.reason)]
     else:
         narrative = [
-            f"Portfolio returned {portfolio_twr*100:.2f}% in {period_label}, "
+            f"Portfolio returned {portfolio_twr*100:.2f}% {when}, "
             f"{sp_phrase} and {bl_phrase}.",
         ]
     if sp_gaps or bl_gaps:
@@ -892,7 +932,8 @@ def _build_cumulative_chart(
     fig.update_layout(
         yaxis_title="Cumulative Return (%)", xaxis_title=None,
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-        margin=dict(l=60, r=0, t=40, b=0), height=290,
+        # The bottom margin holds the dates: at 0 the chart printed without any.
+        margin=dict(l=60, r=16, t=40, b=30), height=290,
         plot_bgcolor="white", paper_bgcolor="white",
         font=dict(family="sans-serif", size=10, color="#333"),
         yaxis=dict(gridcolor="#E8E8E8", zeroline=True, zerolinecolor="#CCC",
@@ -1088,9 +1129,9 @@ def _build_attribution_section(start_date: str, end_date: str) -> dict:
         port_t, bench_t = tickers
         sel_bps  = r["selection_effect"] * 10_000
         sel_commentary.append(
-            f"{sleeve}: portfolio holding ({port_t}) returned {r['r_p']*100:.1f}% "
-            f"vs benchmark {bench_t} {r['r_b']*100:.1f}%, "
-            f"contributing {sel_bps:+.0f} bps selection effect"
+            f"{sleeve}: {port_t} returned {r['r_p']*100:.1f}% "
+            f"vs {r['r_b']*100:.1f}% for its benchmark, {bench_t}: "
+            f"{sel_bps:+.0f} bps of selection effect"
         )
 
     # Top allocation effect driver (only if >15 bps absolute)
@@ -1363,8 +1404,8 @@ def macro_windows_sentence(cape_from: "date | None", cut: "list[str]",
 def _build_macro_section() -> dict:
     def _pct_str(series, val):
         try:
-            from src.prose_helpers import ordinal
-            return ordinal(percentile(series, val))
+            from src.prose_helpers import percentile_ordinal
+            return percentile_ordinal(percentile(series, val))
         except Exception:
             return "N/A"
 
@@ -1412,8 +1453,8 @@ def _build_macro_section() -> dict:
             _note = (f"{_regime}: no historical percentile is available to rank CAPE "
                      f"{cape_val:.1f}x against, so no valuation reading is drawn from it.")
         else:
-            from src.prose_helpers import ordinal
-            pct_str  = ordinal(_raw_pct)          # "{:.0f}th" printed "1th" (item 9)
+            from src.prose_helpers import percentile_ordinal
+            pct_str  = percentile_ordinal(_raw_pct)   # "{:.0f}th" printed "1th" (item 9)
             pct_int  = int(round(_raw_pct))
             _regime = _cape_regime(pct_int)
             _note = f"{_regime} vs. history ({pct_str})."
@@ -1521,6 +1562,21 @@ def _obs_date(series) -> "str | None":
         return None
 
 
+# The first quarter-end whose trade table prints a share count as the ledger holds it. The
+# table printed every count to the whole share, so a $170 purchase of VOO read "0" shares
+# at $513.35. The reports of quarters locked before this keep the counts their locks'
+# figures were recorded with (CLAUDE.md, "Locked figures"); a custom range has no lock.
+FRACTIONAL_SHARES_FROM = date(2026, 12, 31)
+
+
+def _shares_str(shares: float, start_date: str, end_date: str) -> str:
+    """A trade's share count, to four decimals with trailing zeros dropped."""
+    quarter = label_to_quarter_id(_format_period_label(start_date, end_date))
+    if quarter and date.fromisoformat(end_date) < FRACTIONAL_SHARES_FROM:
+        return f"{shares:.0f}"
+    return f"{shares:,.4f}".rstrip("0").rstrip(".")
+
+
 def _build_thesis_section(start_date: str, end_date: str, *, account_id: int) -> dict:
     """Theses (portfolio-wide) plus the period's Trades During Period.
 
@@ -1577,7 +1633,7 @@ def _build_thesis_section(start_date: str, end_date: str, *, account_id: int) ->
             "date":   f"{td.strftime('%b')} {td.day}, {td.year}",
             "ticker": t["ticker"],
             "action": t["action"].title(),
-            "shares": f"{float(t['shares']):.0f}",
+            "shares": _shares_str(float(t["shares"]), start_date, end_date),
             "price":  f"${price:.2f}" if price else "N/A",
             "cost":   f"${float(t['shares']) * price:,.0f}",
         })
@@ -1675,6 +1731,17 @@ def _ratio_cell(value: float) -> str:
     undefined, as the page prints it, and never_moves_note says why (#678, #690). A
     skewness or kurtosis cell printed 0.00 under pandas 3.0.6 and "nan" under 3.1.0."""
     return "—" if pd.isna(value) else f"{value:.2f}"
+
+
+def _correlation_prose(corr: pd.Series) -> str:
+    """The highest and the lowest sleeve, and the two a reader looks for, each named once.
+    It read "lowest: Core Fixed Income (-0.00). Core Fixed Income: -0.00."."""
+    top, low = corr.idxmax(), corr.idxmin()
+    text = (f"Highest: {top} ({fmt_corr(corr[top])}); "
+            f"lowest: {low} ({fmt_corr(corr[low])}).")
+    rest = [f"{s} {fmt_corr(corr[s])}" for s in ("US Large Core", "Core Fixed Income")
+            if s not in (top, low) and pd.notna(corr.get(s))]
+    return text + (f" {' and '.join(rest)}." if rest else "")
 
 
 def _build_asset_eval_section() -> dict:
@@ -1794,6 +1861,12 @@ def _build_asset_eval_section() -> dict:
     except risk_free.RiskFreeUnavailable as exc:
         return {**_empty, "disposition": "failed",
                 "failure_reason": f"{type(exc).__name__}: {exc}"}
+
+    def _unavailable(part: str) -> None:
+        """Called from an except: the section says which part is missing, the log says why."""
+        logging.exception("asset_eval: its %s part could not be computed", part)
+        result["unavailable"].append(part)
+
     # Names its series and its averaging window, as the page does (#478 I09, I10): the
     # window is the returns' own dates, the line above this one in the section.
     result["rf_note"] = ("Risk-free rate: " + risk_free.describe(
@@ -1815,52 +1888,20 @@ def _build_asset_eval_section() -> dict:
                 })
             result["never_moves_note"] = ae.never_moves_note(uni_tbl)
     except Exception:
-        result["unavailable"].append("univariate")
+        _unavailable("univariate")
 
-    # 5b: Full-sample correlation heatmap
+    # 5b: Full-sample correlation with each sleeve
     corr: pd.Series = pd.Series(dtype=float)
     try:
         corr = ae.compute_full_sample_correlations(btc_ret, slv_ret)
         if not corr.empty:
-            _names = ae.sleeve_names()
-            fig_heat = go.Figure(go.Heatmap(
-                z=[[corr[s] for s in _names]],
-                x=_names,
-                y=["BTC"],
-                colorscale="RdYlGn",
-                zmid=0, zmin=-1, zmax=1,
-                text=[[f"{corr[s]:.2f}" for s in _names]],
-                texttemplate="%{text}",
-                showscale=True,
-            ))
-            fig_heat.update_layout(
-                height=200,
-                margin=dict(l=60, r=20, t=10, b=80),
-                paper_bgcolor="white", plot_bgcolor="white",
-                font=dict(family="sans-serif", size=9, color="#333"),
-            )
-            fig_heat.update_xaxes(tickangle=45)
-            result["corr_chart_b64"] = _chart_b64(fig_heat, 700, 200)
-
-            btc_spy_corr   = float(corr.get("US Large Core",     float("nan")))
-            fi_corr        = float(corr.get("Core Fixed Income", float("nan")))
-            highest_sleeve = corr.idxmax()
-            highest_val    = float(corr.max())
-            lowest_sleeve  = corr.idxmin()
-            lowest_val     = float(corr.min())
-
-            parts = []
-            if not np.isnan(btc_spy_corr):
-                parts.append(f"BTC full-sample correlation with US Large Core: {btc_spy_corr:.2f}.")
-            parts.append(
-                f"Highest sleeve: {highest_sleeve} ({highest_val:.2f}); "
-                f"lowest: {lowest_sleeve} ({lowest_val:.2f})."
-            )
-            if not np.isnan(fi_corr):
-                parts.append(f"Core Fixed Income: {fi_corr:.2f}.")
-            result["corr_prose"] = " ".join(parts)
+            fig_corr = correlation_bars(corr.reindex(ae.sleeve_names()), height=290)
+            fig_corr.update_layout(margin=dict(l=130, r=20, t=8, b=40),
+                                   font=dict(family="sans-serif", size=9, color="#333"))
+            result["corr_chart_b64"] = _chart_b64(fig_corr, 700, 290)
+            result["corr_prose"] = _correlation_prose(corr)
     except Exception:
-        result["unavailable"].append("correlation")
+        _unavailable("correlation")
 
     # 5c: Rolling 60-day correlation (BTC vs SPY). The conclusion cites this series and
     # the marginal-Sharpe curve's range (#627), so it is built once both are read, below.
@@ -1903,7 +1944,7 @@ def _build_asset_eval_section() -> dict:
                 prose_parts.append(f"Post-2020 average: {ae.fmt_corr(post_avg)}.")
             result["rolling_prose"] = " ".join(prose_parts)
     except Exception:
-        result["unavailable"].append("rolling")
+        _unavailable("rolling")
 
     # 5f: Constrained MV analysis
     mv_result: dict = {}
@@ -1935,7 +1976,7 @@ def _build_asset_eval_section() -> dict:
             # A Sharpe ratio is not in basis points (audit item 9).
             result["delta_sharpe_con"] = f"{delta_sharpe_con:+.3f}"
     except Exception:
-        result["unavailable"].append("mv")
+        _unavailable("mv")
 
     # 5g: Marginal Sharpe curve
     try:
@@ -1961,7 +2002,7 @@ def _build_asset_eval_section() -> dict:
             )
             result["msc_chart_b64"] = _chart_b64(fig_msc, 700, 200)
     except Exception:
-        result["unavailable"].append("marginal_sharpe")
+        _unavailable("marginal_sharpe")
 
     # 5h: Drawdown sensitivity
     #
@@ -2018,7 +2059,7 @@ def _build_asset_eval_section() -> dict:
                     "BTC": ae.return_in_year(btc_ret)}
             result["dd_2022_note"] = ae.drawdown_2022_note(_r22, _port)
     except Exception:
-        result["unavailable"].append("drawdown")
+        _unavailable("drawdown")
 
     # 5j: Decision framework
     try:
@@ -2080,7 +2121,7 @@ def _build_asset_eval_section() -> dict:
         # here means one of those produced malformed data rather than raising.
         # Recorded under marginal_sharpe because that is what gates args_for, and
         # a silent pass here would restore exactly the defect #249 is about.
-        result["unavailable"].append("marginal_sharpe")
+        _unavailable("marginal_sharpe")
 
     # The loads succeeded, so this is not "failed" — but each analysis below has
     # its own try/except and any of them can come back empty. Keyed on what was
@@ -2341,6 +2382,7 @@ def generate_quarterly_report_bytes(
     has_trades = trade_count > 0
 
     period_label = _format_period_label(start_date, end_date)
+    start_date = _measured_from(start_date, end_date)
 
     # Quarter-locking: use immutable snapshot prices for standard completed quarters so
     # that retroactive adj_close updates cannot shift historical report numbers.

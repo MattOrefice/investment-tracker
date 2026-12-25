@@ -4,6 +4,8 @@ Every write path must call is_write_enabled() first and return False if disabled
 """
 from __future__ import annotations
 
+import logging
+
 from src.config import is_write_enabled
 from src.db import get_connection
 from src.ui_helpers import write_guard_toast
@@ -51,7 +53,10 @@ def write_trades_batch(
     Integrity assertion (fires before any write):
         abs(sum(total_value) - expected_total) < 0.10
 
-    Returns True on success, False on guard/failure.
+    Returns True on success. False means NOTHING was written: the guard, a trade with no
+    ticker or no shares, or a database error, the last two logged. Every trade is checked
+    before the first is written: a bad one used to be met inside the transaction, and
+    returning from it committed the trades before it while the page said none was written.
     Empty list returns True without writing anything.
     Raises ValueError if account_id is None or not an active account.
     """
@@ -88,11 +93,15 @@ def write_trades_batch(
         f"write_trades_batch: sum(total_value) {total:.4f} ≠ expected {expected_total:.4f}"
     )
 
+    bad = [t for t in trades_list if not t.get("ticker") or float(t.get("shares") or 0) <= 0]
+    if bad:
+        logging.error("write_trades_batch: %d of %d trades have no ticker or no shares; "
+                      "nothing written", len(bad), len(trades_list))
+        return False
+
     try:
         with get_connection() as conn:
             for t in trades_list:
-                if not t.get("ticker") or float(t.get("shares", 0)) <= 0:
-                    return False
                 conn.execute(
                     """INSERT INTO trades
                        (account_id, ticker, thesis_id, trade_date, action,
@@ -112,4 +121,5 @@ def write_trades_batch(
                 )
         return True
     except Exception:
+        logging.exception("write_trades_batch: the batch was rolled back; nothing written")
         return False

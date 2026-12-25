@@ -61,10 +61,6 @@ GROUP_LABEL: dict[str, str] = {
 # stock or securities at a loss and within 30 days before or after the sale you: ...".
 WASH_SALE_WINDOW_DAYS: int = 30
 
-# Fidelity's export carries a line for cash still settling, with a value and no
-# security (src.ingestion.fidelity.is_pending_activity). It is cash in its account.
-PENDING_ACTIVITY = PENDING_ACTIVITY_LABEL
-
 # ── The eight broad classes, in the order the page shows them ─────────────────
 US_STOCKS = "US stocks"
 INTL_STOCKS = "International stocks"
@@ -363,21 +359,6 @@ def plan_sales(plan: SellPlan) -> pd.DataFrame:
                                "value": -gaps["covered"].astype(float)})
         sales = pd.concat([sales, settle[settle["value"] < 0]], ignore_index=True)
     return sales
-
-
-def whole_position_sales(positions_df: pd.DataFrame, pseudonym: str,
-                         symbols: "list[str]") -> pd.DataFrame:
-    """Sales of whole positions, in the shape ``allocation_table`` takes: every listed
-    symbol in the one account, at its full value. Raises on a symbol the account does
-    not hold, rather than planning the sale of nothing."""
-    pos = _aggregate(positions_df)
-    pos = pos[pos["pseudonym"] == pseudonym]
-    missing = [s for s in symbols if s not in set(pos["symbol"])]
-    if missing:
-        raise ValueError(f"{pseudonym} holds no {missing}; nothing to sell.")
-    sel = pos[pos["symbol"].isin(symbols)]
-    return pd.DataFrame({"pseudonym": sel["pseudonym"], "symbol": sel["symbol"],
-                         "value": sel["current_value"].astype(float)}).reset_index(drop=True)
 
 
 def _after_sales(positions: pd.DataFrame, sales: "pd.DataFrame | None") -> pd.DataFrame:

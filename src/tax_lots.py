@@ -4,17 +4,14 @@ The trades table is the lot ledger. Each BUY row is one lot. SELLs are matched
 against open lots on a FIFO basis. DRIP reinvestments are persisted as separate
 lot rows with lot_source='drip'; discretionary trades carry lot_source='initial'.
 """
-from datetime import date
+import logging
+from datetime import date, timedelta
 from typing import Optional
 
 import pandas as pd
 
 from src.db import get_connection
 from src.prices import get_prices, total_return_series
-
-# IRS "more than one year" = strictly more than 365 calendar days.
-# Day 366 is the first day of long-term treatment.
-_LT_THRESHOLD_DAYS = 366
 
 # Minimum per-lot loss magnitude (dollars) to count as a harvest candidate.
 # Below this level, round-trip transaction friction typically exceeds the benefit.
@@ -28,14 +25,30 @@ def compute_days_held(purchase_date: date, as_of: date) -> int:
     return (as_of - purchase_date).days
 
 
-def compute_tax_status(days_held: int) -> str:
-    """Return 'LT' if days_held >= 366 (more than one year), else 'ST'."""
-    return "LT" if days_held >= _LT_THRESHOLD_DAYS else "ST"
+def long_term_from(purchase_date: date) -> date:
+    """The first day a sale of the lot is long-term: it has been held MORE than one year
+    (IRC § 1222).
+
+    The holding period starts the day after the purchase and is counted in calendar
+    months, so the lot turns long-term one calendar year after that day. That is 366 days
+    after the purchase as a rule, and 367 when a February 29 falls in between: a count of
+    366 for every lot called a lot long-term a day early in a leap year.
+    """
+    start = purchase_date + timedelta(days=1)
+    try:
+        return start.replace(year=start.year + 1)
+    except ValueError:                  # it starts on a February 29
+        return date(start.year + 1, 3, 1)
 
 
-def compute_days_to_lt(days_held: int) -> int:
-    """Calendar days until LT qualification; 0 for lots already qualifying."""
-    return max(0, _LT_THRESHOLD_DAYS - days_held)
+def compute_tax_status(purchase_date: date, as_of: date) -> str:
+    """'LT' when a sale on ``as_of`` is long-term, else 'ST'."""
+    return "LT" if as_of >= long_term_from(purchase_date) else "ST"
+
+
+def compute_days_to_lt(purchase_date: date, as_of: date) -> int:
+    """Calendar days until the lot is long-term; 0 for one that already is."""
+    return max(0, (long_term_from(purchase_date) - as_of).days)
 
 
 def compute_unrealized_gl(shares: float, cost_per_share: float, current_price: float) -> float:
@@ -294,8 +307,8 @@ def get_lot_inventory(as_of: Optional[str] = None, *, account_ids: "list[int]") 
     lots["days_held"] = lots["purchase_date"].apply(
         lambda d: compute_days_held(d, as_of_date)
     )
-    lots["tax_status"] = lots["days_held"].apply(compute_tax_status)
-    lots["days_to_lt"] = lots["days_held"].apply(compute_days_to_lt)
+    lots["tax_status"] = lots["purchase_date"].apply(lambda d: compute_tax_status(d, as_of_date))
+    lots["days_to_lt"] = lots["purchase_date"].apply(lambda d: compute_days_to_lt(d, as_of_date))
 
     # Cost basis
     lots["cost_basis_per_share"] = lots["price"]
@@ -308,18 +321,17 @@ def get_lot_inventory(as_of: Optional[str] = None, *, account_ids: "list[int]") 
     for ticker in lots["ticker"].unique():
         if ticker == "SPAXX":
             current_prices[ticker] = 1.0
-        else:
-            try:
-                p = get_prices(ticker, look_back_start(ticker, as_of_str), as_of_str)
-                if not p.empty:
-                    series = total_return_series(p).dropna()
-                    current_prices[ticker] = float(series.iloc[-1]) if not series.empty else 0.0
-                else:
-                    current_prices[ticker] = 0.0
-            except Exception:
-                current_prices[ticker] = 0.0
+            continue
+        try:
+            p = get_prices(ticker, look_back_start(ticker, as_of_str), as_of_str)
+        except Exception:
+            logging.exception("No price for %s's lots", ticker)
+            continue
+        series = pd.Series(dtype=float) if p.empty else total_return_series(p).dropna()
+        if not series.empty and series.iloc[-1] > 0:
+            current_prices[ticker] = float(series.iloc[-1])
 
-    lots["current_price"] = lots["ticker"].map(current_prices).fillna(0.0)
+    lots["current_price"] = lots["ticker"].map(current_prices).astype(float)
     lots["market_value"] = lots["shares"] * lots["current_price"]
     lots["unrealized_gl"] = lots.apply(
         lambda r: compute_unrealized_gl(
@@ -332,13 +344,16 @@ def get_lot_inventory(as_of: Optional[str] = None, *, account_ids: "list[int]") 
         axis=1,
     )
 
-    # A position whose ticker split after the account's first trade in it is not valued:
-    # its share counts are on the old scale, every stored close on the new one
-    # (holdings.split_crossing). Its lots keep their shares and cost basis and carry the
-    # reason in ``not_valued``; price, market value and gain are left empty.
+    # A lot that is not valued keeps its shares and cost basis and carries the reason in
+    # ``not_valued``; price, market value and gain are left empty. Two reasons:
+    # - no price for its ticker. It counted as a price of $0, so the lot's whole cost read
+    #   as an unrealized loss, and the page proposed harvesting it.
+    # - its ticker split after the account's first trade in it: the share counts are on the
+    #   old scale, every stored close on the new one (holdings.split_crossing).
     from src.coverage import split_detail
     from src.holdings import split_crossing
     lots["not_valued"] = None
+    lots.loc[lots["current_price"].isna(), "not_valued"] = "no price is on file for it"
     for (acct, ticker), idx in lots.groupby(["account_id", "ticker"]).groups.items():
         crossing = split_crossing(ticker, int(acct))
         if crossing is not None:
@@ -503,21 +518,3 @@ def summary_metrics(lots: pd.DataFrame) -> dict:
         "unrealized_st_net": lots.loc[lots["tax_status"] == "ST", "unrealized_gl"].sum(),
         "unrealized_lt_net": lots.loc[lots["tax_status"] == "LT", "unrealized_gl"].sum(),
     }
-
-
-def discretionary_trade_count() -> int:
-    """Count of non-DRIP trades (lot_source != 'drip') in the trades table."""
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) FROM trades WHERE COALESCE(lot_source, 'initial') != 'drip'"
-        ).fetchone()
-    return int(row[0]) if row else 0
-
-
-def drip_lot_count() -> int:
-    """Count of DRIP lots (lot_source = 'drip') in the trades table."""
-    with get_connection() as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) FROM trades WHERE lot_source = 'drip'"
-        ).fetchone()
-    return int(row[0]) if row else 0

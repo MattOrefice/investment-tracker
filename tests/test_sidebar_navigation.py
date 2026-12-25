@@ -6,13 +6,13 @@ Verifies:
   pages/ directory, not a hardcoded list) and three section headers declared
 - render_page_header callable and called by every inner page
 - Landing page does not call render_page_header (would be self-referential)
+- The header links to Home with st.page_link, never a raw anchor
 - No page still references the removed render_sidebar_header helper
+- A direct link to an inner page on a fresh server runs app.py's router
 """
 from __future__ import annotations
 
-import importlib
 import pathlib
-from unittest.mock import MagicMock, patch
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 PAGES_DIR = REPO_ROOT / "pages"
@@ -91,13 +91,10 @@ def test_navigation_has_three_sections():
 # ── Test 6: render_page_header importable ────────────────────────────────────
 
 def test_render_page_header_exists():
-    with patch.dict("sys.modules", {"streamlit": MagicMock()}):
-        mod = importlib.import_module("src.ui_helpers")
-        importlib.reload(mod)
-        assert hasattr(mod, "render_page_header"), (
-            "render_page_header not found in src.ui_helpers"
-        )
-        assert callable(mod.render_page_header)
+    # Not reloaded under a mock Streamlit, as it was: when an earlier test had loaded the
+    # module, the mock stayed in it, and every page a later test rendered had no header.
+    from src.ui_helpers import render_page_header
+    assert callable(render_page_header)
 
 
 # ── Test 7: every inner page calls render_page_header ────────────────────────
@@ -137,3 +134,95 @@ def test_no_render_sidebar_header_imports():
     assert not violating, (
         f"render_sidebar_header still referenced in: {', '.join(violating)}"
     )
+
+
+# ── Test 10: the header links to Home inside the app ─────────────────────────
+#
+# The header was <a href="/" target="_self">. Streamlit Cloud serves the app in a frame,
+# so the click loaded the whole site again inside that frame: the address bar kept the
+# old page, a second badge appeared, and every click nested one frame deeper.
+
+def _header_with_home():
+    import streamlit as st
+
+    from src.ui_helpers import render_page_header, set_home_page
+
+    def home():
+        st.title("Home")
+
+    set_home_page(st.Page(home, title="Home", default=True, url_path=""))
+    render_page_header()
+
+
+def _header_alone():
+    from src.ui_helpers import render_page_header
+    render_page_header()
+
+
+def test_the_header_links_home_with_a_page_link():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_function(_header_with_home, default_timeout=60).run()
+    assert not at.exception, at.exception
+    links = at.get("page_link")
+    assert len(links) == 1, "the header renders one link, to Home"
+    assert links[0].proto.label == "← Investment Analytics Tracker"
+    assert links[0].proto.page == "" and links[0].proto.page_script_hash
+    assert not links[0].proto.external
+
+
+def test_a_page_run_on_its_own_shows_the_name_without_a_link():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_function(_header_alone, default_timeout=60).run()
+    assert not at.exception, at.exception
+    assert not at.get("page_link")
+    assert len(at.markdown) == 1
+    assert at.markdown[0].value.endswith(">Investment Analytics Tracker</div>")
+
+
+def test_app_hands_the_header_its_home_page():
+    assert "set_home_page(_home)" in APP_PY.read_text(encoding="utf-8")
+
+
+def test_no_page_links_to_the_site_root_with_an_anchor():
+    files = [APP_PY, *sorted(PAGES_DIR.glob("*.py")), *sorted((REPO_ROOT / "src").rglob("*.py"))]
+    hits = [p.name for p in files if '<a href="/' in p.read_text(encoding="utf-8")
+            and p.name != "ui_helpers.py"]
+    assert not hits, f"a raw link to the site root nests the app in its own frame: {hits}"
+    from src import ui_helpers
+    import inspect
+    body = inspect.getsource(ui_helpers.render_page_header).split('"""', 2)[2]
+    assert "href=" not in body
+
+
+# ── Test 11: a direct link on a fresh server goes through the router ─────────
+#
+# AppTest starts every run as a fresh server process does: with Streamlit's own handling
+# of pages/ on, until st.navigation is called.
+
+def test_a_direct_link_on_a_fresh_server_runs_the_router():
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(APP_PY), default_timeout=300)
+    at.switch_page("pages/10_Trade_Log.py").run()
+    assert not at.exception, at.exception
+    assert [t.value for t in at.title] == ["Trade Log & Theses"], "it lands on the page asked for"
+    assert at.get("page_link"), "app.py ran: it is what gives the header its link to Home"
+    contact = [m.value for m in at.sidebar.markdown if "linkedin.com" in m.value]
+    assert len(contact) == 1, "app.py ran: it is what renders the contact footer"
+
+
+def test_every_page_draws_its_header_before_it_does_anything_else():
+    """The hand-over runs in render_page_header, so whatever a page does before it has
+    already happened outside the router: only its imports and its page title may."""
+    import ast
+
+    for path in sorted(PAGES_DIR.glob("[0-9]*.py")):
+        body = ast.parse(path.read_text(encoding="utf-8")).body
+        at = next(i for i, n in enumerate(body) if isinstance(n, ast.Expr)
+                  and isinstance(n.value, ast.Call)
+                  and ast.unparse(n.value) == "render_page_header()")
+        early = [ast.unparse(n).split("(")[0] for n in body[:at]
+                 if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)]
+        assert early in ([], ["st.set_page_config"]), f"{path.name}: {early} before the header"

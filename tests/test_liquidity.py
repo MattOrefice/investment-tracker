@@ -11,6 +11,9 @@ import pytest
 from src.liquidity import build_liquidity_ladder, EARLY_WITHDRAWAL_PENALTY
 from src.location_config import ordinary_rate, ltcg_rate
 from tests.tax_profiles import SYNTHETIC_TAX_PROFILE
+from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
+    SYNTHETIC_RESIDENCE, _personal_page, bootstrapped_book,
+)
 
 
 # ── Combined-rate helpers must fail loud on an incomplete tax_profile ──────────
@@ -99,6 +102,28 @@ def test_liquidity_tiers_and_costs():
         )
 
 
+def test_an_hsa_is_priced_by_its_own_rule():
+    """It was priced as an IRA, at 10% until 59½. A withdrawal before 65 that is not spent
+    on medical care owes 20% and income tax (IRC § 223(f))."""
+    accounts = pd.DataFrame([
+        {"pseudonym": "hsa",  "tax_treatment": "hsa",             "display_name": "HSA"},
+        {"pseudonym": "trad", "tax_treatment": "traditional_ira", "display_name": "Trad IRA"},
+    ])
+    rows = [("hsa", "HFUND", 1000.0), ("trad", "TFUND", 1000.0), ("hsa", "Pending activity", 50.0)]
+    positions = pd.DataFrame([{"pseudonym": a, "symbol": s, "current_value": v,
+                               "total_gain_loss": float("nan"), "cost_basis_total": float("nan")}
+                              for a, s, v in rows])
+    lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE).set_index("symbol")
+    income_tax = ordinary_rate(SYNTHETIC_TAX_PROFILE)
+    assert lad.loc["HFUND", "cost_to_cash"] == pytest.approx(1000.0 * (0.20 + income_tax))
+    assert lad.loc["Pending activity", "cost_to_cash"] == pytest.approx(50.0 * (0.20 + income_tax))
+    assert lad.loc["TFUND", "cost_to_cash"] == pytest.approx(1000.0 * (0.10 + income_tax))
+    for symbol in ("HFUND", "Pending activity"):
+        assert "20% penalty" in lad.loc[symbol, "note"] and "medical care" in lad.loc[symbol, "note"]
+        assert "59½" not in lad.loc[symbol, "note"]
+    assert set(lad["tier"]) == {3}
+
+
 def test_liquidity_roth_basis_tranches():
     """Basis-aware Roth ordering (contributions first, then earnings) — NOT pro-rata.
     With a $1,500 basis on a $2,500 Roth and the owner under 59½: $1,500 becomes a
@@ -138,6 +163,46 @@ def test_liquidity_sorted_cheapest_first_and_cumulative():
         assert r["net_cash"] == pytest.approx(round(r["value"] - r["cost_to_cash"], 2))
     assert lad["cumulative_net_cash"].tolist() == pytest.approx(lad["net_cash"].cumsum().round(2).tolist())
     assert (lad["cumulative_net_cash"].diff().dropna() >= -0.01).all(), "cumulative must be non-decreasing"
+
+
+def test_within_a_tier_the_order_is_cost_per_dollar_as_the_sell_plans_is():
+    """Ordered by the dollars of tax, a large position with a 20% gain came after one a
+    tenth its size with a 100% gain, under a heading that says cheapest first."""
+    accounts = pd.DataFrame([
+        {"pseudonym": "tax",  "tax_treatment": "taxable",         "display_name": "Taxable"},
+        {"pseudonym": "trad", "tax_treatment": "traditional_ira", "display_name": "Trad IRA"},
+        {"pseudonym": "hsa",  "tax_treatment": "hsa",             "display_name": "HSA"},
+    ])
+    rows = [("tax", "SMALL_DEAR", 1_000.0, 500.0), ("tax", "LARGE_CHEAP", 10_000.0, 10_000.0 / 1.2),
+            ("hsa", "SMALL_HSA", 100.0, 100.0), ("trad", "LARGE_IRA", 10_000.0, 10_000.0)]
+    positions = pd.DataFrame([
+        {"pseudonym": a, "symbol": s, "current_value": v, "cost_basis_total": c,
+         "total_gain_loss": v - c, "quantity": 1.0} for a, s, v, c in rows])
+    lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE)
+    assert list(lad["symbol"]) == ["LARGE_CHEAP", "SMALL_DEAR", "LARGE_IRA", "SMALL_HSA"]
+    assert lad.set_index("symbol").loc["LARGE_CHEAP", "cost_to_cash"] > \
+        lad.set_index("symbol").loc["SMALL_DEAR", "cost_to_cash"], "the premise"
+    share = lad["cost_to_cash"] / lad["value"]
+    for _tier, group in share.groupby(lad["tier"]):
+        assert group.is_monotonic_increasing
+
+    from src.sell_plan import build_sell_plan
+    securities = pd.DataFrame({"ticker": ["SMALL_DEAR", "LARGE_CHEAP"],
+                               "sleeve_category": ["us_large_core"] * 2})
+    picks = build_sell_plan(10_500.0, positions, accounts, securities).picks
+    assert list(picks["symbol"]) == ["LARGE_CHEAP", "SMALL_DEAR"]
+
+
+def test_a_holding_on_two_lines_owes_its_gains_tax_once():
+    """The export prints a holding on two lines when part of it is on margin."""
+    accounts = pd.DataFrame([
+        {"pseudonym": "tax", "tax_treatment": "taxable", "display_name": "Taxable"}])
+    line = {"pseudonym": "tax", "symbol": "FUND", "cost_basis_total": 500.0}
+    positions = pd.DataFrame([{**line, "current_value": 1000.0, "total_gain_loss": 500.0},
+                              {**line, "current_value": 800.0, "total_gain_loss": 300.0}])
+    lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE)
+    assert lad["value"].tolist() == [1800.0] and lad["embedded_gain"].tolist() == [800.0]
+    assert lad["cost_to_cash"].tolist() == pytest.approx([800.0 * ltcg_rate(SYNTHETIC_TAX_PROFILE)])
 
 
 def test_liquidity_taxable_ranks_before_roth_basis_at_equal_cost():
@@ -374,6 +439,42 @@ def test_personal_profile_income_is_read(monkeypatch, tmp_path):
     prof = pp.load_income_profile(is_demo=False)
     assert prof["ordinary_income"] == 123456.0 and prof["tax_year"] == 2027
     assert prof["source"] == "private/personal_profile.json"
+
+
+@pytest.mark.parametrize("body, problem", [
+    (None, None),                                              # no file: nothing was entered
+    ('{"date_of_birth": "1990-01-31", "roth_contribution_basis": 100}', None),
+    ('{"date_of_birth": "1/31/1990"}', "Invalid isoformat string: '1/31/1990'"),
+    ('{"roth_contribution_basis": "a lot"}', "could not convert string to float: 'a lot'"),
+])
+def test_a_roth_entry_that_cannot_be_read_is_not_called_absent(
+        monkeypatch, tmp_path, body, problem):
+    """A mistyped date read as if nothing had been entered, so the page asked for the
+    entry that was already there."""
+    from datetime import date
+    import src.personal_profile as pp
+    path = tmp_path / "personal_profile.json"
+    if body is not None:
+        path.write_text(body, encoding="utf-8")
+    monkeypatch.setattr(pp, "_PROFILE_PATH", path)
+    got = pp.load_roth_profile(is_demo=False, as_of=date(2026, 11, 2))
+    assert got["problem"] == problem
+    if problem:
+        assert got["source"] == "invalid" and got["roth_contribution_basis"] == 0.0
+
+
+def test_the_page_says_why_the_roth_entries_were_not_read(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    import src.personal_profile as pp
+    at, _copy = _personal_page(monkeypatch, bootstrapped_book, tmp_path, SYNTHETIC_RESIDENCE)
+    monkeypatch.setattr(pp, "load_roth_profile", lambda is_demo, as_of: {
+        "roth_contribution_basis": 0.0, "date_of_birth": None, "is_qualified_age": False,
+        "source": "invalid", "problem": "Invalid isoformat string: '1/31/1990'"})
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("could not be read (Invalid isoformat string: '1/31/1990')" in w.value
+               for w in at.warning)
+    assert not any("No Roth contribution basis is configured" in i.value for i in at.info)
 
 
 # ── Headroom is a budget, and unknown income must collapse it ──────────────────

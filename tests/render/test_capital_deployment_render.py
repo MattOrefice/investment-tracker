@@ -5,8 +5,12 @@ A3 caption above Execute and Log, Methodology expander) from accidental reversio
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from streamlit.testing.v1 import AppTest
+
+from tests.conftest import FROZEN_TODAY, pin_today, point_at_frozen_book, unpin_leftovers
 
 
 @pytest.fixture(scope="module")
@@ -112,12 +116,48 @@ def test_methodology_tiered_bands(cap_deploy_app: AppTest) -> None:
 
 
 def test_methodology_execute_and_log_mechanics(cap_deploy_app: AppTest) -> None:
-    """Methodology expander must describe Execute and Log lot_source distinction.
-    Pinned: Phase 48 Item A2."""
+    """Methodology expander must say how a logged trade is told from the ledger's others.
+    Pinned: Phase 48 Item A2; in words since December 2026, where it was lot_source='Manual'."""
     if not _has_portfolio_data(cap_deploy_app):
         pytest.skip("No portfolio data available — data-dependent test skipped.")
     all_md = " ".join(m.value for m in cap_deploy_app.markdown)
-    assert "lot_source='Manual'" in all_md, (
-        "Execute and Log mechanics not found — Phase 48 Item A2 regression: "
-        "lot_source='Manual' must be present in the Methodology expander."
-    )
+    assert ("manual entries, kept apart there from reinvested dividends and the opening "
+            "positions") in all_md
+    assert "lot_source" not in all_md, "a column's name is not for the reader"
+
+
+def test_holdings_last_priced_weeks_ago_are_sized_at_that_close(tmp_path, monkeypatch):
+    """The weights are measured at each holding's latest stored close, however old. The
+    suggestions read the last seven days alone, so three weeks behind, the page weighted
+    all twelve sleeves and then said none had a committed price (December 2026)."""
+    import streamlit as st
+    pin_today(monkeypatch, FROZEN_TODAY + timedelta(days=21))
+    point_at_frozen_book(monkeypatch, tmp_path)
+    st.cache_data.clear()
+    try:
+        at = AppTest.from_file("pages/11_Capital_Deployment.py", default_timeout=60)
+        at.session_state["contrib_cash"] = 1000.0
+        at.run()
+        assert not at.exception, at.exception
+        assert not [w.value for w in at.warning if "no committed price" in w.value]
+        allocated = next(m.value for m in at.metric if m.label == "Total allocated")
+        assert allocated == "$1,000.00"
+        assert "recompute automatically from the edited amounts" in " ".join(
+            c.value for c in at.caption)
+    finally:
+        unpin_leftovers()
+        st.cache_data.clear()
+
+
+def test_the_demo_opens_on_an_example_and_asks_for_no_cash_it_has_no_use_for() -> None:
+    """The page opened on two empty boxes. The demo now shows the split of an example
+    amount, and the corrective-cash box waits for a sleeve outside its band."""
+    from src.config import IS_DEMO
+    at = AppTest.from_file("pages/11_Capital_Deployment.py", default_timeout=300).run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    if IS_DEMO:
+        assert at.number_input(key="contrib_cash").value == 100.0
+        assert next(m for m in at.metric if m.label == "Total allocated").value == "$100.00"
+    asked = [n for n in at.number_input if n.key == "rebal_cash"]
+    outside = any("outside" in w.value for w in at.warning)
+    assert bool(asked) == outside, (asked, [w.value for w in at.warning])

@@ -16,7 +16,7 @@ and SHA-256, and the personal-mode sweep reads it from git. Pinned:
     old falsifier beside the new one; a text the step cannot reason about still aborts;
     the held data is the history's;
   * in personal mode, on scratch copies of the personal book: from each of those texts
-    the runner completes end to end, and the book itself is untouched. One of the 51,
+    the runner completes end to end, and the book itself is untouched. One of the 52,
     AVUV's first seed text, passes steps 2 and 4's part and stops at step 3 (#747).
 """
 from __future__ import annotations
@@ -193,8 +193,8 @@ def test_the_runner_completes_from_each_historical_text(ticker, commit, tmp_path
     out = capsys.readouterr().out
     if (ticker, commit) in STOPS_AT_STEP_3:
         assert rc == 1, out
-        assert "[2/6] migrate_personal_intl_rationales: applied" in out
-        assert "[3/6] migrate_personal_revisit_clause_bold: ABORTED" in out
+        assert "[2/7] migrate_personal_intl_rationales: applied" in out
+        assert "[3/7] migrate_personal_revisit_clause_bold: ABORTED" in out
     else:
         assert rc == 0, out
     assert hashlib.sha256(TRACKER_DB.read_bytes()).hexdigest() == sha

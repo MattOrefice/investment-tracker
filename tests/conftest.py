@@ -53,6 +53,11 @@ os.environ["DEMO_FRED_WARM"] = "0"
 # and write into it. Its own tests turn it on for themselves.
 os.environ["PRICE_GAP_REASK"] = "0"
 
+# The demo answers a page that breaks with a sentence and a line in its log
+# (src.ui_helpers.show_page_failure). Here the error is raised, so that every test that
+# asserts ``not at.exception`` still sees it; tests/test_page_failure.py turns it on.
+os.environ["DEMO_HIDE_ERRORS"] = "0"
+
 # ══════════════════════════════════════════════════════════════════════════════
 # TRACKED-DB WRITE REDIRECT (GitHub #227)
 # ══════════════════════════════════════════════════════════════════════════════
@@ -333,6 +338,30 @@ def _no_live_marks_carried_between_tests(monkeypatch):
     alone, so the reset is autouse: a test that forgets it cannot leak."""
     import src.prices as prices
     monkeypatch.setattr(prices, "_LIVE_MARKS", {})
+
+
+def _forget_cached_pages() -> None:
+    """Drop what pages cached. Their loaders are keyed by date and not by the book behind
+    it, so a copy's figures would answer for the committed book."""
+    if "streamlit" in sys.modules:
+        import streamlit as st
+        st.cache_data.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_cached_page_left_by_another_book(monkeypatch):
+    """A test that pointed the app at another book clears the pages' cache as it ends.
+
+    tests/render/test_coverage_markers_render.py renders Performance on a copy with
+    holdings unpriced. Its cached loads outlived it, and the next module in the same
+    process rendered the committed book from them: three checks failed in one order of
+    files and passed alone (December 2026). Asking for monkeypatch makes this end before
+    the patch is undone, so a changed DB_PATH can still be seen."""
+    import src.db as db
+    before = db.DB_PATH
+    yield
+    if db.DB_PATH != before:
+        _forget_cached_pages()
 
 
 @pytest.fixture(autouse=True)
@@ -962,43 +991,6 @@ def block_network(mp: "pytest.MonkeyPatch") -> None:
     mp.setattr(src.macro, "fetch_fred_series", _offline)
 
 
-# The one file in the checkout the suite could write: factors.load_beme_breakpoints
-# refreshes data/cache/ff_beme_breakpoints.csv (gitignored) when it is absent or older
-# than 30 days. Parallel runs would share it (#544). Tests write a temporary copy instead.
-BEME_CACHE_IN_CHECKOUT = _ROOT / "data" / "cache" / "ff_beme_breakpoints.csv"
-
-
-def _stat_or_none(path: Path):
-    try:
-        st = path.stat()
-    except OSError:
-        return None
-    return (st.st_size, st.st_mtime_ns)
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _beme_cache_outside_the_checkout(tmp_path_factory):
-    """Point factors._BEME_CACHE at a temporary copy for the whole session, with the
-    checkout file's modification time so its staleness is the same, and fail the
-    session if the checkout's file changed anyway."""
-    import src.factors as factors
-    assert Path(factors._BEME_CACHE).resolve() == BEME_CACHE_IN_CHECKOUT.resolve(), (
-        "premise: the loader's cache is the checkout file this redirects")
-    copy = tmp_path_factory.mktemp("beme_cache") / BEME_CACHE_IN_CHECKOUT.name
-    if BEME_CACHE_IN_CHECKOUT.exists():
-        shutil.copy2(BEME_CACHE_IN_CHECKOUT, copy)
-        os.chmod(copy, 0o644)
-    before = _stat_or_none(BEME_CACHE_IN_CHECKOUT)
-    mp = pytest.MonkeyPatch()
-    mp.setattr(factors, "_BEME_CACHE", copy)
-    try:
-        yield copy
-    finally:
-        mp.undo()
-    assert _stat_or_none(BEME_CACHE_IN_CHECKOUT) == before, (
-        f"the suite wrote {BEME_CACHE_IN_CHECKOUT}: tests write a temporary copy (#544)")
-
-
 # ── The FROZEN TEST BOOK (#302, test half) ─────────────────────────────────────
 # tests/fixtures/frozen_book.db, built by tools/build_frozen_book.py from the PUBLIC
 # demo.db (never tracker.db), in #304's format, trimmed, with nothing date-keyed.
@@ -1357,6 +1349,7 @@ def frozen_book_module(tmp_path_factory):
         pin_today(mp)
         yield point_at_frozen_book(mp, tmp_path_factory.mktemp("frozen_book"))
     unpin_leftovers()
+    _forget_cached_pages()
 
 
 @pytest.fixture(scope="module")
@@ -1366,3 +1359,4 @@ def frozen_clock_module():
         pin_today(mp)
         yield FROZEN_TODAY
     unpin_leftovers()
+    _forget_cached_pages()

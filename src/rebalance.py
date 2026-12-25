@@ -4,6 +4,7 @@ Pure functions only — no DB access. DB-backed helpers live in the page layer.
 """
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import pandas as pd
@@ -16,12 +17,31 @@ _CASH_TICKER = "SPAXX"
 SUM_INVARIANT_TOLERANCE = 0.10
 
 
+def _to_the_cent(amounts: "list[float]") -> "list[float]":
+    """Each amount in whole cents, adding to the amounts' own total. Rounded one at a
+    time, the splits of an even sum came to a cent more or less than it, and the page
+    called the difference overallocated. Each is rounded down, and the cents left over go
+    to the amounts that lost the most."""
+    cents = [math.floor(a * 100 + 1e-6) for a in amounts]
+    left = round(sum(amounts) * 100) - sum(cents)
+    for i in sorted(range(len(amounts)), key=lambda i: cents[i] - amounts[i] * 100)[:left]:
+        cents[i] += 1
+    return [c / 100 for c in cents]
+
+
+def _place_to_the_cent(rows: "list[dict]") -> None:
+    """Set each row's dollars to the cent and its shares to match, in place."""
+    for row, dollars in zip(rows, _to_the_cent([r["Suggested $"] for r in rows])):
+        row["Suggested Shares"] = round(dollars / row.pop("_price"), 6)
+        row["Suggested $"] = dollars
+
+
 class UnpricedAllocationError(ValueError):
     """A sleeve was allocated cash while holding something with no resolved price.
 
     RAISED, never returned as an empty frame. pages/11_Capital_Deployment.py maps an
-    empty result to "All sleeves within tolerance bands. No rebalancing required."
-    (:618-619), so a refusal expressed as emptiness would render as REASSURANCE —
+    empty result to "All sleeves within tolerance bands. No rebalancing required.", so
+    a refusal expressed as emptiness would render as REASSURANCE —
     which is the #261 defect reintroduced by the fix for it. A refusal has to be
     impossible to mistake for nothing-to-do.
     """
@@ -31,7 +51,7 @@ class CoverageMismatchError(ValueError):
     """``prices`` and ``coverage`` disagree about the same ticker.
 
     The page assembles them from two separate fetch passes — `sleeve_weights_with_
-    coverage` produces the record, and pages/11:89-99 builds the price dict in its
+    coverage` produces the record, and its _load_data builds the price dict in its
     own loop — so they can disagree if taken at different as-of dates or across a
     cache change. A ticker the record calls resolved but the dict cannot price is
     not a data gap to disclose; it means the two inputs do not describe the same
@@ -309,10 +329,12 @@ def suggest_buys(
                     "Ticker":           ticker,
                     "Sleeve":           sleeve,
                     "Price":            round(price, 2),
-                    "Suggested $":      round(per_ticker, 2),
-                    "Suggested Shares": round(per_ticker / price, 6),
+                    "Suggested $":      per_ticker,
+                    "Suggested Shares": None,
+                    "_price":           price,
                 }
             )
+    _place_to_the_cent(rows)
 
     # COMPLETENESS BACKSTOP: no allocated sleeve may be dropped silently.
     #
@@ -493,10 +515,12 @@ def suggest_contributions(
                     "Sleeve":           sleeve,
                     "Rationale":        rationale,
                     "Price":            round(price, 2),
-                    "Suggested $":      round(per_ticker, 2),
-                    "Suggested Shares": round(per_ticker / price, 6),
+                    "Suggested $":      per_ticker,
+                    "Suggested Shares": None,
+                    "_price":           price,
                 }
             )
+    _place_to_the_cent(rows)
 
     if rows:
         final_sum = sum(r["Suggested $"] for r in rows)
@@ -613,9 +637,8 @@ def unfunded_warning(
 #
 # These read compute_drift() output and produce status prose. They deliberately
 # do NOT suggest corrective sells: in a taxable account, selling an overweight
-# sleeve to fix tolerance-band drift realizes capital gains that typically cost
-# more than the tracking error they fix. Overweight drift is closed over time by
-# redirecting new contributions, not by selling.
+# sleeve to fix tolerance-band drift realizes capital gains. Overweight drift is
+# closed over time by redirecting new contributions, not by selling.
 
 def closest_to_breach(drift_df: pd.DataFrame) -> dict | None:
     """
@@ -682,10 +705,12 @@ def interpret_rebalance_status(drift_df: pd.DataFrame) -> str:
         base = f"All {n} sleeves are within their tolerance bands."
         if c is None:
             return base
+        # In points of the portfolio, as the drift column beside it is: "-1.6% drift"
+        # and "0.4% of headroom" read as shares of the sleeve.
         return (
-            f"{base} {c['sleeve']} is closest to breach at {c['drift'] * 100:+.1f}% "
-            f"drift within its ±{c['band'] * 100:.1f}% band "
-            f"({c['headroom'] * 100:.1f}% of headroom remaining)."
+            f"{base} {c['sleeve']} is closest to breach: {abs(c['drift']) * 100:.1f} "
+            f"percentage points {'over' if c['drift'] > 0 else 'under'} its target, in a "
+            f"band of ±{c['band'] * 100:.1f}."
         )
 
     over  = out[out["Drift"] > 0]

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -30,7 +31,7 @@ END = pd.Timestamp("2026-09-24")
 
 
 def _series(series_id: str, start: str) -> pd.Series:
-    rng = np.random.default_rng(abs(hash(series_id)) % (2 ** 32))
+    rng = np.random.default_rng(zlib.crc32(series_id.encode()))   # hash() differs by run
     monthly = pd.date_range("1948-01-01", "2026-08-01", freq="MS")
     daily = pd.bdate_range("1976-06-01", END)
     if series_id == "USREC":
@@ -133,7 +134,7 @@ def test_gdp_is_labelled_by_its_quarter(macro_page):
 def test_rate_volatility_is_in_basis_points(macro_page):
     at, texts = macro_page
     rv = next(m for m in at.metric if m.label == "Rate Volatility (10Y Realized)")
-    assert str(rv.value).endswith(" bp") and "%" not in str(rv.value)
+    assert str(rv.value).endswith(" bps") and "%" not in str(rv.value)
     assert _any(texts, "Rate volatility at ") and not _any(texts, "% (annualized) is")
 
 
@@ -228,3 +229,48 @@ def test_the_demo_prices_the_proxy_legs_over_the_same_history():
                              "('IWM', 'IWB', 'IWD', 'IWF') GROUP BY ticker").fetchall())
     con.close()
     assert first["IWB"] == first["IWM"] and first["IWF"] == first["IWD"], first
+
+
+# ── the table of readings at the top (December 2026) ──────────────────────────
+
+def _glance(at) -> pd.DataFrame:
+    return next(d.value for d in at.dataframe
+                if "Ranked within" in d.value.columns).set_index("Indicator")
+
+
+def test_each_reading_in_the_table_is_the_one_its_panel_prints(macro_page):
+    """The rows come from the panels, so a row and its panel cannot disagree."""
+    at, _ = macro_page
+    table = _glance(at)
+    assert len(table) == 21 and not (table == "…").any().any(), table
+    loaded = table[table["Latest"] != "Unavailable"]
+    assert len(loaded) >= 17, f"premise: most panels read on the stubbed series\n{table}"
+    printed = {m.value for m in at.metric}
+    assert set(loaded["Latest"]) <= printed, set(loaded["Latest"]) - printed
+    captions = [c.value for c in at.caption]
+    for name, row in loaded.iterrows():
+        if row["Percentile"] != "—":
+            assert any(f"{row['Percentile']} percentile" in c for c in captions), name
+    assert table.loc["Real GDP growth", "As of"] == "Q2 2026"
+    assert table.loc["High-yield spread", "Ranked within"] == "since Sep 2023"
+
+
+def test_a_panels_window_changes_its_own_row_and_no_other(macro_page):
+    at, _ = macro_page
+    before = _glance(at)
+    at.radio(key="ur_window").set_value("5Y").run()
+    after = _glance(at)
+    at.radio(key="ur_window").set_value("10Y").run()
+    assert before.loc["Unemployment rate", "Ranked within"] == "10Y window"
+    assert after.loc["Unemployment rate", "Ranked within"] == "5Y window"
+    others = before.index != "Unemployment rate"
+    pd.testing.assert_frame_equal(before[others], after[others])
+
+
+def test_the_anchor_is_the_one_streamlit_gives():
+    """Read off the rendered page in a browser."""
+    from src.ui_helpers import heading_anchor
+    assert heading_anchor("Inflation & Real Rates") == "inflation-and-real-rates"
+    assert heading_anchor("Cross-Asset Performance") == "cross-asset-performance"
+    assert heading_anchor("6. Mean-Variance: Constrained Tangency (max 25%)") == (
+        "6-mean-variance-constrained-tangency-max-25")

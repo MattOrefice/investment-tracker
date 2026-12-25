@@ -1,0 +1,144 @@
+"""The Household View as it renders on synthetic positions (December 2026).
+
+It is a personal-mode page, so the suite had never rendered it, and nothing noticed that
+it printed the made-up sample returns of data/seed/ under "Returns as reported by
+Fidelity", counted "six of seven" accounts beside a tile that said six, and showed the
+database's own codes ("no_exposure", "workplace_plan") to its reader.
+"""
+from __future__ import annotations
+
+import shutil
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from src.holdings import NO_TRADE_LEDGER
+from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
+    SYNTHETIC_RESIDENCE, _personal_page, bootstrapped_book,
+)
+
+ROOT = Path(__file__).resolve().parent.parent
+SAMPLES = ROOT / "data" / "seed"
+
+
+def _page(monkeypatch, tmp_path, book, returns: Path):
+    from streamlit.testing.v1 import AppTest
+    import src.household as household
+    _personal_page(monkeypatch, book, tmp_path, SYNTHETIC_RESIDENCE)
+    monkeypatch.setattr(household, "RETURNS_DIR", returns)
+    at = AppTest.from_file(str(ROOT / "pages" / "13_Household_View.py"), default_timeout=120)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    return at
+
+
+def _said(at) -> str:
+    return " ".join(str(e.value) for kind in (at.caption, at.markdown, at.info) for e in kind)
+
+
+def test_without_a_returns_file_it_says_so_and_prints_no_made_up_figure(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    at = _page(monkeypatch, tmp_path, bootstrapped_book, tmp_path / "nothing_here")
+    said = _said(at)
+    assert "No returns are on file." in said
+    assert "Fidelity reported" not in said and "The household returned" not in said
+    assert not [d for d in at.dataframe if "1Y" in d.value.columns
+                or "1Y Return" in d.value.columns]
+
+
+def test_with_one_it_prints_that_files_figures_with_their_signs(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    returns = tmp_path / "private"
+    returns.mkdir()
+    for name in ("household_performance.csv", "household_benchmarks.csv"):
+        shutil.copyfile(SAMPLES / name, returns / name)
+    perf = returns / "household_performance.csv"
+    text = perf.read_text(encoding="utf-8")
+    assert "acct_01,TWR,1M,1.00," in text
+    perf.write_text(text.replace("acct_01,TWR,1M,1.00,", "acct_01,TWR,1M,-3.10,"),
+                    encoding="utf-8")
+    at = _page(monkeypatch, tmp_path, bootstrapped_book, returns)
+    table = next(d.value for d in at.dataframe if "1Y" in d.value.columns).set_index("Account")
+    assert table.loc["Individual Taxable (Self-Directed)", "1M"] == "-3.10%"
+    said = _said(at)
+    assert "None on file for Traditional IRA." in said       # the one present and unreported
+    assert "one year (2025-06-01 to 2026-05-31)" in said
+    assert "The household returned +12.00% over the year: it trailed S&P 500" in said
+
+
+def test_a_returns_file_it_cannot_use_is_not_called_missing(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    returns = tmp_path / "private"
+    returns.mkdir()
+    (returns / "household_performance.csv").write_text("account,return\nacct_01,1.0\n",
+                                                       encoding="utf-8")
+    at = _page(monkeypatch, tmp_path, bootstrapped_book, returns)
+    assert "No returns are on file." not in _said(at)
+    assert [w.value for w in at.warning] == [
+        "`private/household_performance.csv` has no column named account_pseudonym, "
+        "return_type, period, return_pct, si_start_date, and source."]
+
+
+def test_its_counts_are_counted_and_its_codes_are_words(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    at = _page(monkeypatch, tmp_path, bootstrapped_book, tmp_path / "nothing_here")
+    accounts = next(m.value for m in at.metric if m.label == "Accounts")
+    assert str(accounts) == "5"
+    said = _said(at)
+    assert "Advisor-managed: 4 of 5 accounts." in said and "of seven" not in said
+    shown = " ".join(d.value.to_string() for d in at.dataframe)
+    for code in ("no_exposure", "workplace_plan", "roth_ira", "traditional_ira", "external"):
+        assert code not in shown, code
+    for word in ("none held", "underweight", "Workplace plan", "Roth IRA", "Advisor", "Self"):
+        assert word in shown, word
+
+
+def _log(book: Path, trades: "list[tuple[str, float]]") -> None:
+    """Buys logged in the self-directed taxable account's ledger."""
+    with sqlite3.connect(book) as con:
+        account = con.execute("SELECT account_id FROM accounts WHERE pseudonym = 'acct_01'"
+                              ).fetchone()[0]
+        con.executemany("INSERT INTO trades (account_id, ticker, trade_date, action, shares, "
+                        "price) VALUES (?, ?, '2026-10-01', 'Buy', ?, 10.0)",
+                        [(account, ticker, shares) for ticker, shares in trades])
+
+
+def _share_table(at):
+    return next((d.value for d in at.dataframe if "Trade Ledger" in d.value.columns), None)
+
+
+@pytest.mark.parametrize("trades, said, table", [
+    # The synthetic export holds 200 shares of VGIT and 150 of IEMG in the account.
+    ([], f"The export's share counts are not checked against the trade ledger: {NO_TRADE_LEDGER}.",
+     None),
+    ([("VGIT", 200.0), ("IEMG", 149.996)],          # a reinvested lot's rounding is no gap
+     "Every holding in Individual Taxable (Self-Directed) has the same share count in the "
+     "trade ledger and in this export.", None),
+    ([("VGIT", 50.0), ("IEMG", 150.0)],             # a 4-for-1 split the ledger never saw
+     "1 of 2 holdings in Individual Taxable (Self-Directed) have", [["VGIT", 50.0, 200.0, -150.0]]),
+    ([("VGIT", 200.0), ("IEMG", 150.0), ("VOO", 3.0)],      # sold, and the sale not logged
+     "1 of 3 holdings in Individual Taxable (Self-Directed) have", [["VOO", 3.0, 0.0, 3.0]]),
+])
+def test_it_checks_the_trade_ledgers_shares_against_the_export(
+        monkeypatch, tmp_path, bootstrapped_book, trades, said, table):  # noqa: F811
+    """src/reconciliation.py had this check, with tests, and nothing on the site ran it:
+    a fund's split or a trade that was never logged left every figure built on the ledger
+    wrong with nothing said."""
+    from streamlit.testing.v1 import AppTest
+    import src.household as household
+    _app, copy = _personal_page(monkeypatch, bootstrapped_book, tmp_path, SYNTHETIC_RESIDENCE)
+    monkeypatch.setattr(household, "RETURNS_DIR", tmp_path / "nothing_here")
+    _log(copy, trades)
+    at = AppTest.from_file(str(ROOT / "pages" / "13_Household_View.py"), default_timeout=120)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert said in " ".join(str(e.value) for kind in (at.caption, at.warning) for e in kind)
+    shown = _share_table(at)
+    assert (None if shown is None else shown.values.tolist()) == table
+
+
+@pytest.mark.parametrize("name", ["household_performance.csv", "household_benchmarks.csv"])
+def test_the_sample_files_say_they_are_samples(name):
+    head = (SAMPLES / name).read_text(encoding="utf-8")[:700]
+    assert "NOT real returns" in head.replace("\n# ", " ") and f"private/{name}" in head

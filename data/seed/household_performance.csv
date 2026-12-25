@@ -1,7 +1,8 @@
-# SYNTHETIC illustrative performance figures for the public demo -- NOT real returns.
+# SYNTHETIC illustrative performance figures -- NOT real returns.
 # The structure mirrors a Fidelity Performance-tab export (per-account TWR/MWR by
 # period), but every return value here is a made-up round number, so no real track
-# record ships in this repo. Personal-mode use can point this file at real local data.
+# record ships in this repo. This file only shows the format: the Household View reads
+# private/household_performance.csv, a copy of it holding the real figures.
 # return_type: TWR = time-weighted, MWR = money-weighted.
 # Empty return_pct = not reported for that account/period combination.
 # si_start_date populated only on SI rows.

@@ -171,7 +171,7 @@ def _account_1_sells_everything(book) -> None:
 
 def test_the_disclosure_survives_an_empty_lot_table(pytestconfig, tmp_path):
     """Account 1 has sold everything, so no ledger lot is open, and the other taxable
-    account is CSV-fed. The page's empty state ("No lot data available") must not
+    account is CSV-fed. The page's empty state ("No lots yet") must not
     stand alone, or the CSV-fed account reads as holding nothing.
 
     On the REAL inventory. This used to stub it empty, because FIFO left 1e-16-share
@@ -186,7 +186,7 @@ def test_the_disclosure_survives_an_empty_lot_table(pytestconfig, tmp_path):
     assert not lot_tables, (
         f"a full-position sale rendered {len(lot_tables[0])} lot rows (largest "
         f"{lot_tables[0]['Shares'].max():.3g} shares) instead of the empty state (#364)")
-    assert any("No lot data available" in str(i.value) for i in at.info), "not the empty state"
+    assert any("No lots yet" in str(i.value) for i in at.info), "not the empty state"
     notes = [str(w.value) for w in at.warning if "whose lots are not shown" in str(w.value)]
     assert len(notes) == 1 and f"**{TOD}**" in notes[0], notes
 

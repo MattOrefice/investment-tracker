@@ -12,6 +12,8 @@ clean.
 """
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -126,15 +128,29 @@ def test_themes_tab_framing_lead(trade_log_app: AppTest) -> None:
     )
 
 
-def test_themes_tab_reits_example(trade_log_app: AppTest) -> None:
-    """Themes tab framing must include the REITs multi-tag example.
-    Pinned: Phase 47 Item B3."""
+def test_themes_tab_example_is_the_books_own(trade_log_app: AppTest) -> None:
+    """The example names a thesis and the themes the page tags it with. Pinned: Phase 47
+    Item B3, as REITs with "equity-like diversification drag in a portfolio with a
+    dominant 78% equity allocation": the SAA's equity target is 79.6%."""
+    import re
     all_md = " ".join(m.value for m in trade_log_app.markdown)
-    assert "inflation-correlated returns (Regime change) and equity-like diversification drag" in all_md, (
-        "Themes tab REITs example not found — Phase 47 Item B3 regression: "
-        "'REITs provide both inflation-correlated returns (Regime change) and "
-        "equity-like diversification drag' must be present."
-    )
+    title, names = re.search(r"One thesis can carry several\. (.+?), for example, carries "
+                             r"(.+?)\.", all_md).groups()
+    con = sqlite3.connect("file:data/demo.db?mode=ro", uri=True)
+    held = {r[0] for r in con.execute(
+        "SELECT tm.name FROM theses th JOIN thesis_themes tt USING (thesis_id) "
+        "JOIN themes tm USING (theme_id) WHERE th.level = 'investment' AND th.title = ?",
+        (title,))}
+    con.close()
+    assert len(held) >= 2 and set(re.split(r", and | and |, ", names)) == held, (title, names)
+    assert "78%" not in all_md
+
+
+def test_the_demo_asks_no_visitor_for_an_account_history(trade_log_app: AppTest) -> None:
+    """The Fidelity import can write nothing on the demo, and is not shown there."""
+    from src.config import is_write_enabled
+    shown = [e.label for e in trade_log_app.expander if "Fidelity" in e.label]
+    assert bool(shown) == is_write_enabled(), shown
 
 
 def test_core_fi_thesis_lead(trade_log_app: AppTest) -> None:

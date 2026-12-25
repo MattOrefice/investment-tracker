@@ -321,14 +321,6 @@ def test_a_plans_picks_feed_the_allocation_as_its_sales():
     assert t["after_value"].sum() == pytest.approx(10_000 - 650)
 
 
-def test_whole_position_sales_names_what_it_sells_and_refuses_what_is_not_held():
-    sp = _sp()
-    s = sp.whole_position_sales(_alloc_book(), "tax_a", ["BLEND", "THEME"])
-    assert dict(zip(s["symbol"], s["value"])) == {"BLEND": 1_000.0, "THEME": 500.0}
-    with pytest.raises(ValueError, match="holds no"):
-        sp.whole_position_sales(_alloc_book(), "tax_a", ["HEDGE"])
-
-
 def test_a_blend_without_compositions_and_an_unknown_sleeve_raise():
     sp = _sp()
     targets = sp.policy_targets(ASSET_CLASSES, ALLOC_SECURITIES)

@@ -116,13 +116,13 @@ def test_step_5_still_aborts_on_text_it_cannot_reason_about(monkeypatch, tmp_pat
     assert _vgit(db) == "something a human rewrote by hand"
 
 
-# ── the last two steps through the runner, in CI ──────────────────────────────
+# ── steps 5 and 6 through the runner, in CI ───────────────────────────────────
 
 @pytest.mark.parametrize("start", list(EXPECTED))
 def test_steps_5_and_6_end_every_text_at_the_710_text(monkeypatch, tmp_path, capsys, start):
     """The runner's wiring for the two VGIT steps: step 6 is handed the book, its
     outcome is read for whether it wrote, and from each text the book ends at #710's."""
-    monkeypatch.setattr(runner, "_MIGRATIONS", runner._MIGRATIONS[-2:])
+    monkeypatch.setattr(runner, "_MIGRATIONS", runner._MIGRATIONS[4:6])
     assert runner._MIGRATIONS == ["migrate_personal_vgit_jurisdiction",
                                   "migrate_vgit_state_exemption"]
     db = _fixture(tmp_path, three_texts(FIXTURE_710)[start])
@@ -147,12 +147,12 @@ def test_the_runner_refuses_the_committed_books(capsys):
 
 def test_the_runner_runs_and_documents_step_6_after_step_5():
     steps = runner._MIGRATIONS
-    assert steps.index("migrate_vgit_state_exemption") == len(steps) - 1
-    assert steps.index("migrate_personal_vgit_jurisdiction") == len(steps) - 2
+    assert steps.index("migrate_vgit_state_exemption") == 5
+    assert steps.index("migrate_personal_vgit_jurisdiction") == 4
     assert "6. migrate_vgit_state_exemption" in (runner.__doc__ or "")
 
 
-# ── the last two steps through the runner, on a copy of the personal book ─────
+# ── steps 5 and 6 through the runner, on a copy of the personal book ──────────
 
 def _cells(db: Path) -> "dict[tuple, tuple]":
     """Every row of every table, keyed by (table, rowid), as stored."""
@@ -172,7 +172,7 @@ def _cells(db: Path) -> "dict[tuple, tuple]":
 def test_steps_5_and_6_on_a_copy_of_the_personal_book_from_each_text(monkeypatch, tmp_path,
                                                                      capsys, start):
     """Personal mode only. A copy of tracker.db is set to each of VGIT's three texts, and
-    the runner's last two steps run on it: VGIT ends at the book's own #710 text, no
+    steps 5 and 6 run on it: VGIT ends at the book's own #710 text, no
     other cell moves, a second run writes nothing, and tracker.db itself is not
     written. Steps 1 to 4 are not run here: the runner stops at step 2 on this book
     (#732)."""
@@ -187,7 +187,7 @@ def test_steps_5_and_6_on_a_copy_of_the_personal_book_from_each_text(monkeypatch
     _set_vgit(copy, three_texts(text_710)[start])
     assert _cells(copy) != original or start == "after #710"
 
-    monkeypatch.setattr(runner, "_MIGRATIONS", runner._MIGRATIONS[-2:])
+    monkeypatch.setattr(runner, "_MIGRATIONS", runner._MIGRATIONS[4:6])
     assert runner._MIGRATIONS == ["migrate_personal_vgit_jurisdiction",
                                   "migrate_vgit_state_exemption"]
     assert runner.run(copy) == 0

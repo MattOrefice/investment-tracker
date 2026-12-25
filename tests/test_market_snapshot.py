@@ -13,6 +13,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from src.market_snapshot import (
     SECTOR_ETFS,
     WINDOWS,
+    missing_sectors_note,
     rank_sectors,
     trailing_returns,
 )
@@ -92,6 +93,19 @@ def test_rank_sectors_ignores_non_sector_and_nan():
     )
     ranked = rank_sectors(rt, "1M")
     assert list(ranked["Ticker"]) == ["XLK"]
+
+
+def test_a_sector_left_out_of_the_ranking_is_named():
+    """The panel says it ranks the 11 funds; one whose price could not be read dropped out
+    without a word, and "Worst" was then the worst of ten."""
+    full = pd.DataFrame({t: {"1M": 0.01} for t in SECTOR_ETFS}).T
+    assert missing_sectors_note(rank_sectors(full, "1M")) is None
+    assert missing_sectors_note(rank_sectors(full.drop(index="XLK"), "1M")) == (
+        "Technology is missing from this ranking: no price could be read for its fund.")
+    full.loc["XLE", "1M"] = float("nan")
+    assert missing_sectors_note(rank_sectors(full.drop(index="XLK"), "1M")) == (
+        "Technology and Energy are missing from this ranking: no price could be read for "
+        "their funds.")
 
 
 # ── live fetch (deselected by default) ──────────────────────────────────────────

@@ -63,11 +63,11 @@ def test_midperiod_deposit_modified_dietz():
     assert twr_modified_dietz(v, cf) == pytest.approx(0.12, abs=1e-10)
 
 
-# ── Test 3: multi-sub-period GIPS chain-link ────────────────────────────────
+# ── Test 3: multi-sub-period chain-link ─────────────────────────────────────
 
 def test_identity_gips_multiperiod_chain_link():
     """
-    Three sub-periods, no cash flows (textbook GIPS example):
+    Three sub-periods, no cash flows (the textbook example):
       R_1 = +10%: 1000 → 1100
       R_2 =  -5%: 1100 → 1045
       R_3 =  +5%: 1045 → 1097.25

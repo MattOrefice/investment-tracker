@@ -152,7 +152,6 @@ def get_effective_duration(end_date: str) -> dict:
 
     weighted_dur    = 0.0
     fi_wt_excl_cash = 0.0
-    fi_wt_incl_cash = 0.0
     cash_wt         = 0.0
     durations       = fund_durations()
 
@@ -160,7 +159,6 @@ def get_effective_duration(end_date: str) -> dict:
         if sleeve not in sw.index:
             continue
         actual_wt = float(sw.loc[sleeve, "Actual Weight"])
-        fi_wt_incl_cash += actual_wt
         if sleeve == "Cash / SPAXX":
             cash_wt += actual_wt          # operational cash: no duration is read for it
             continue

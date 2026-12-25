@@ -1,7 +1,7 @@
 """Unit tests for src/tax_lots.py — pure computation functions only (no DB)."""
 import sys
 import pathlib
-from datetime import date
+from datetime import date, timedelta
 
 import pandas as pd
 import pytest
@@ -10,7 +10,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from src.tax_lots import (
     HARVEST_MATERIALITY_THRESHOLD,
-    _LT_THRESHOLD_DAYS,
     _SHARE_TOLERANCE,
     _fifo_open_lots,
     apply_sleeve_filter,
@@ -20,9 +19,8 @@ from src.tax_lots import (
     compute_tax_status,
     compute_unrealized_gl,
     compute_unrealized_gl_pct,
-    discretionary_trade_count,
-    drip_lot_count,
     get_sleeve_rollup,
+    long_term_from,
     lot_count_label,
     summary_metrics,
 )
@@ -88,40 +86,43 @@ def test_days_held_leap_year_boundary():
 
 # ── LT qualification ──────────────────────────────────────────────────────────
 
-def test_lt_threshold_constant():
-    """_LT_THRESHOLD_DAYS must be 366 — IRS 'more than one year' rule."""
-    assert _LT_THRESHOLD_DAYS == 366
+@pytest.mark.parametrize("bought, first_long_term_day, days", [
+    (date(2025, 6, 2),  date(2026, 6, 3), 366),    # an ordinary year
+    (date(2027, 6, 2),  date(2028, 6, 3), 367),    # February 29, 2028 falls inside it
+    (date(2024, 1, 1),  date(2025, 1, 2), 367),    # and February 29, 2024 inside this one
+    (date(2027, 2, 28), date(2028, 3, 1), 367),    # twelve whole months, March to February
+    (date(2028, 2, 28), date(2029, 3, 1), 367),    # the period starts on a February 29
+    (date(2028, 2, 29), date(2029, 3, 1), 366),
+])
+def test_a_lot_is_long_term_once_held_for_more_than_a_calendar_year(
+        bought, first_long_term_day, days):
+    """The holding period starts the day after the purchase and runs in calendar months
+    (IRC § 1222). A count of 366 days for every lot called one bought before a February
+    29 long-term a day early."""
+    assert long_term_from(bought) == first_long_term_day
+    assert (first_long_term_day - bought).days == days
+    day_before = first_long_term_day - timedelta(days=1)
+    assert compute_tax_status(bought, day_before) == "ST"
+    assert compute_tax_status(bought, first_long_term_day) == "LT"
 
 
-def test_tax_status_day_365_is_st():
-    """Exactly 365 days held → still short-term (not yet 'more than one year')."""
-    assert compute_tax_status(365) == "ST"
-
-
-def test_tax_status_day_366_is_lt():
-    """Day 366 is the first day of long-term treatment."""
-    assert compute_tax_status(366) == "LT"
-
-
-def test_tax_status_zero_is_st():
-    assert compute_tax_status(0) == "ST"
+def test_a_lot_bought_today_is_short_term():
+    d = date(2026, 5, 1)
+    assert compute_tax_status(d, d) == "ST"
 
 
 # ── Days to LT ────────────────────────────────────────────────────────────────
 
-def test_days_to_lt_st_lot():
-    """ST lot with 200 days held needs 166 more days to qualify."""
-    assert compute_days_to_lt(200) == 166
+def test_days_to_lt_counts_down_to_the_first_long_term_day():
+    bought = date(2025, 6, 2)
+    assert compute_days_to_lt(bought, bought) == 366
+    assert compute_days_to_lt(bought, bought + timedelta(days=200)) == 166
+    assert compute_days_to_lt(bought, date(2026, 6, 2)) == 1
+    assert compute_days_to_lt(bought, date(2026, 6, 3)) == 0
 
 
-def test_days_to_lt_at_threshold():
-    """Exactly at threshold: 0 remaining days."""
-    assert compute_days_to_lt(366) == 0
-
-
-def test_days_to_lt_lt_lot_is_zero():
-    """Already LT → 0 days remaining, not negative."""
-    assert compute_days_to_lt(500) == 0
+def test_days_to_lt_is_zero_not_negative_for_a_long_term_lot():
+    assert compute_days_to_lt(date(2025, 6, 2), date(2027, 6, 2)) == 0
 
 
 # ── Unrealized G/L ────────────────────────────────────────────────────────────
@@ -483,17 +484,3 @@ def test_drip_toggle_off_zero_discretionary_lots():
     assert m["cost_basis_total"] == 0.0
 
 
-# ── Banner count helpers — require demo DB ────────────────────────────────────
-
-@pytest.mark.slow
-def test_discretionary_trade_count_demo_db():
-    """discretionary_trade_count() returns 11 against demo DB."""
-    import os
-    assert discretionary_trade_count() == 11
-
-
-@pytest.mark.slow
-def test_drip_lot_count_demo_db():
-    """drip_lot_count() returns 49 against demo DB."""
-    import os
-    assert drip_lot_count() == 49

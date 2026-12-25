@@ -52,9 +52,13 @@ def _book(sql: str):
 # ── Capital Deployment ─────────────────────────────────────────────────────────
 
 def test_capital_deployment_names_only_lot_sources_the_book_holds():
-    named = set(re.findall(r"lot_source='(\w+)'", " ".join(_strings("pages/11_Capital_Deployment.py"))))
+    # In words since December 2026: one for each source the book's trades carry.
+    words = {"Manual": "manual entries", "drip": "reinvested dividends",
+             "initial": "the opening positions"}
     held = {r[0] for r in _book("SELECT DISTINCT lot_source FROM trades")}
-    assert named and named <= held, (named, held)
+    assert held == set(words), "premise: the sources the page tells apart"
+    text = " ".join(_strings("pages/11_Capital_Deployment.py"))
+    assert all(w in text for w in words.values()) and "lot_source=" not in text
 
 
 def test_the_allocation_text_says_what_suggest_contributions_does():

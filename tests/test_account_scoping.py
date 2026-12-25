@@ -22,7 +22,7 @@ from src.holdings import (
     get_portfolio_account,
     get_portfolio_account_id,
 )
-from src.reconciliation import account_shares_reconciled, reconcile_account_shares
+from src.reconciliation import reconcile_account_shares
 
 _ACCOUNTS_DDL = """
 CREATE TABLE accounts (
@@ -165,7 +165,6 @@ def test_reconciliation_balances_when_ledger_matches_positions(two_account_db):
     })
     mismatches = reconcile_account_shares(1, positions, "acct_01", as_of="2026-01-01")
     assert mismatches.empty, f"expected reconciled, got:\n{mismatches}"
-    assert account_shares_reconciled(1, positions, "acct_01", as_of="2026-01-01")
 
 
 def test_reconciliation_is_per_account_roth_does_not_break_the_taxable_book(two_account_db):
@@ -176,7 +175,7 @@ def test_reconciliation_is_per_account_roth_does_not_break_the_taxable_book(two_
         ("acct_01", "VOO"): 10.0,
         ("acct_01", "VEA"): 5.0,
     })
-    assert account_shares_reconciled(1, positions, "acct_01", as_of="2026-01-01")
+    assert reconcile_account_shares(1, positions, "acct_01", as_of="2026-01-01").empty
 
 
 def test_reconciliation_flags_a_mismatch(two_account_db):

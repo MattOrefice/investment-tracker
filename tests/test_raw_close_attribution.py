@@ -185,7 +185,9 @@ def test_the_sleeve_weights_count_spaxx_as_the_units_its_trades_bought(tmp_path)
 
 
 def test_capital_deployment_counts_a_cash_dividend_in_its_spaxx_balance(tmp_path):
-    """The page's SPAXX balance, the funding float, holds the dividends taken in cash."""
+    """The page's SPAXX balance, the funding float, holds the dividends taken in cash. It
+    is stated under the bands since December 2026: it was in the help of a box asking for
+    corrective cash, which now shows only when a sleeve is outside its band."""
     import pathlib
     import streamlit as st
     from streamlit.testing.v1 import AppTest
@@ -200,13 +202,13 @@ def test_capital_deployment_counts_a_cash_dividend_in_its_spaxx_balance(tmp_path
             at = AppTest.from_file(str(root / "pages" / "11_Capital_Deployment.py"),
                                    default_timeout=300).run()
             assert not at.exception, [str(e.value) for e in at.exception]
-            shown = at.number_input(key="rebal_cash").proto.help
+            shown = next(c.value for c in at.caption if c.value.startswith("Cash on hand is"))
             income = holdings.dividend_income(today)
         finally:
             st.cache_data.clear()
             unpin_leftovers()
     assert income > 1.0, "premise: VGIT's dividends since inception are in SPAXX"
-    assert f"Current SPAXX balance: ${want:,.2f}" in shown, (want, shown)
+    assert f"Cash on hand is ${want:,.2f}, in SPAXX." in shown, (want, shown)
 
 
 # ── Brinson-Fachler ──────────────────────────────────────────────────────────

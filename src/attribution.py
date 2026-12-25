@@ -145,52 +145,6 @@ def compute_two_stage_attribution(
     }
 
 
-def _first_adj_price(ticker: str, from_date: str, window_days: int = 5) -> Optional[float]:
-    """Return the first available adj_close (total-return) price on or after from_date.
-
-    Returns None — never a fabricated 0.0 — if no price is found within the window,
-    whether because the window came back empty or because the lookup raised. The
-    caller must treat None as an explicit data gap, never as a price of zero.
-    """
-    end = (date.fromisoformat(from_date) + timedelta(days=window_days)).isoformat()
-    try:
-        p = get_prices(ticker, from_date, end)
-    except Exception:
-        logging.exception("Price lookup failed for %s in [%s, %s]", ticker, from_date, end)
-        return None
-    if not p.empty:
-        val = p["adj_close"].iloc[0]
-        return float(val) if val and val > 0 else float(p["close"].iloc[0])
-    logging.warning(
-        "No price found for %s in [%s, %s] (%d-day window from %s)",
-        ticker, from_date, end, window_days, from_date,
-    )
-    return None
-
-
-def _last_adj_price(ticker: str, up_to_date: str, window_days: int = 5) -> Optional[float]:
-    """Return the last available adj_close (total-return) price on or before up_to_date.
-
-    Returns None — never a fabricated 0.0 — if no price is found within the window,
-    whether because the window came back empty or because the lookup raised. The
-    caller must treat None as an explicit data gap, never as a price of zero.
-    """
-    start = (date.fromisoformat(up_to_date) - timedelta(days=window_days)).isoformat()
-    try:
-        p = get_prices(ticker, start, up_to_date)
-    except Exception:
-        logging.exception("Price lookup failed for %s in [%s, %s]", ticker, start, up_to_date)
-        return None
-    if not p.empty:
-        val = p["adj_close"].iloc[-1]
-        return float(val) if val and val > 0 else float(p["close"].iloc[-1])
-    logging.warning(
-        "No price found for %s in [%s, %s] (%d-day window to %s)",
-        ticker, start, up_to_date, window_days, up_to_date,
-    )
-    return None
-
-
 def _adj_prices_one_read(
     ticker: str, lo: str, hi: str, window_days: int = 5, *, raw: bool = False,
 ) -> "Optional[pd.Series]":
@@ -225,8 +179,9 @@ def _adj_prices_one_read(
 
 def _last_on_or_before(series: "Optional[pd.Series]", day: str,
                        window_days: int = 5) -> Optional[float]:
-    """The last price on or before ``day`` within ``window_days``: _last_adj_price's
-    window, read from an already-fetched series instead of a new read."""
+    """The last price on or before ``day`` within ``window_days``, read from an
+    already-fetched series. None, never a fabricated 0.0, when there is none: the caller
+    must treat it as an explicit data gap."""
     if series is None:
         return None
     d = date.fromisoformat(day)
@@ -373,7 +328,7 @@ def brinson_fachler_period(
     non-DRIP shares at adj_close, as below.
 
     Price gaps: if a held ticker's price cannot be found within the lookback window
-    (see _first_adj_price/_last_adj_price), that sleeve is EXCLUDED from this
+    (see _last_on_or_before), that sleeve is EXCLUDED from this
     period's attribution rather than assigned a fabricated 0% or -100% return. The
     gap is recorded in the returned DataFrame's ``.attrs["price_gaps"]`` — a list of
     (ticker, date) pairs — on every return path, including the early-return empty

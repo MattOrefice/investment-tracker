@@ -11,8 +11,9 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-from src.macro import FREDStillFetching, classify_regime, get_series
+from src.macro import FREDStillFetching, get_series
 from src.prices import get_prices, total_return_series
+from src.prose_helpers import and_list, percentile_ordinal
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
@@ -90,6 +91,23 @@ def sleeve_weights() -> dict[str, float]:
 def sleeve_names() -> list[str]:
     """Sleeve display names (abbreviated) for the CURRENT book, in DB order."""
     return list(_derive_sleeve_maps()[0].keys())
+
+
+def sleeves_left_out(present, *, weighted: bool = True) -> "str | None":
+    """What a page says of the sleeves missing from ``present``, the columns of a returns
+    frame: no price could be read for their benchmarks, so the frame was built without
+    them. None when every sleeve is there. Without it the figures built on the rest read
+    as the whole policy's. ``weighted``: the page weights the sleeves, so the others'
+    weights are scaled up."""
+    missing = [s for s in sleeve_names() if s not in set(present)]
+    if not missing:
+        return None
+    one = len(missing) == 1
+    return (f"No price could be read for the benchmark{'' if one else 's'} of "
+            f"{and_list(missing)}, so {'it is' if one else 'they are'} left out below"
+            + (", and the other sleeves' weights are scaled to add to 100%." if weighted
+               else "."))
+
 
 def pre_post_2020(rolling: "pd.Series | None") -> "tuple[float, float, pd.Timestamp | None]":
     """(average before 2020, average from 2020 on, the date the series runs through) of
@@ -199,6 +217,17 @@ def sharpe_argument(curve: "pd.DataFrame | None", mv: "dict | None" = None
             f"{mvo_note}"), top
 
 
+def verdict(rolling_corr: "pd.Series | None" = None) -> str:
+    """The case study's answer, dated by the series it reads: the page opens the study
+    with it, and the conclusion below states it after the reasons."""
+    from src.asof import format_long_date
+    through = pre_post_2020(rolling_corr)[2]
+    if through is None:
+        return "**Bitcoin does not belong in this portfolio's SAA.**"
+    return (f"**As of {format_long_date(through.date())}, Bitcoin does not belong in this "
+            "portfolio's SAA.**")
+
+
 def conclusion(rolling_corr: "pd.Series | None" = None,
                sharpe_curve_top: "str | None" = None) -> str:
     """The section's conclusion, for the page (pages/5_Asset_Evaluation.py, which ends
@@ -215,16 +244,9 @@ def conclusion(rolling_corr: "pd.Series | None" = None,
 
     The second trigger reads its range from the marginal-Sharpe curve the section reads,
     ``sharpe_curve_top`` (curve_top_allocation). It typed "A 5–10% allocation", which
-    nothing read (#627). With no curve it names no size.
-
-    Excludes the page's "updates automatically" sentence, which the PDF cannot say."""
+    nothing read (#627). With no curve it names no size."""
     from src.asof import format_long_date
     pre, post, through = pre_post_2020(rolling_corr)
-    if through is None:
-        verdict = "**Bitcoin does not belong in this portfolio's SAA.**"
-    else:
-        verdict = (f"**As of {format_long_date(through.date())}, Bitcoin does not belong "
-                   "in this portfolio's SAA.**")
     # The trigger as the owner decided it on October 15, 2026 (#425): the average from
     # 2020 on falls to the pre-2020 average the page prints. It read "returns to its
     # pre-2020 level", which did not say which figure would have to move.
@@ -239,7 +261,7 @@ def conclusion(rolling_corr: "pd.Series | None" = None,
                     f": it averaged {fmt_corr(pre)} before 2020 and {since}")
     trigger += ". That would indicate a return to diversifying behavior.\n"
     return (
-        _CONCLUSION_OPENING + verdict + "\n\n"
+        _CONCLUSION_OPENING + verdict(rolling_corr) + "\n\n"
         "The framework would re-evaluate inclusion if any of the following "
         "observable conditions are met:\n"
         + trigger + _sharpe_trigger(sharpe_curve_top) + _CONCLUSION_STRESS_TRIGGER
@@ -483,9 +505,7 @@ def compute_univariate_stats(
     # A volatility of exactly zero needs every return equal, which never_moves catches
     # first, so the division below never meets a zero.
     sharpe   = float("nan") if undefined else (ann_ret - rf_annual) / ann_vol
-    cum      = (1 + returns).cumprod()
-    roll_max = cum.cummax()
-    max_dd   = float((cum / roll_max - 1).min())
+    max_dd   = max_drawdown(returns)
     return {
         "ann_return":   ann_ret,
         "ann_vol":      ann_vol,
@@ -576,8 +596,8 @@ def through_line(ends: "dict[str, str | None]", start: str = SAMPLE_START) -> st
     if missing:
         groups.append(f"{_names(missing)} with no close stored")
     return (f"{head}. Its series do not all end on one day: " + "; ".join(groups) + ". "
-            f"A figure over the whole sample runs through the last day the series it "
-            f"reads share.")
+            "A figure over the whole sample runs through the last day the series it "
+            "reads share.")
 
 
 def price_gap_note(candidate: str = "BTC-USD", screened: str = "", *,
@@ -889,7 +909,6 @@ def compute_marginal_sharpe_curve(
     combined["BTC"] = cand_a
     mu  = combined.mean().values
     cov = combined.cov().values
-    n   = len(sleeves_list)
 
     rows = []
     for alpha in allocations:
@@ -918,6 +937,10 @@ def compute_drawdown_sensitivity(
     """
     Portfolio CAGR, max drawdown, and Sharpe at each candidate allocation.
     Also computes portfolio MDD during the 2022 stress period.
+
+    The Sharpe ratio is the marginal curve's (portfolio_sharpe_annual), so one portfolio
+    has one: this divided the compound return by the volatility instead, and at 0% the
+    table read 0.33 where the curve above it read 0.38 (December 2026).
     """
     if allocations is None:
         allocations = [0.00, 0.02, 0.05, 0.10]
@@ -933,6 +956,7 @@ def compute_drawdown_sensitivity(
     combined = slv_a[sleeves_list].copy()
     combined["BTC"] = cand_a
     cols = sleeves_list + ["BTC"]
+    mu, cov = combined.mean().values, combined.cov().values
 
     stress = combined.loc["2022-01-01":"2022-12-31"]
 
@@ -944,22 +968,17 @@ def compute_drawdown_sensitivity(
         dr   = _port_series(w, combined, cols)
         n    = len(dr)
         cagr = float((1 + dr).prod() ** (TRADING_DAYS / n) - 1) if n > 0 else 0.0
-        vol  = float(dr.std() * np.sqrt(TRADING_DAYS))
-        shr  = (cagr - rf_annual) / vol if vol > 0 else 0.0
-        cum  = (1 + dr).cumprod()
-        mdd  = float((cum / np.maximum.accumulate(cum) - 1).min()) if n > 0 else 0.0
+        mdd  = max_drawdown(pd.Series(dr)) if n > 0 else 0.0
 
         mdd22 = float("nan")
         if len(stress) > 1:
-            dr22  = _port_series(w, stress, cols)
-            cum22 = (1 + dr22).cumprod()
-            mdd22 = float((cum22 / np.maximum.accumulate(cum22) - 1).min())
+            mdd22 = max_drawdown(pd.Series(_port_series(w, stress, cols)))
 
         rows.append({
             "BTC Alloc": f"{alpha:.1%}",
             "CAGR":       cagr,
             "Max DD":     mdd,
-            "Sharpe":     shr,
+            "Sharpe":     portfolio_sharpe_annual(w, mu, cov, rf_annual),
             "2022 MDD":   mdd22,
         })
 
@@ -1063,6 +1082,49 @@ def compute_regime_conditional_correlation(
 BOND_SLEEVES = ["Core Fixed Income", "TIPS"]
 
 
+# Fewer trading days than this in a regime and its correlation is read with that said.
+REGIME_FEW_DAYS = 250
+
+
+def regime_correlation_reading(table: pd.DataFrame) -> str:
+    """What the regime table shows, read from the table (``Regime``, ``Correlation``,
+    ``N Obs``). The paragraph was fixed text round live figures: it tied the recession
+    row to "the 2022 bear market", which the NBER did not date a recession, and called
+    late-cycle against mid-cycle the comparison by which Bitcoin's "diversification value
+    is fundamentally compromised", printed the same with late-cycle the lower of the two
+    (0.27 against 0.39, December 2026)."""
+    rows = {r["Regime"]: (float(r["Correlation"]), int(r["N Obs"]))
+            for _, r in table.iterrows() if not np.isnan(r["Correlation"])}
+    parts = []
+    if "Recession" in rows:
+        corr, days = rows["Recession"]
+        few = (f", over {days} trading days: too few to lean on" if days < REGIME_FEW_DAYS
+               else f", over {days} trading days")
+        parts.append(f"In recession, BTC's correlation with SPY was {fmt_corr(corr)}{few}.")
+    if "Late-cycle" in rows and "Mid-cycle" in rows:
+        late, mid = rows["Late-cycle"][0], rows["Mid-cycle"][0]
+        gap = round(late, 2) - round(mid, 2)
+        if gap > 0.05:
+            so = "so it moved more with equities as the cycle aged"
+        elif gap < -0.05:
+            so = "so it moved less with equities as the cycle aged"
+        else:
+            so = "about the same"
+        parts.append(f"It was {fmt_corr(late)} late in the cycle against {fmt_corr(mid)} "
+                     f"mid-cycle, {so}.")
+    if len(rows) > 1:
+        above = [name for name, (corr, _) in rows.items() if round(corr, 2) > 0]
+        if len(above) == len(rows):
+            parts.append(f"It was positive in every regime shown: Bitcoin has moved with "
+                         f"equities, not against them, in each phase since {SAMPLE_START[:4]}.")
+        elif above:
+            below = [n.lower() for n in rows if n not in above]
+            parts.append(f"It was not positive in every regime: {' and '.join(below)} "
+                         f"{'is' if len(below) == 1 else 'are'} the exception"
+                         f"{'' if len(below) == 1 else 's'}.")
+    return " ".join(parts)
+
+
 def equity_sleeve_names() -> list[str]:
     """Equity sleeves of the CURRENT book, resolved at call time.
 
@@ -1075,14 +1137,6 @@ def equity_sleeve_names() -> list[str]:
     from household.equity_sleeves, which returns household sleeve *category
     keys* — this returns display names for the correlation views."""
     return [s for s in sleeve_names() if s not in BOND_SLEEVES and s != "Real Assets"]
-
-
-def _ordinal(n: float) -> str:
-    """Format a percentile as an ordinal, e.g. 58 -> '58th'."""
-    n = int(round(n))
-    if 11 <= (n % 100) <= 13:
-        return f"{n}th"
-    return f"{n}{['th', 'st', 'nd', 'rd', 'th'][min(n % 10, 4)]}"
 
 
 def _pairwise_rolling_frame(returns_df: pd.DataFrame, window: int) -> pd.DataFrame:
@@ -1229,7 +1283,7 @@ def interpret_rolling_correlation(current_value: float, history_series: pd.Serie
     # no-history clause below subsumes what "since the sample start" used to admit.
     # Keeping a dead honest fallback beside a deleted dishonest one would leave the
     # same latency this change exists to remove.
-    rank = (f"the {_ordinal(pct)} percentile of its history since "
+    rank = (f"the {percentile_ordinal(pct)} percentile of its history since "
             f"{hist.index.min().year}"
             if pct is not None else
             "with no history available to rank it against")
@@ -1237,11 +1291,10 @@ def interpret_rolling_correlation(current_value: float, history_series: pd.Serie
     return (
         f"Average pairwise sleeve correlation is currently ρ ≈ {current_value:+.2f}, "
         f"{rank}. Cross-sleeve "
-        f"diversification is {level}. In stress episodes the equity sleeves converge toward "
-        "+1, and diversification among equity styles evaporates in a crash. The blended average "
-        "stays lower only because the bond sleeves decouple from equities, which is the "
-        "diversification the fixed-income allocation is there to provide. Correlations are "
-        "non-stationary and tend to rise when diversification is most needed."
+        f"diversification is {level}. In stress the equity sleeves converge toward +1, so "
+        "diversification among equity styles shrinks when it is most needed. The average stays "
+        "lower than that only while the bond sleeves decouple from equities, which is what the "
+        "fixed-income allocation is there for."
     )
 
 
@@ -1303,8 +1356,7 @@ def interpret_candidate_diversification(
 
     offsets = ps[ps < 0.15].sort_values().head(3)
     if not offsets.empty:
-        from src.prose_helpers import _list
-        off_str = _list([f"{s} ({v:+.2f})" for s, v in offsets.items()])
+        off_str = and_list([f"{s} ({v:+.2f})" for s, v in offsets.items()])
         if avg_corr < 0.30:
             offset_clause = f"It correlates least with {off_str}. "
         else:
@@ -1413,13 +1465,14 @@ def max_drawdown(returns) -> float:
     the opposite sign convention, which is the confusion #276 exists to remove.
 
     NaN on an empty series rather than 0.0 — a zero drawdown is a real and very
-    different claim from an unmeasured one.
+    different claim from an unmeasured one. The value the returns start from, 1.0, is a
+    peak too: left out, a series that opened with a fall lost that first day's loss.
     """
     s = returns.dropna()
     if s.empty:
         return float("nan")
     cum = (1 + s).cumprod()
-    return float((cum / np.maximum.accumulate(cum) - 1).min())
+    return float((cum / cum.cummax().clip(lower=1.0) - 1).min())
 
 
 def drawdown_verb(mdd_without: float, mdd_with: float) -> str:

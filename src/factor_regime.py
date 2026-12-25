@@ -35,6 +35,7 @@ import pandas as pd
 
 from src.factors import load_factors
 from src.prices import get_prices
+from src.prose_helpers import percentile_ordinal
 
 # Trailing-12-month window in trading days (matches the 252-day convention the
 # Macro page already uses for the SPY/EFA cross-asset spread).
@@ -59,14 +60,6 @@ _PCTILE_HIGH = 75.0
 
 
 # ── date / formatting helpers ───────────────────────────────────────────────────
-
-def _ordinal(n: float) -> str:
-    """Format a percentile as an ordinal, e.g. 58 -> '58th' (matches the page)."""
-    n = int(round(n))
-    if 11 <= (n % 100) <= 13:
-        return f"{n}th"
-    return f"{n}{['th', 'st', 'nd', 'rd', 'th'][min(n % 10, 4)]}"
-
 
 def _adj_close(ticker: str, start: str, end: Optional[str] = None) -> pd.Series:
     """Dividend-adjusted daily close for ``ticker`` as a datetime-indexed Series."""
@@ -334,19 +327,19 @@ def interpret_factor(
     if ff_s > 0:
         s1 = (
             f"Over the trailing year, {v['winner']} {v['verb']} outperformed {v['loser']}: "
-            f"the {v['ff_name']} is {ff_value:+.1f}%, in the {_ordinal(ff_pctile)} "
+            f"the {v['ff_name']} is {ff_value:+.1f}%, in the {percentile_ordinal(ff_pctile)} "
             f"percentile of its history, {_strength_phrase(ff_pctile, winning=True)}."
         )
     elif ff_s < 0:
         s1 = (
             f"Over the trailing year, {v['winner']} {v['verb']} lagged {v['loser']}: "
-            f"the {v['ff_name']} is {ff_value:+.1f}%, in the {_ordinal(ff_pctile)} "
+            f"the {v['ff_name']} is {ff_value:+.1f}%, in the {percentile_ordinal(ff_pctile)} "
             f"percentile of its history, {_strength_phrase(ff_pctile, winning=False)}."
         )
     else:
         s1 = (
             f"Over the trailing year, {v['winner']} {v['verb']} matched {v['loser']}: "
-            f"the {v['ff_name']} is 0.0%, in the {_ordinal(ff_pctile)} percentile of its "
+            f"the {v['ff_name']} is 0.0%, in the {percentile_ordinal(ff_pctile)} percentile of its "
             "history."
         )
 

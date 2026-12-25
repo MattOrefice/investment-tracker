@@ -234,7 +234,7 @@ def test_the_rule_and_its_date_are_stated_where_the_blend_is_described(book):
     # Each passage that describes a blend states the rule itself: one passage stating
     # it must not stand in for another.
     describes = {
-        "2_Performance.py": ("The Custom Blended benchmark", "What the two stages measure"),
+        "2_Performance.py": ("The Custom Blended benchmark", "**Stage 1, SAA design:**"),
         "6_Benchmark_Attribution.py": ("R_benchmark − RF** is the custom", "Benchmark returns:"),
     }
     for page, markers in describes.items():

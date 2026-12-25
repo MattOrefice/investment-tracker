@@ -1122,27 +1122,15 @@ def get_prices(
 
 
 def total_return_series(frame: pd.DataFrame) -> pd.Series:
-    """The total-return basis from a price frame: adj_close, filled from close.
+    """The total-return basis from a price frame: adj_close, filled from close where a row
+    has none, or adj_close alone when the frame serves no close column.
 
-    Fourteen sites open-code ``p["adj_close"].fillna(p["close"])`` today
-    (benchmarks.py:93, holdings.py:423/443/596/708, drip.py:283, factors.py x5,
-    asset_evaluation.py:104). This is the same expression in one place, so that:
-
-    * a caller wanting TOTAL RETURN never touches ``close`` and therefore keeps
-      working against a legacy single-basis snapshot, which serves no ``close``
-      column at all (#193). Only a caller wanting close as its PRIMARY basis
-      raises there — which is the distinction the DataFrame API cannot express and
-      the reason this helper exists rather than a basis flag.
-    * the fourteen per-site verdicts get a single home. They are DEFERRED, not
-      settled, except drip.py's: a DRIP reinvestment executes at the raw market
-      close, so drip.py reads ``close`` directly and no longer calls this (#406
-      item 12). risk.py:135 manufactures a spurious return spike on
-      the dividend date by filling from close. Whoever takes that up changes it
-      here, per caller, instead of re-deriving the question fourteen times.
-
-    Behaviour is pinned to what those sites do today, verbatim: adj_close where
-    present, close where adj_close is null, and adj_close alone when there is no
-    close column to fall back to.
+    The one place for the expression, so a caller wanting TOTAL RETURN never touches
+    ``close`` and keeps working against a legacy single-basis lock, which serves none
+    (#193). get_prices derives adj_close for every row it serves (#304), so on a live
+    read nothing is filled. A caller wanting the close as its PRIMARY basis reads it
+    directly, and raises on such a lock: drip.py does, because a reinvestment executes
+    at the raw close (#406 item 12).
     """
     adj = frame["adj_close"]
     if "close" in frame.columns:

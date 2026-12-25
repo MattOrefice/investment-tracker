@@ -94,19 +94,10 @@ FIGURES: dict[str, dict[str, str]] = {
         "$1,000.00": _SEED,
         "$1,000.0001": f"{DEMO}: the paper book's seed after fractional-share rounding",
     },
-    "pages/11_Capital_Deployment.py": {
-        "$744": f"{SYNTHETIC}: the worst of 3,000 synthetic configurations of suggest_buys "
-                "(274a0b8)",
-        "$4,810": f"{SYNTHETIC}: the same synthetic configuration's shortfall (274a0b8)",
-    },
     "pages/12_Tax_Lots.py": {
         "$0.01": f"{SYNTHETIC}: the page's reconciliation tolerance",
         "$3,000": (f"{PUBLIC}: the yearly limit on capital losses deducted against "
                    "ordinary income, 26 U.S.C. § 1211(b)(1) (U.S. Code, 2024 edition)"),
-    },
-    "pages/15_Liquidity.py": {
-        "$10,000": f"{SYNTHETIC}: an example of text Markdown misreads as LaTeX",
-        "$20,000": f"{SYNTHETIC}: an example of text Markdown misreads as LaTeX",
     },
     "pages/16_Policy_Backtest.py": {
         "$5,000": f"{SYNTHETIC}: the growth chart's lowest tick, a multiple of its base",
@@ -138,6 +129,10 @@ FIGURES: dict[str, dict[str, str]] = {
     "src/policy_backtest.py": {
         "$53,171": f"{SYNTHETIC}: the formatter's docstring example",
     },
+    "src/reports.py": {
+        "$170": _SEED,
+        "$513.35": f"{DEMO}: the price of the paper book's VOO purchase",
+    },
     "src/seed_paper_trades.py": {
         "$1,000": _SEED,
         "$1k": _SEED,
@@ -152,6 +147,10 @@ FIGURES: dict[str, dict[str, str]] = {
         "$35B": _OLD_THESIS_AUM,
         "$38.1B": _VANGUARD_VNQ,
         "$70.8B": _VANGUARD_VNQ,
+    },
+    "tests/render/test_capital_deployment_render.py": {
+        "$1,000.00": f"{SYNTHETIC}: the amount the test enters to deploy",
+        "$100.00": f"{SYNTHETIC}: the example amount the demo's page opens on",
     },
     "tests/render/test_cost_basis_is_open_lots.py": {
         "$52.65": f"{DEMO}: the price of the VEA shares the demo book sold in Phase 39",
@@ -192,6 +191,8 @@ FIGURES: dict[str, dict[str, str]] = {
         f: f"{SYNTHETIC}: the census's own examples"
         for f in ("$12.34", "$5,678", "$9.9B", "$2k", "$75", "$0.40", "$10", "$1,000",
                   "$1k")},
+    "tests/test_dollars_do_not_turn_into_math.py": {
+        f: f"{SYNTHETIC}: the scan's own examples" for f in ("$2", "$10,000", "$20,000")},
     "tests/test_drip.py": {
         f: _BOOK_FREE for f in ("$100", "$110", "$4.90", "$98", "$20", "$200")},
     "tests/test_external_cashflows.py": {
@@ -237,7 +238,11 @@ FIGURES: dict[str, dict[str, str]] = {
     "tests/test_rebalance.py": {
         f: _BOOK_FREE for f in (
             "$600", "$500", "$1100", "$400", "$300", "$1000", "$2000", "$800", "$200",
-            "$0.01", "$100", "$50.89", "$0.05", "$0.15", "$5000", "$3900")},
+            "$0.01", "$100", "$100.01", "$50.89", "$0.05", "$0.15", "$5000", "$3900")},
+    "tests/test_report_trade_shares.py": {
+        "$170": _SEED,
+        "$513.35": f"{DEMO}: the price of the paper book's VOO purchase",
+    },
     "tests/test_reports.py": {f: _BOOK_FREE for f in ("$200", "$1,000", "$1,200", "$1,234")},
     "tests/test_returns.py": {f: _BOOK_FREE for f in ("$100", "$110", "$50", "$160", "$200")},
     "tests/test_seed.py": {"$1000": _SEED},

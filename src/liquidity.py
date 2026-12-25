@@ -27,8 +27,12 @@ from src.household import compute_embedded_gain
 from src.ingestion.fidelity import PENDING_ACTIVITY_LABEL, is_pending_activity
 from src.location_config import ordinary_rate, ltcg_rate
 
-# Early-withdrawal penalty on tax-advantaged accounts before age 59½.
+# Early-withdrawal penalty on IRAs and workplace plans before age 59½.
 EARLY_WITHDRAWAL_PENALTY: float = 0.10
+# An HSA has its own: 20% on a withdrawal before 65 that is not spent on medical care,
+# and none on one that is (IRC § 223(f)). It was priced as an IRA, at 10% until 59½.
+HSA_NONMEDICAL_PENALTY: float = 0.20
+HSA_AGE = 65
 # Embedded-gain % below which a taxable lot is "small gain" (Tier 1, minimal tax).
 SMALL_GAIN_PCT: float = 10.0
 
@@ -118,8 +122,9 @@ def build_liquidity_ladder(
       2  taxable with a meaningful embedded gain — the profile's long-term rate on the
          gain, its note naming the parts (gain_tax_note; ``tax_location`` names the
          state and local jurisdictions).
-      3  pre-tax IRA/401k (10% penalty + ordinary income on the whole withdrawal),
-         and the Roth EARNINGS tranche when the owner is under 59½ — locked.
+      3  pre-tax IRA/401k (10% penalty + ordinary income on the whole withdrawal), an
+         HSA (20% + ordinary income, unless it pays for medical care), and the Roth
+         EARNINGS tranche when the owner is under 59½ — locked.
 
     Roth IRA — basis-aware ordering, NOT pro-rata. The IRS Roth withdrawal order is
     contributions first (tax- and penalty-free at any age), then earnings (free only
@@ -133,7 +138,9 @@ def build_liquidity_ladder(
     come from the personal profile (src/personal_profile); with a zero basis this
     reduces to one locked earnings row = the whole Roth, the prior behavior.
 
-    Within-tier tie-break: rows are ordered by explicit cost first, but a $0-cost
+    Within a tier: rows are ordered by cost as a share of value, what the next dollar
+    costs, which is the order the sell plan takes them in. Ordered by the dollars of tax, a
+    large position with a small gain came after a small one with a large gain. A $0-cost
     Roth row (basis, or qualified earnings) ranks AFTER every $0-cost taxable row,
     never ahead of one on account of being the larger dollar amount. A Roth
     withdrawal has a real cost the model doesn't price — it permanently forfeits
@@ -146,10 +153,24 @@ def build_liquidity_ladder(
     ltcg = ltcg_rate(tax_profile)           # federal LTCG + state + local on gains
     penord = EARLY_WITHDRAWAL_PENALTY + ord_rate
     gain_note = gain_tax_note(tax_profile, tax_location)
+
+    def _locked(treatment: str) -> "tuple[float, str, str]":
+        """A pre-tax account's (cost as a share of the withdrawal, kind, why)."""
+        if treatment == "hsa":
+            return HSA_NONMEDICAL_PENALTY + ord_rate, "an HSA", (
+                f"{HSA_NONMEDICAL_PENALTY:.0%} penalty + ordinary income on a withdrawal "
+                f"before {HSA_AGE}, unless it pays for medical care")
+        return penord, "a pre-tax account", (
+            "10% penalty + ordinary income on the whole withdrawal if before 59½")
     eg, _ = compute_embedded_gain(positions_df)
 
+    # One row an account and symbol, as the gains above are: the export prints a holding on
+    # two lines when part of it is on margin, and each line then owed the whole gain's tax.
+    held = positions_df.groupby(["pseudonym", "symbol"], as_index=False, sort=False)[
+        "current_value"].sum()
+
     merged = (
-        positions_df
+        held
         .merge(accounts_df[["pseudonym", "tax_treatment", "display_name"]], on="pseudonym", how="left")
         .merge(eg[["pseudonym", "symbol", "embedded_gain", "cost_basis", "gain_pct"]],
                on=["pseudonym", "symbol"], how="left")
@@ -172,9 +193,9 @@ def build_liquidity_ladder(
             if tt == "taxable":
                 tier, cost, note = 1, 0.0, "Pending activity — cash in this account, no tax"
             else:
-                tier, cost = 3, value * penord
-                note = ("Pending activity — cash in a pre-tax account: 10% penalty + "
-                        "ordinary income on the whole withdrawal if before 59½")
+                rate, kind, why = _locked(tt)
+                tier, cost = 3, value * rate
+                note = f"Pending activity — cash in {kind}: {why}"
             rows.append({
                 "symbol": PENDING_ACTIVITY_LABEL, "account": account, "tax_treatment": tt,
                 "value": round(value, 2), "embedded_gain": None, "tier": tier,
@@ -197,10 +218,10 @@ def build_liquidity_ladder(
                     tier, note = 2, f"Taxable with a meaningful gain — {gain_note}"
         else:
             # Pre-tax (Traditional IRA, 401(k)/workplace, HSA): LOCKED — the WHOLE
-            # withdrawal is penalized + ordinary-taxed if taken before 59½.
-            cost = value * penord
-            tier = 3
-            note = "Pre-tax — 10% penalty + ordinary income on the whole withdrawal if before 59½"
+            # withdrawal is penalized + ordinary-taxed if taken early.
+            rate, _kind, why = _locked(tt)
+            tier, cost = 3, value * rate
+            note = ("HSA — " if tt == "hsa" else "Pre-tax — ") + why
 
         rows.append({
             "symbol": r["symbol"],
@@ -260,10 +281,12 @@ def build_liquidity_ladder(
     out = (
         pd.DataFrame(rows)
         .assign(_roth_last=lambda d: (d["tax_treatment"] == "roth_ira").astype(int),
+                _share=lambda d: (d["cost_to_cash"] / d["value"].where(d["value"] > 0)
+                                  ).fillna(0.0).round(4),
                 _cash=lambda d: d["_cash"].fillna(False).astype(bool))
-        .sort_values(["tier", "cost_to_cash", "_roth_last", "value"],
+        .sort_values(["tier", "_share", "_roth_last", "value"],
                      ascending=[True, True, True, False])
-        .drop(columns="_roth_last")
+        .drop(columns=["_roth_last", "_share"])
         .reset_index(drop=True)
     )
     out["pending_netted"] = 0.0

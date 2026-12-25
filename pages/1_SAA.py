@@ -3,20 +3,21 @@ import streamlit as st
 
 st.set_page_config(page_title="SAA", layout="wide")
 
-from datetime import date
 
 import pandas as pd
 import plotly.graph_objects as go
-from src.asof import as_of_banner
+from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO
 from src.db import get_connection
-from src.endowment_benchmarks import CATEGORIES, entities
+from src.endowment_benchmarks import (CATEGORIES, PRINCETON, YALE, alternatives_share,
+                                      entities, source_line)
 from src.holdings import blend_split, get_portfolio_account, sleeve_weights_with_coverage
 from src.coverage import cash_at_nav, unresolved_in_weights, unresolved_marker
 from src.macro import percentile as macro_percentile
-from src.prose_helpers import blend_split_sentence, cape_valuation_sentence
+from src.prose_helpers import (and_list, blend_split_sentence, cape_valuation_sentence,
+                               escape_md)
 from src.rebalance import compute_drift, interpret_rebalance_status
-from src.sleeve_config import international_sleeves, sleeve_holdings
+from src.sleeve_config import international_sleeves, parent_display as _dn, sleeve_holdings
 from src.shiller import (earlier_years_at_or_above, get_cape_series, latest_reading,
                          read_clause)
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
@@ -32,17 +33,10 @@ PARENT_COLORS = {
     "Cash":          "#AEAEAE",
 }
 
-_DISPLAY_NAMES = {"Income": "Fixed Income"}
-
-
-def _dn(name: str) -> str:
-    return _DISPLAY_NAMES.get(name, name)
-
 
 def _safe_md(text):
-    """Escape $ before passing to st.markdown so Streamlit doesn't treat them as LaTeX."""
     if text:
-        st.markdown(text.replace("$", r"\$"))
+        st.markdown(escape_md(text))
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -126,19 +120,19 @@ def _require_weight(rows, name: str, *, kind: str = "sleeve") -> float:
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Strategic Asset Allocation")
     st.caption("Target weights, tolerance bands, and rationale")
     # Deferred into a slot: the banner reports coverage, which is not known until
     # the sleeve weights load further down. The slot holds its position so the
-    # rendered order is unchanged. Same pattern as pages/2_Performance.py:222.
+    # rendered order is unchanged. The Performance page does the same.
     _asof_slot = st.empty()
     _asof_slot.caption(as_of_banner())
     st.divider()
 
 # ── Investment thesis ──────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Investment Thesis")
     _equity_wt   = _require_weight(parents, "Equity", kind="parent")
@@ -156,9 +150,12 @@ with col:
     # falls materially below 40. The valuation sentence before it is derived. See
     # test_saa_thesis_above_40_cape_reference_still_relevant.
     st.markdown(
-        f"{_load_cape_sentence()} The allocation balances them against a normalized 2/10 "
-        f"yield curve and HY credit spreads that do not yet signal stress. "
-        f"It sustains {round(_equity_wt * 100)}% in equity rather than timing valuation: CAPE "
+        # It went on that the allocation "balances them against a normalized 2/10 yield
+        # curve and HY credit spreads that do not yet signal stress": two readings typed
+        # here, beside a Macro page that had the curve flat at +17 bps and the HY spread in
+        # the 94th percentile of its history (December 2026).
+        f"{_load_cape_sentence()} "
+        f"The allocation sustains {round(_equity_wt * 100)}% in equity rather than timing valuation: CAPE "
         f"readings above 40 are associated with low or negative forward 10-year real returns, but "
         f"valuation alone has been a poor market-timing signal."
     )
@@ -168,14 +165,6 @@ with col:
     # are named; on the personal book developed international is a single
     # cap-weighted sleeve, so the prose says exactly that instead of claiming
     # tilt holdings the household does not own.
-    def _and_join(items: list[str]) -> str:
-        items = list(items)
-        if len(items) <= 1:
-            return items[0] if items else ""
-        if len(items) == 2:
-            return f"{items[0]} and {items[1]}"
-        return ", ".join(items[:-1]) + f", and {items[-1]}"
-
     _holds = sleeve_holdings()
     _us_tilts = [t for _s in ("US Large Quality", "US Large Value", "US Small Cap")
                  for t in _holds.get(_s, [])]
@@ -188,7 +177,7 @@ with col:
             "The framework seeks returns from factor and geographic diversification rather than "
             "market-timing calls. Its style tilts target three factors with positive long-run premia: "
             "quality, value, and small-cap value. They are held in the same proportions on both sides "
-            f"of the book: {_and_join(_us_tilts)} in the US; {_and_join(_intl_tilt_tickers)} "
+            f"of the book: {and_list(_us_tilts)} in the US; {and_list(_intl_tilt_tickers)} "
             "internationally. "
             "International data documents these premia on the same terms as domestic data, so holding "
             "them only at home would be home bias."
@@ -199,8 +188,8 @@ with col:
             "The framework seeks returns from factor and geographic diversification rather than "
             "market-timing calls. Its style tilts target three factors with positive long-run premia: "
             "quality, value, and small-cap value. The US book holds them through "
-            f"{_and_join(_us_tilts)}. Developed "
-            f"international is a single cap-weighted sleeve ({_and_join(_intl_core_tickers)}), and the "
+            f"{and_list(_us_tilts)}. Developed "
+            f"international is a single cap-weighted sleeve ({and_list(_intl_core_tickers)}), and the "
             "tilts are domestic. International data documents these premia on the same terms as "
             "domestic data."
         )
@@ -227,7 +216,7 @@ with col:
     st.divider()
 
 # ── Top-level allocation chart ──────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     fig = go.Figure()
     for p in parents:
@@ -282,7 +271,7 @@ with col:
     st.divider()
 
 # ── Sub-class table ────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Sleeve Allocation")
     st.caption(
@@ -299,7 +288,7 @@ with col:
     _cash_nav = None
     _weights = None
     try:
-        _sw, _sw_cov = sleeve_weights_with_coverage(date.today().isoformat())
+        _sw, _sw_cov = sleeve_weights_with_coverage(today_et().isoformat())
         # Only an unresolved holding the ex-cash weights include distorts them (#660).
         # SPAXX is cash, outside their denominator: alone, it leaves the weights and the
         # band status exact, and only the operational cash is at its NAV (_cash_nav).
@@ -320,9 +309,9 @@ with col:
                 # the hardcoded "9" was stale on the demo render.
                 _n_strategic = sum(1 for sc in sub_classes if sc["target_weight"] > 0)
                 _cash_note = (
-                    f"Operational cash: **${_cash_mv:,.0f}**, {_cash_pct:.1f}% of total. SPAXX "
-                    f"float, untargeted and outside the ex-cash SAA; the {_n_strategic} strategic "
-                    "sleeves above are shares of invested value."
+                    f"Operational cash: **${_cash_mv:,.0f}**, {_cash_pct:.1f}% of total, held in "
+                    f"SPAXX with no target. The {_n_strategic} sleeves' weights are shares of "
+                    "what is invested."
                 )
                 if _cash_nav:
                     _cash_note += f" The operational cash is {_cash_nav}."
@@ -401,6 +390,7 @@ with col:
                 help="Actual minus target in percentage points, computed before rounding, "
                      "so it can differ by 0.1 from the rounded columns."),
             "Band (±%)":  st.column_config.NumberColumn(format="%.0f", width="small"),
+            "Benchmark": st.column_config.TextColumn(width="medium"),
         },
     )
     # Sum the UNROUNDED policy weights, not the display-rounded column: twelve
@@ -430,7 +420,7 @@ with col:
     st.divider()
 
 # ── Rationale expanders ────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Rationale")
     for sc in sub_classes:
@@ -441,7 +431,7 @@ with col:
             # A sleeve benchmarked to a blend: its holdings' split against the blend's
             # legs, derived from the trades and prices (audit item 15c).
             try:
-                _legs = blend_split(sc["name"], date.today().isoformat())
+                _legs = blend_split(sc["name"], today_et().isoformat())
             except Exception:
                 _legs = None
             if _legs:
@@ -449,13 +439,13 @@ with col:
     st.divider()
 
 # ── Endowment comparison panel ─────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Endowment Context")
-    st.caption(
-        "Approximate FY2024 asset-class groupings: Yale Investments Office and "
-        "Princeton University Investment Company (PRINCO). "
-        "Source: public annual reports. Groupings are the author's classification."
+    st.markdown(
+        f"This portfolio holds public markets only. At June 30, 2024, Yale had "
+        f"{alternatives_share(YALE):.0f}% of its investments in private equity, hedge funds, "
+        f"and real assets, and Princeton {alternatives_share(PRINCETON):.0f}%."
     )
 
     _endo_colors = {
@@ -464,7 +454,7 @@ with col:
         "Absolute Return / HF":   "#A67B5B",
         "Real Assets":            "#6B7F4A",
         "Fixed Income":           "#4A7C59",
-        "Cash":                   "#AEAEAE",
+        "Cash and Other":         "#AEAEAE",
     }
 
     _entities = entities()
@@ -477,50 +467,47 @@ with col:
             y=_entity_names,
             x=weights,
             orientation="h",
-            marker_color=_endo_colors.get(cat, "#888"),
+            marker_color=_endo_colors[cat],
             text=[f"{w:.0f}%" if w >= 6 else "" for w in weights],
             textposition="inside",
             insidetextanchor="middle",
+            textangle=0,
             textfont=dict(color="white", size=11),
+            hovertemplate=f"%{{y}}<br>{cat}: %{{x:.1f}}%<extra></extra>",
         ))
-
-    st.write(
-        "This portfolio's public-markets-only implementation versus institutional endowments' "
-        "alternatives-heavy allocations:"
-    )
     _fig_endo.update_layout(
         barmode="stack",
-        height=180,
+        height=170,
         paper_bgcolor="white",
         plot_bgcolor="white",
-        margin=dict(l=0, r=0, t=40, b=4),
-        legend=dict(
-            orientation="h", yanchor="bottom", y=1.02,
-            xanchor="left", x=0, font_size=11,
-        ),
-        xaxis=dict(
-            range=[0, 100], ticksuffix="%",
-            gridcolor="#EBEBEB", showgrid=True,
-        ),
-        yaxis=dict(showgrid=False),
+        margin=dict(l=0, r=0, t=4, b=4),
+        showlegend=False,
+        # A figure that does not fit its segment is left to the hover: on a phone the small
+        # ones were turned on their sides.
+        uniformtext=dict(minsize=10, mode="hide"),
+        xaxis=dict(range=[0, 100], ticksuffix="%", gridcolor="#EBEBEB", showgrid=True),
+        yaxis=dict(showgrid=False, ticksuffix="  "),
     )
     st.plotly_chart(_fig_endo, width='stretch', config={"displayModeBar": False})
+    # The legend is a line of text under the chart, as the allocation bar's is: Plotly's
+    # own did not fit a phone, where it scrolled over the bars.
+    st.markdown(
+        "&emsp;".join(
+            f'<span style="white-space:nowrap"><span style="color:{_endo_colors[c]}">■</span>'
+            f'&nbsp;<span style="color:#555; font-size:0.85rem">{c}</span></span>'
+            for c in CATEGORIES),
+        unsafe_allow_html=True,
+    )
 
     st.markdown(
-        "Endowments achieve institutional-grade returns through heavy allocations to private equity, "
-        "venture capital, and hedge funds. Those strategies depend on 25+ year manager relationships, "
-        "proprietary deal flow, and multi-year illiquidity tolerance, and none is replicable in a "
-        "retail brokerage account. This portfolio uses liquid factor ETFs instead to capture related "
-        "risk premia in public markets: AVUV for small-cap value, SPHQ for quality, and VEA and IEMG "
+        "Those allocations rest on manager relationships built over decades, proprietary deal "
+        "flow, and capital that can stay locked up for years, none of which a retail brokerage "
+        "account offers. This portfolio goes after related risk premia in public markets with "
+        "liquid factor ETFs: AVUV for small-cap value, SPHQ for quality, and VEA and IEMG "
         "for international and EM. It gives up the illiquidity premium. The comparison is context: "
         "the portfolio applies the same allocation framework at retail scale, without trying to "
         "replicate endowment returns."
     )
-    st.caption(
-        "Sources: Yale Investments Office Annual Report FY2024 (yale.edu/investments); "
-        "Princeton University Investment Company Annual Report FY2024 (princeton.edu/princo). "
-        "Allocations are approximate rounded figures; groupings are author's classification "
-        "for comparability."
-    )
+    st.caption(source_line())
     render_footer()
 

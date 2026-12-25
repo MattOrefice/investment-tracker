@@ -7,11 +7,15 @@ import pandas as pd
 
 st.set_page_config(page_title="Factor Profile", layout="wide")
 
-from src.asof import as_of_banner, data_vintage, format_long_date
+from src.asof import as_of_banner, data_vintage, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO
-from src.ui_helpers import render_footer, render_page_header, require_portfolio_account
+from src.ui_helpers import (figures_right, jump_links, loading_column, render_footer,
+                            render_page_header, require_portfolio_account)
 render_page_header()
 require_portfolio_account("Factor Profile")
+
+_TILT_HEADING = "International Tilt Sleeves: Fund vs Canada-Matched Control"
+_FI_HEADING = "Fixed Income Sleeve: TERM / CREDIT"
 
 from src.factors import (
     em_disclosure,
@@ -26,6 +30,7 @@ from src.factors import (
     fi_weights,
     intl_controls_note,
     intl_residual_reading_order,
+    intl_sources_list,
     regress_fi_sleeve,
     run_intl_tilt_regressions,
     run_sleeve_regressions,
@@ -41,7 +46,7 @@ from src.reports import not_computed_sentence
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Factor Profile")
     st.caption(
@@ -49,6 +54,7 @@ with col:
         "Daily excess returns since inception · Newey-West HAC standard errors"
     )
     st.caption(as_of_banner())
+    _links_slot = st.empty()
 
     # Committed factor-data staleness surface: the tracked Ken French files are
     # inputs refreshed only by tools/refresh_market_data.py; when a refresh
@@ -78,30 +84,30 @@ with col:
             "returns flow into a single US-factor model.\n\n"
             "**Residual (labelled α in the academic model):** the return left unexplained by the "
             "factor loadings. It is **not** the amount by which the holding beat a portfolio you "
-            "could have bought. The Fama-French factors are long-short, gross-of-cost, "
-            "costlessly-rebalanced academic constructions. **No investable passive portfolio "
-            "matches them**, so a non-zero residual is expected before skill is ever in "
-            "question. A residual is weighed in this order, skill last and least. First comes "
-            "**sampling noise**: the 95% CI shown with each residual spans hundreds of bps at "
-            "~1 year of data. Then **universe / classification mismatch**: the fund's index and "
-            "the factor universe treat Korea and Canada differently. Then **construction "
-            "differences** between a real fund and the factors: net-of-withholding NAV vs gross "
-            "factors, long-only vs long-short, a microcap tail, stale cross-timezone pricing. "
-            "Only then, last and weighted least, comes **skill**. Each tilt fund is shown beside "
-            "a passive, "
-            "**Canada-matched control**: when the control carries a large residual too, the "
-            "residual is measuring construction, not selection.\n\n"
-            "**Factor loadings (β):** Mkt-RF captures market beta (>1 = more market risk than "
-            "benchmark); positive HML = value tilt; positive SMB = small-cap tilt; "
-            "positive RMW = profitability tilt; positive CMA = conservative-investment tilt. "
-            "At ~1 year of history the β loadings are more stable and more interpretable than "
+            "could have bought: the Fama-French factors are long-short, gross of costs, and "
+            "rebalanced for free, and **no investable passive portfolio matches them**. So a "
+            "non-zero residual is expected before skill is in question. Weigh one in this "
+            "order: sampling noise, then a mismatch between the fund's countries and the "
+            "factors', then construction differences (fees, dividend withholding, long-only "
+            "holdings, a microcap tail), and skill last.\n\n"
+            "**The factors and what a positive loading (β) means:**\n\n"
+            "| Factor | Return it measures | A positive loading |\n"
+            "|--------|--------------------|--------------------|\n"
+            "| **Mkt-RF** | The broad market less the risk-free rate | Market exposure; above 1, "
+            "more market risk than the market |\n"
+            "| **SMB** | Small less big companies | A small-cap tilt |\n"
+            "| **HML** | High less low book-to-market | A value tilt |\n"
+            "| **RMW** | Robust less weak profitability | A profitability tilt |\n"
+            "| **CMA** | Conservative less aggressive investment | A tilt to firms that invest "
+            "less |\n\n"
+            "At this sample length the β loadings are more stable and easier to interpret than "
             "the residual.\n\n"
             "**Significance:** \\* p<0.10 · \\*\\* p<0.05 · \\*\\*\\* p<0.01. "
             "All standard errors are Newey-West HAC-corrected for heteroskedasticity and "
             "serial correlation (lag = ⌊4 × (T/100)^(2/9)⌋)."
         )
 
-    end_date  = date.today().isoformat()
+    end_date  = today_et().isoformat()
     inception = get_inception_date(account_id=get_portfolio_account_id())
 
     @st.cache_data(ttl=3600)
@@ -146,20 +152,6 @@ with col:
         st.error("Factor regression unavailable. Please try again later.")
         st.stop()
 
-    # ── Factor definitions panel ─────────────────────────────────────────────
-    with st.container(border=True):
-        st.markdown("**Fama-French Factor Definitions**")
-        st.markdown(
-            "| Factor | Definition |\n"
-            "|--------|------------|\n"
-            "| **Mkt-RF** | Market excess return: broad market return minus the risk-free rate |\n"
-            "| **SMB** | Small Minus Big: small-cap minus large-cap returns |\n"
-            "| **HML** | High Minus Low: value minus growth (high book-to-market minus low) |\n"
-            "| **RMW** | Robust Minus Weak: high-profitability minus low-profitability firms |\n"
-            "| **CMA** | Conservative Minus Aggressive: low-investment minus high-investment firms |"
-        )
-    st.divider()
-
     _FACTORS = ["Mkt-RF", "SMB", "HML", "RMW", "CMA"]
 
     _SLEEVE_ORDER = ["us", "developed_exus"]
@@ -194,7 +186,9 @@ with col:
                 "p-value":      fmt_p(p),
                 "Significance": sig_marker(p),
             })
-        st.dataframe(pd.DataFrame(rows).set_index("Factor"), width='stretch')
+        table = pd.DataFrame(rows).set_index("Factor")
+        st.dataframe(table, height="content", width='stretch',
+                     column_config=figures_right(table, loading_column()))
         st.caption(
             SIG_LEGEND + " &nbsp;|&nbsp; "
             f"Standard errors: Newey-West HAC &nbsp;|&nbsp; R² = {res['r_squared']:.3f} &nbsp; "
@@ -202,14 +196,52 @@ with col:
         )
 
     # ── Per-sleeve regression tables ─────────────────────────────────────────
+    def _window(r: dict) -> str:
+        return (f"{format_long_date(date.fromisoformat(r['sample_start']))} to "
+                f"{format_long_date(date.fromisoformat(r['sample_end']))}")
+
     def _render_fit_metrics(r: dict) -> None:
-        d_s = date.fromisoformat(r["sample_start"])
-        d_e = date.fromisoformat(r["sample_end"])
-        win = (
-            f"{d_s.strftime('%B')} {d_s.day}, {d_s.year} to "
-            f"{d_e.strftime('%B')} {d_e.day}, {d_e.year}"
+        st.caption(f"Sample window: {_window(r)}")
+
+    def _render_pair_table(entry: dict, fund: dict, control: dict) -> None:
+        """A tilt fund and its control in one table, a factor to a row: they were two
+        tables apart, and the comparison is what the section is for."""
+        names = [(entry["fund"], fund), (f"{entry['control']} control", control)]
+        rows = []
+        for factor in ["Residual", *_FACTORS]:
+            row = {"Factor": factor}
+            for name, r in names:
+                alpha = factor == "Residual"
+                p = r["p_alpha"] if alpha else r["p_values"][factor]
+                row[name] = (alpha_ci_str(r) if alpha else f"{r['betas'][factor]:.3f}")
+                row[f"{name} t"] = f"{r['t_alpha'] if alpha else r['t_stats'][factor]:.2f}"
+                row[f"{name} p"] = f"{fmt_p(p)} {sig_marker(p)}".rstrip()
+            rows.append(row)
+        st.dataframe(
+            pd.DataFrame(rows).set_index("Factor"), height="content", width="stretch",
+            column_config={
+                column: st.column_config.TextColumn(width=width, alignment=side)
+                for name, _r in names
+                # A p-value's stars trail it, so its digits line up at the left.
+                for column, width, side in ((name, "medium", "right"),
+                                            (f"{name} t", "small", "right"),
+                                            (f"{name} p", "small", "left"))})
+        fits = " &nbsp;|&nbsp; ".join(
+            f"{name.split()[0]}: R² = {r['r_squared']:.3f}, T = {r['T']} obs" for name, r in names)
+        windows = ([_window(fund)] if _window(fund) == _window(control) else
+                   [f"{name.split()[0]} {_window(r)}" for name, r in names])
+        st.caption(f"{SIG_LEGEND} &nbsp;|&nbsp; Standard errors: Newey-West HAC &nbsp;|&nbsp; "
+                   f"{fits} &nbsp;|&nbsp; Sample window: {'; '.join(windows)}. "
+                   f"{entry['control']} tracks the {entry['control_index']} index.")
+        gap = fund["alpha_annual_bps"] - control["alpha_annual_bps"]
+        st.caption(
+            f"**Fund-minus-control residual: {gap:+.0f} bps/yr** "
+            f"({entry['fund']} {fund['alpha_annual_bps']:+.0f} − "
+            f"{entry['control']} {control['alpha_annual_bps']:+.0f}). Both residuals carry wide "
+            "confidence intervals at this sample length. The control's own non-zero residual "
+            "shows what construction against the academic factors costs a passive, "
+            "Canada-matched fund."
         )
-        st.caption(f"Sample window: {win}")
 
     _price_date = committed_price_frontier()
     from src.factors import factor_frontier as _ff_end
@@ -220,6 +252,34 @@ with col:
            else "The latest stored prices")
         + " are shown in the Performance page KPI strip."
     )
+
+    # ── Every equity regression in one table ─────────────────────────────────
+    _regressed = [(r["sleeve_label"].removesuffix(" Sleeve"), r)
+                  for r in (results.get(k) for k in _SLEEVE_ORDER) if r is not None]
+    _regressed += [(f"{e['sleeve']} ({e['fund']})", e["fund_result"])
+                   for e in (tilt_results or {}).values() if e.get("fund_result") is not None]
+    _regressed = [(name, r) for name, r in _regressed if not r.get("not_computed")]
+    with _links_slot:                    # the headings this book renders
+        jump_links(*(["Loadings at a Glance"] if len(_regressed) > 1 else []),
+                   *(results[k]["sleeve_label"] for k in _SLEEVE_ORDER
+                     if results.get(k) is not None),
+                   *([_TILT_HEADING] if any(e.get("fund_result") is not None
+                                            for e in (tilt_results or {}).values()) else []),
+                   _FI_HEADING)
+    if len(_regressed) > 1:
+        st.subheader("Loadings at a Glance")
+        _all_loadings = pd.DataFrame([{
+            "Sleeve": name,
+            **{f: f"{r['betas'][f]:+.2f}{sig_marker(r['p_values'][f])}" for f in _FACTORS},
+            "Residual (bps/yr)": f"{r['alpha_annual_bps']:+.0f}{sig_marker(r['p_alpha'])}",
+            "R²": f"{r['r_squared']:.2f}",
+        } for name, r in _regressed]).set_index("Sleeve")
+        st.dataframe(_all_loadings, height="content", width="stretch",
+                     column_config=figures_right(_all_loadings))
+        st.caption(f"{SIG_LEGEND}. The US sleeve is read against the US factors and the others "
+                   "against the Developed ex-US factors, so a loading compares across rows of "
+                   "the same region. Every t-statistic and interval is below.")
+        st.divider()
 
     for key in _SLEEVE_ORDER:
         res = results.get(key)
@@ -287,7 +347,7 @@ with col:
         if v.get("fund_result") is not None
     }
     if _tilt_renderable:
-        st.subheader("International Tilt Sleeves: fund vs Canada-matched control")
+        st.subheader(_TILT_HEADING)
         st.caption(
             "Each developed-international tilt sleeve is regressed against the same "
             "Developed ex-US FF5 factors as VEA, and shown beside a passive control "
@@ -295,11 +355,15 @@ with col:
             "not the SAA attribution benchmarks (EFV, SCZ), which track MSCI EAFE and "
             "exclude Canada."
         )
-        st.info(intl_controls_note())
         st.markdown(intl_residual_reading_order())
+        with st.expander("Why EFV and SCZ are not the controls", expanded=False):
+            st.markdown(intl_controls_note())
+        with st.expander("Sources for the numbered claims", expanded=False):
+            st.markdown(intl_sources_list())
         st.divider()
 
-        for _ft, _entry in _tilt_renderable.items():
+        _avantis_read = None        # the first Avantis fund whose paragraphs were printed
+        for _entry in _tilt_renderable.values():
             _fr = _entry["fund_result"]
             _cr = _entry["control_result"]
             st.markdown(
@@ -307,50 +371,32 @@ with col:
                 f"<span style='font-weight:normal'>({_entry['fund_name']})</span>",
                 unsafe_allow_html=True,
             )
-            # A fund's or control's regression that is not computed says why (#651).
-            if _fr.get("not_computed"):
-                st.info(not_computed_sentence(
-                    f"The {_entry['fund']} fund's factor regression", None,
-                    "no loadings are shown for it",
-                    reason=_fr["not_computed"], where="this page"))
+            # A fund's or control's regression that is not computed says why (#651), and
+            # the other keeps its own table.
+            if not _fr.get("not_computed") and not _cr.get("not_computed"):
+                _render_pair_table(_entry, _fr, _cr)
             else:
-                _render_factor_table(
-                    _fr, _FACTORS, label=f"FF5: {_entry['fund']} (fund)"
-                )
-                _render_fit_metrics(_fr)
+                for _res, _who, _label in (
+                        (_fr, f"The {_entry['fund']} fund's", f"FF5: {_entry['fund']} (fund)"),
+                        (_cr, f"The {_entry['control']} control's",
+                         f"FF5: {_entry['control']} control ({_entry['control_index']}, "
+                         "Canada-matched)")):
+                    if _res.get("not_computed"):
+                        st.info(not_computed_sentence(
+                            f"{_who} factor regression", None, "no loadings are shown for it",
+                            reason=_res["not_computed"], where="this page"))
+                    else:
+                        _render_factor_table(_res, _FACTORS, label=_label)
+                        _render_fit_metrics(_res)
 
-            if _cr.get("not_computed"):
-                st.info(not_computed_sentence(
-                    f"The {_entry['control']} control's factor regression", None,
-                    "no loadings are shown for it",
-                    reason=_cr["not_computed"], where="this page"))
-            else:
-                _render_factor_table(
-                    _cr, _FACTORS,
-                    label=(
-                        f"FF5: {_entry['control']} control "
-                        f"({_entry['control_index']}, Canada-matched)"
-                    ),
-                )
-                _render_fit_metrics(_cr)
-                if not _fr.get("not_computed"):
-                    _gap = _fr["alpha_annual_bps"] - _cr["alpha_annual_bps"]
-                    st.caption(
-                        f"**Fund-minus-control residual: {_gap:+.0f} bps/yr** "
-                        f"({_entry['fund']} {_fr['alpha_annual_bps']:+.0f} − "
-                        f"{_entry['control']} {_cr['alpha_annual_bps']:+.0f}). Both "
-                        "residuals carry wide confidence intervals at this sample length. "
-                        "The control's own non-zero residual shows what construction "
-                        "against the academic factors costs a passive, Canada-matched "
-                        "fund."
-                    )
-
-            for _para in build_intl_tilt_disclosure(_entry):
+            for _para in build_intl_tilt_disclosure(_entry, same_as=_avantis_read):
                 st.write(_para)
+            if _entry["disclosure"] == "avantis":
+                _avantis_read = _avantis_read or _entry["fund"]
             st.divider()
 
     # ── FI sleeve — TERM / CREDIT regression ─────────────────────────────────
-    st.subheader("Fixed Income Sleeve: TERM / CREDIT")
+    st.subheader(_FI_HEADING)
     st.caption(
         "FI sleeve uses TERM and CREDIT factors; "
         "Carhart momentum supplement not applicable to a duration-driven sleeve."
@@ -395,9 +441,12 @@ with col:
                 "Significance": sig_marker(p),
             })
 
+        _fi_table = pd.DataFrame(fi_rows).set_index("Factor")
         st.dataframe(
-            pd.DataFrame(fi_rows).set_index("Factor"),
+            _fi_table,
+            height="content",
             width='stretch',
+            column_config=figures_right(_fi_table, loading_column()),
         )
         st.caption(
             SIG_LEGEND + " &nbsp;|&nbsp; "

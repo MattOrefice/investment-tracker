@@ -18,27 +18,50 @@ def page(tmp_path_factory):
     return at, [str(e.value) for e in at.markdown], [str(e.value) for e in at.caption]
 
 
-def test_sections_in_order_is_the_order_the_page_renders(page):
-    at, markdown, _ = page
-    rendered = [m.group(1) for s in at.subheader
-                if (m := re.match(r"(5[a-j])\. ", str(s.value)))]
-    assert rendered == [f"5{c}" for c in "abcdefghij"], rendered
-    listed = next(t for t in markdown if t.startswith("This page applies a five-step"))
-    order = listed[listed.index("**Sections in order:**"):].split("\n\n")[0]
-    assert re.findall(r"\((5[a-j])\)", order) == rendered, order
+def test_the_sections_are_numbered_in_the_order_the_page_renders_them(page):
+    """MIGRATED in December 2026: they were 5a to 5j, after the page's own fifth heading
+    in a layout long gone, and a sentence listed them in order. Each number now comes from
+    one list, which the links under the title read too."""
+    at, markdown, captions = page
+    rendered = [str(s.value) for s in at.subheader]
+    assert [int(h.split(".")[0]) for h in rendered] == list(range(1, 11)), rendered
+    jump = next(c for c in captions if c.startswith("Jump to: ")).replace("\u00a0", " ")
+    assert all(f"[{h}](#" in jump for h in rendered), jump
+    assert not re.search(r"\b5[a-j]\b", " ".join(markdown + captions)), "an old number is left"
 
 
-def test_the_framing_says_what_the_sections_do(page):
-    _, markdown, captions = page
+def test_a_reference_to_a_section_names_the_right_one(page):
+    at, markdown, captions = page
+    title = {int(h.split(".")[0]): h for h in (str(s.value) for s in at.subheader)}
     text = " ".join(markdown + captions)
-    assert "**Correlation behavior** is evaluated over two windows." in text
-    assert "**Decision framework:** the page ends with its conclusion (5j)." in text
-    assert ("The decision framework in Section 5j weighs the first three; it does not "
+    assert "Section 7's SAA-anchored marginal contribution analysis" in text
+    assert "Marginal Sharpe" in title[7]
+    assert ("The decision framework in Section 10 weighs the first three; it does not "
             "model shrinkage.") in text
+    assert "Decision Framework" in title[10]
     assert "This result is driven by BTC's high sample return." in text
     for gone in ("two frequencies", "surfaces tradeoffs", "not a single recommendation",
                  "addresses all of them", "high expected return"):
         assert gone not in text, gone
+
+
+def test_the_case_study_opens_with_its_verdict(page):
+    """The same sentence the conclusion ends on, dated alike."""
+    _, markdown, _ = page
+    said = [m for t in markdown for m in re.findall(
+        r"\*\*As of [A-Z][a-z]+ \d+, \d{4}, Bitcoin does not belong in this portfolio's SAA\.\*\*", t)]
+    assert len(said) == 2 and said[0] == said[1], said
+
+
+def test_the_correlations_are_bars_with_their_values(page):
+    """Section 2 was a one-row heatmap whose labels were cut off, in a scale that drew a
+    high correlation, the thing a diversifier should not have, in green."""
+    import json
+    at, _, _ = page
+    charts = [json.loads(c.proto.spec) for c in at.get("plotly_chart")]
+    assert not [t for c in charts for t in c["data"] if t["type"] == "heatmap"]
+    bars = [t for c in charts for t in c["data"] if t["type"] == "bar"]
+    assert bars and all(len(b["text"]) == 12 for b in bars)
 
 
 def test_the_page_ends_with_its_conclusion(page):
@@ -54,10 +77,16 @@ def test_the_page_ends_with_its_conclusion(page):
 
 
 def test_5b_states_the_bond_correlation_without_a_reading(page):
-    _, markdown, _ = page
+    at, markdown, _ = page
     text = " ".join(markdown)
-    assert re.search(r"The Core Fixed Income correlation is -?\d\.\d\d\. As a full-sample "
-                     r"figure, it says nothing about behavior during equity stress\.", text)
+    paragraph = next(t for t in markdown if "correlation with US Large Core since 2018" in t)
+    assert ("A full-sample correlation says nothing about behavior during equity stress, "
+            "which sections 8 and 9 read.") in paragraph
+    headings = [h.value for h in at.subheader]
+    assert "8. Drawdown Sensitivity" in headings
+    assert "9. Regime-Conditional Correlation" in headings
+    # Named once, whether it is the lowest or has a sentence of its own: it had both.
+    assert paragraph.count("Core Fixed Income") == 1, paragraph
     assert "which is consistent with Bitcoin offering some diversification" not in text
 
 

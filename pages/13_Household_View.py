@@ -8,25 +8,26 @@ import streamlit as st
 
 st.set_page_config(page_title="Household View", layout="wide")
 
-from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header
+from src.ui_helpers import WHOLE_DOLLARS, figures_right, render_page_header, wide_page
 
 render_page_header()
 
 # ── Demo-mode gate ─────────────────────────────────────────────────────────────
-# Streamlit always lists files in pages/ in the sidebar; true sidebar suppression
-# requires additional nav machinery not yet wired up. The stub + st.stop() ensures
-# no household data is loaded or rendered in demo mode.
+# app.py leaves this page out of the demo's menu. This stops it when its address is
+# opened all the same, before any household data is read.
 if IS_DEMO:
     st.title("Household View")
     st.info("Household aggregation is available in personal mode only.")
     st.stop()
 
+wide_page()
+
 # ── Personal-mode imports ──────────────────────────────────────────────────────
+from src import household
 from src.db import get_connection
 from src.household_data import load_latest_positions
 from src.household import (
@@ -37,7 +38,6 @@ from src.household import (
     build_drift_table,
     build_account_breakdown,
     build_strategic_comparison,
-    sleeve_display_name,
     build_top_holdings,
     build_issuer_concentration,
     build_single_stock_summary,
@@ -46,8 +46,15 @@ from src.household import (
     build_performance_table,
     load_household_benchmarks,
     build_benchmark_table,
+    household_benchmark_sentence,
+    accounts_without_returns,
+    ReturnsFileError,
+    MANAGED_BY_LABEL,
+    TAX_TREATMENT_LABEL,
 )
 from src.location_config import is_directable
+from src.prose_helpers import and_list
+from src.reconciliation import check_ledger_against_export
 # render_prose / escape_md reused from the Asset Location module so page 13 follows
 # the SAME rule: figures are templated from the live CSV and an unresolvable
 # placeholder raises; escape_md guards Streamlit's "$" math-mode swallow.
@@ -57,8 +64,8 @@ from src.location_actions import render_prose, escape_md
 # Newest Portfolio_Positions_<Mon>-DD-YYYY>.csv in data/uploads/, chosen by the
 # date in the filename (see src/household_data). The dated filename is no longer
 # hardcoded here.
-_PERF_CSV  = Path(__file__).resolve().parent.parent / "data" / "seed" / "household_performance.csv"
-_BENCH_CSV = Path(__file__).resolve().parent.parent / "data" / "seed" / "household_benchmarks.csv"
+_PERF_CSV  = household.RETURNS_DIR / "household_performance.csv"
+_BENCH_CSV = household.RETURNS_DIR / "household_benchmarks.csv"
 
 try:
     positions_df, _csv_path, _as_of_date = load_latest_positions()
@@ -103,16 +110,16 @@ summary = household_summary(positions_df, accounts_df, as_of_date=_as_of_date.is
 _present_accts = accounts_df[accounts_df["pseudonym"].isin(positions_df["pseudonym"])]
 _directable_names   = [n for p, n in zip(_present_accts["pseudonym"], _present_accts["display_name"]) if is_directable(p)]
 _coordination_names = [n for p, n in zip(_present_accts["pseudonym"], _present_accts["display_name"]) if not is_directable(p)]
+# Counted, since the household gains and loses accounts: the page typed "six of seven".
+_external_count = (f"{int((_present_accts['managed_by'] == 'external').sum())} of "
+                   f"{len(_present_accts)} accounts")
 
 _BLUE     = "#3D5A80"
 _BLUE_LT  = "rgba(61, 90, 128, 0.30)"
-_GRAY     = "#AEAEAE"
 _GRAY_DK  = "#6B6B6B"
-_GREEN    = "#2d6a4f"
-_RED      = "#c0392b"
 
 # ── Title ──────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Household View")
     st.caption("All accounts aggregated against the Strategic Asset Allocation")
@@ -151,7 +158,7 @@ with col:
     st.divider()
 
 # ── KPI header ─────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Total AUM",     f"${summary['total_aum']:,.0f}")
@@ -162,16 +169,14 @@ with col:
     st.divider()
 
 # ── Strategic Comparison ───────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Strategic Comparison — SAA vs Advisor Book")
     st.caption(
         "Side-by-side framing of the SAA framework against the positioning of the "
-        f"advisor-managed accounts (six of seven accounts, ~\\${summary['external_aum']:,.0f} "
-        "of household). "
-        "The advisor book runs a coherent strategy; it is not random — it just differs "
-        "from the SAA philosophy. This comparison is editorial context; computed drift "
-        "and exposure data follows below."
+        f"advisor-managed accounts ({_external_count}, \\${summary['external_aum']:,.0f}). "
+        "The advisor book runs a coherent strategy of its own. This comparison is editorial; "
+        "the computed drift and exposures follow."
     )
 
     # The fixed-income book's tickers are read from the book (#706): a typed list named
@@ -208,11 +213,11 @@ with col:
         )
 
     st.caption("Strategic positioning by dimension.")
-    st.dataframe(build_strategic_comparison(), use_container_width=True, hide_index=True)
+    st.dataframe(build_strategic_comparison(), height="content", width="stretch", hide_index=True)
     st.divider()
 
 # ── Toggles ────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     tc1, tc2 = st.columns(2)
     with tc1:
@@ -241,7 +246,7 @@ alloc_df = compute_household_allocation(
 )
 
 # ── SAA Drift Chart ────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Actual vs. Target — SAA Sleeves")
 
@@ -259,6 +264,7 @@ with col:
         marker_color=_BLUE,
         text=[f"{v:.1f}%" for v in saa_chart["percent_weight"]],
         textposition="outside",
+        cliponaxis=False,            # the longest bar's label ran off a phone's chart
         textfont=dict(size=11),
     ))
     fig_saa.add_trace(go.Bar(
@@ -270,6 +276,7 @@ with col:
         marker_line=dict(color=_BLUE, width=1),
         text=[f"{v:.1f}%" for v in saa_chart["target_weight"] * 100],
         textposition="outside",
+        cliponaxis=False,
         textfont=dict(size=11, color=_GRAY_DK),
     ))
     fig_saa.update_layout(
@@ -293,7 +300,7 @@ with col:
     st.divider()
 
 # ── Drift Table ────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Drift Detail")
 
@@ -321,21 +328,15 @@ with col:
 
     saa_tbl, off_tbl = build_drift_table(alloc_df)
 
-    def _drift_color(val: float) -> str:
-        if val >= 1.0:
-            return f"color: {_RED}"
-        if val <= -1.0:
-            return f"color: {_RED}"
-        return f"color: {_GREEN}"
-
     st.markdown("**SAA Sleeves** — drift vs. target")
     st.dataframe(
-        saa_tbl,
-        use_container_width=True,
+        saa_tbl.round({"Actual ($)": 0}),
+        height="content",
+        width="stretch",
         hide_index=True,
         column_config={
             "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
-            "Actual ($)": st.column_config.NumberColumn(format="$%d"),
+            "Actual ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
             "Target (%)": st.column_config.NumberColumn(format="%.1f"),
             "Drift (pp)": st.column_config.NumberColumn(format="%.1f"),
         },
@@ -346,113 +347,131 @@ with col:
         "Held exposure that maps to no SAA target — not counted as drift."
     )
     st.dataframe(
-        off_tbl,
-        use_container_width=True,
+        off_tbl.round({"Actual ($)": 0}),
+        height="content",
+        width="stretch",
         hide_index=True,
         column_config={
             "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
-            "Actual ($)": st.column_config.NumberColumn(format="$%d"),
+            "Actual ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
         },
     )
     st.divider()
 
 # ── By-Account Breakdown ───────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("By-Account Breakdown")
-    st.caption(
-        "Account names are pseudonymized. Six of seven accounts are externally managed."
-    )
+    st.caption(f"Advisor-managed: {_external_count}.")
 
     breakdown_df = build_account_breakdown(positions_df, accounts_df, securities_df)
+    breakdown_df = breakdown_df.assign(**{
+        "Managed By": breakdown_df["Managed By"].replace(MANAGED_BY_LABEL),
+        "Tax Treatment": breakdown_df["Tax Treatment"].replace(TAX_TREATMENT_LABEL)})
 
     st.dataframe(
-        breakdown_df,
-        use_container_width=True,
+        breakdown_df.round({"Total AUM ($)": 0}),
+        height="content",
+        width="stretch",
         hide_index=True,
         column_config={
-            "Total AUM ($)": st.column_config.NumberColumn(format="$%.0f"),
+            "Total AUM ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
         },
     )
+
+    # Every figure on the ledger's own pages rests on its share counts, and the export is
+    # the broker's word on them.
+    _shares = check_ledger_against_export(positions_df, accounts_df, _as_of_date.isoformat())
+    if _shares.mismatches.empty:
+        st.caption(_shares.sentence)
+    else:
+        st.warning(_shares.sentence)
+        st.dataframe(
+            _shares.mismatches.rename(columns={
+                "ticker": "Ticker", "trade_shares": "Trade Ledger",
+                "position_qty": "Export", "diff": "Difference"}),
+            height="content",
+            width="stretch",
+            hide_index=True,
+            column_config={c: st.column_config.NumberColumn(format="%.3f")
+                           for c in ("Trade Ledger", "Export", "Difference")},
+        )
     st.divider()
 
 # ── Account Performance ────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Account Performance")
 
-    _return_type_label = st.radio(
-        "Return type",
-        ["Time-Weighted (TWR)", "Money-Weighted (MWR)"],
-        horizontal=True,
-    )
-    _return_type = "TWR" if "TWR" in _return_type_label else "MWR"
-    st.caption(
-        "Time-weighted strips out the effect of deposit/withdrawal timing "
-        "(the standard for comparing managers); money-weighted reflects the "
-        "actual dollar experience including cash-flow timing."
-    )
+    def _returns(load, path):
+        """(The file's returns, why they cannot be used or None.)"""
+        try:
+            return load(path), None
+        except ReturnsFileError as exc:
+            return pd.DataFrame(), str(exc)
 
-    _perf_df = load_household_performance(_PERF_CSV)
-    # Filter accounts_df to the 7 active accounts (those with positions in the CSV)
-    _active_accounts = accounts_df[
-        accounts_df["pseudonym"].isin(positions_df["pseudonym"])
-    ]
-    _perf_tbl = build_performance_table(_perf_df, _active_accounts, return_type=_return_type)
-    st.dataframe(_perf_tbl, use_container_width=True, hide_index=True)
-    st.caption(
-        "Returns as reported by Fidelity, not computed by this tool. "
-        "Three accounts (Traditional IRA, HSA, secondary workplace plan) are not "
-        "included in Fidelity's performance export and show as not reported."
-    )
-
-    if _return_type == "MWR":
+    _perf_df, _perf_problem = _returns(load_household_performance, _PERF_CSV)
+    if _perf_problem:
+        st.warning(escape_md(_perf_problem))
+    elif _perf_df.empty:
+        st.info(
+            "No returns are on file. To fill this section, copy "
+            "`data/seed/household_performance.csv` and `data/seed/household_benchmarks.csv` "
+            "to `private/`, and replace their made-up figures with the ones on Fidelity's "
+            "Performance tab."
+        )
+    else:
+        _return_type_label = st.radio(
+            "Return type",
+            ["Time-Weighted (TWR)", "Money-Weighted (MWR)"],
+            horizontal=True,
+        )
+        _return_type = "TWR" if "TWR" in _return_type_label else "MWR"
         st.caption(
-            "Fidelity does not report money-weighted returns for the workplace plan "
-            "or the household total; those show as not reported under MWR."
+            "Time-weighted strips out the effect of deposit/withdrawal timing "
+            "(the standard for comparing managers); money-weighted reflects the "
+            "actual dollar experience including cash-flow timing."
+        )
+        _perf_tbl = build_performance_table(_perf_df, _present_accts, return_type=_return_type)
+        st.dataframe(_perf_tbl, height="content", width="stretch", hide_index=True,
+                     column_config=figures_right(_perf_tbl))
+        _no_returns = accounts_without_returns(_perf_tbl)
+        st.caption(
+            "Returns as Fidelity reported them, typed in by hand and not computed here."
+            + (f" None on file for {and_list(_no_returns)}." if _no_returns else "")
         )
 
-    st.markdown("**Household vs Benchmarks — 1Y (Jun 2025 – May 2026)**")
-    _bench_df = load_household_benchmarks(_BENCH_CSV)
-    _bench_tbl = build_benchmark_table(_bench_df)
-    if not _bench_tbl.empty:
-        st.dataframe(_bench_tbl, use_container_width=True, hide_index=True)
-    # Figures are templated from the loaded benchmark CSV — never hardcoded — so the
-    # narrative always matches the data on disk (and no real return literal is baked
-    # into a tracked source file).
-    _bvals   = dict(zip(_bench_df["benchmark_name"], _bench_df["return_pct"]))
-    _b_names = [
-        "Household (time-weighted)", "S&P 500", "Dow Jones US Total Market",
-        "MSCI ACWI ex USA", "Bloomberg US Aggregate Bond", "Bloomberg Municipal Bond",
-    ]
-    if not _bench_tbl.empty and all(n in _bvals and pd.notna(_bvals[n]) for n in _b_names):
-        _b = lambda n: f"+{_bvals[n]:.2f}%"
-        st.markdown(
-            f"The household's {_b('Household (time-weighted)')} one-year return trailed US equity "
-            f"benchmarks (S&P 500 {_b('S&P 500')}, Dow US Total Market {_b('Dow Jones US Total Market')}) "
-            f"and the international index (MSCI ACWI ex USA {_b('MSCI ACWI ex USA')}), while exceeding "
-            f"both bond benchmarks (US Aggregate {_b('Bloomberg US Aggregate Bond')}, "
-            f"Municipal {_b('Bloomberg Municipal Bond')}). The shortfall versus pure equity "
-            "indices reflects the book's diversification — international, fixed income, "
-            "hedged equity, and real assets — not underperformance against its own mandate. "
-            "A diversified multi-asset household is expected to land between equity and bond "
-            "benchmarks in a strong equity year, and it does."
-        )
+        _bench_df, _bench_problem = _returns(load_household_benchmarks, _BENCH_CSV)
+        if _bench_problem:
+            st.warning(escape_md(_bench_problem))
+        elif not _bench_df.empty:
+            _spans = " and ".join(_bench_df["as_of_range"].dropna().astype(str).unique())
+            st.markdown(f"**Household vs. benchmarks, one year ({_spans})**")
+            _bench_tbl = build_benchmark_table(_bench_df)
+            st.dataframe(_bench_tbl, height="content", width="stretch", hide_index=True,
+                         column_config=figures_right(_bench_tbl))
+            # Every figure, and which side of each index the household landed on, is read
+            # from the file: no return is typed in a tracked one.
+            _bench_read = household_benchmark_sentence(
+                dict(zip(_bench_df["benchmark_name"], _bench_df["return_pct"])))
+            if _bench_read:
+                st.markdown(_bench_read)
     st.divider()
 
 # ── Concentration ──────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.subheader("Concentration")
 
     st.markdown("**Top 5 Holdings by Value**")
     top5_df = build_top_holdings(positions_df, accounts_df, securities_df, n=5)
     st.dataframe(
-        top5_df,
-        use_container_width=True,
+        top5_df.round({"$ Value": 0}),
+        height="content",
+        width="stretch",
         hide_index=True,
         column_config={
-            "$ Value":         st.column_config.NumberColumn(format="$%d"),
+            "$ Value":         st.column_config.NumberColumn(**WHOLE_DOLLARS),
             "% of Household":  st.column_config.NumberColumn(format="%.1f"),
         },
     )
@@ -460,11 +479,12 @@ with col:
     st.markdown("**Top 3 Issuers**")
     issuers_df = build_issuer_concentration(positions_df, n=3)
     st.dataframe(
-        issuers_df,
-        use_container_width=True,
+        issuers_df.round({"$ Total": 0}),
+        height="content",
+        width="stretch",
         hide_index=True,
         column_config={
-            "$ Total":         st.column_config.NumberColumn(format="$%d"),
+            "$ Total":         st.column_config.NumberColumn(**WHOLE_DOLLARS),
             "% of Household":  st.column_config.NumberColumn(format="%.1f"),
         },
     )
@@ -474,7 +494,7 @@ with col:
     st.divider()
 
 # ── Methodology Note ───────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander("Methodology note — household asset location", expanded=False):
         # Resolve the note's figures from the live CSV (never hardcoded). off-SAA is

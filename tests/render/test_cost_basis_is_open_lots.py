@@ -10,11 +10,12 @@ the portfolio account.
 """
 from __future__ import annotations
 
-import re
 import sqlite3
 
 import pytest
 from streamlit.testing.v1 import AppTest
+
+from tests import reconciliation_table
 
 
 def _frozen_conftest(config):
@@ -44,9 +45,9 @@ def _render(pytestconfig, tmp_path, page: str, setup=None):
 
 
 def _performance_cost_basis(at) -> float:
-    # In cents since the reconciliation ties to the cent (2026-09-25 audit, item 3).
-    cap = next(str(c.value) for c in at.caption if "cost basis**" in str(c.value))
-    return float(re.search(r"\\\$([\d,]+\.\d\d) cost basis\*\*", cap).group(1).replace(",", ""))
+    # In cents since the reconciliation ties to the cent (2026-09-25 audit, item 3); a
+    # table's row since December 2026, where it was a sentence.
+    return reconciliation_table.rows(m.value for m in at.markdown)[reconciliation_table.COST]
 
 
 def _tax_lots_cost_basis(at) -> float:

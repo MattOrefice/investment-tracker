@@ -144,6 +144,67 @@ def test_cumulative_return_chart_has_y_tick_values():
     assert all("%" in t for t in yaxis.ticktext)
 
 
+def test_the_return_chart_leaves_room_for_its_dates():
+    """Its bottom margin was 0, so the report's chart printed without a date on it."""
+    fig = _build_cumulative_chart(_PV_PCT, _SP_PCT, _BL_PCT)
+    assert fig.layout.margin.b >= 25 and fig.layout.xaxis.showticklabels is not False
+
+
+def test_the_correlation_chart_reads_highest_first_with_a_value_on_every_bar():
+    from src.charts import correlation_bars
+    corr = pd.Series({"US Large Core": 0.301, "Core Fixed Income": -0.004, "TIPS": 0.07,
+                      "Emerging Markets": float("nan")})
+    fig = correlation_bars(corr)
+    bar = fig.data[0]
+    # Plotly draws the first bar at the bottom, so the highest is last.
+    assert list(bar.y) == ["Core Fixed Income", "TIPS", "US Large Core"]
+    assert list(bar.text) == ["+0.00", "+0.07", "+0.30"]
+    assert correlation_bars(corr * float("nan")).data[0].x is not None      # nothing to draw
+
+
+def test_the_correlation_caption_names_each_sleeve_once():
+    """It read "lowest: Core Fixed Income (-0.00). Core Fixed Income: -0.00."."""
+    caption = rpt._correlation_prose(pd.Series(
+        {"US Small Cap": 0.32, "US Large Core": 0.30, "TIPS": 0.07, "Core Fixed Income": -0.004}))
+    assert caption == ("Highest: US Small Cap (0.32); lowest: Core Fixed Income (0.00). "
+                       "US Large Core 0.30.")
+    caption = rpt._correlation_prose(pd.Series(
+        {"US Small Cap": 0.32, "US Large Core": 0.30, "TIPS": -0.07, "Core Fixed Income": 0.01}))
+    assert caption.endswith("US Large Core 0.30 and Core Fixed Income 0.01.")
+
+
+def test_sections_follow_one_another_and_a_heading_stays_with_its_text():
+    """Each section began a page of its own, which left five of the report's fifteen pages
+    nearly empty. Two still do: the holdings after the cover, and Brinson-Fachler, whose
+    chart and table share a page."""
+    try:
+        from weasyprint import HTML
+    except (ImportError, OSError):
+        pytest.skip("WeasyPrint's libraries are not on this machine")
+    root = pathlib.Path(__file__).resolve().parent.parent
+    css = (root / "templates" / "report_styles.css").read_text(encoding="utf-8")
+    html = (root / "templates" / "quarterly_report.html").read_text(encoding="utf-8")
+    assert html.count('<section class="new-page">') == 2
+
+    def pages(body: str) -> "list[str]":
+        doc = HTML(string=f"<style>{css}</style>{body}").render()
+        return ["".join(b.text for b in p._page_box.descendants() if hasattr(b, "text"))
+                for p in doc.pages]
+
+    short = "<section><h2>{}</h2><p>text</p></section>"
+    assert len(pages(short.format("One") + short.format("Two") + short.format("Three"))) == 1
+    assert len(pages(short.format("One")
+                     + '<section class="new-page"><h2>Two</h2></section>')) == 2
+
+    # A table that does not fit in what is left of the page moves whole, with its heading.
+    rows = "".join(f"<tr><td>r{i}</td></tr>" for i in range(20))
+    first, second = pages(
+        '<div style="height: 7in">filler</div><section><h2>Moved</h2>'
+        f'<table class="data-table"><tbody>{rows}</tbody></table></section>')
+    assert "Moved" not in first and "r0" not in first
+    assert "Moved" in second and "r0" in second and "r19" in second
+
+
 def test_cumulative_return_chart_does_not_swallow_errors():
     """Empty input must raise, not silently return an empty chart."""
     with pytest.raises(Exception):
@@ -964,3 +1025,43 @@ def test_an_incomplete_gap_check_is_stated_where_its_notice_would_have_gone(tmp_
     assert "not evidence that no gaps" in text, (
         "the notice does not block the all-clear reading, which is its entire purpose")
     assert "*" not in text, text
+
+
+def test_a_sleeve_is_named_by_every_fund_it_holds(monkeypatch, tmp_path):
+    """Real Assets holds VNQ and PDBC, and VNQ is also a leg of its benchmark, so the driver
+    sentence and the Benchmark Attribution page printed the sleeve's return as PDBC's alone
+    (December 2026). A benchmark leg the portfolio never traded is still no holding."""
+    from src.db import get_connection
+    from src.reports import sleeve_holding_ticker
+    from tests.conftest import point_at_frozen_book
+    point_at_frozen_book(monkeypatch, tmp_path)
+    holds = sleeve_holding_ticker()
+    assert set(holds["Real Assets"].split(" / ")) == {"VNQ", "PDBC"}
+    assert holds["US Large Core"] == "VOO", "SPY is the benchmark, not a holding"
+    with get_connection() as conn:
+        conn.execute("DELETE FROM trades WHERE ticker = 'VNQ'")
+    assert sleeve_holding_ticker()["Real Assets"] == "PDBC", "the trades decide"
+
+
+@pytest.mark.parametrize("start, end, measured_from", [
+    ("2026-06-30", "2026-09-30", "2026-06-30"),   # as the Performance page asks for it
+    ("2026-07-01", "2026-09-30", "2026-06-30"),   # the same quarter, by its first day
+    ("2026-01-01", "2026-03-31", "2025-12-31"),
+    ("2026-07-02", "2026-09-30", "2026-07-02"),   # not a quarter
+    ("2025-07-01", "2026-09-30", "2025-07-01"),
+])
+def test_one_quarter_is_one_report(monkeypatch, start, end, measured_from):
+    """A quarter picked by its first day is the quarter's own report (December 2026)."""
+    import src.reports as rpt
+
+    class Asked(Exception):
+        pass
+
+    def summary(s, e):
+        raise Asked(s, e)
+
+    monkeypatch.setattr(rpt, "_build_executive_summary", summary)
+    monkeypatch.setattr(rpt, "is_quarter_complete", lambda _q: False)
+    with pytest.raises(Asked) as asked:
+        rpt.generate_quarterly_report_bytes(start, end)
+    assert asked.value.args == (measured_from, end)

@@ -5,7 +5,7 @@
     @bottom-center {
         content: "Page " counter(page) " of " counter(pages);
         font-size: 9pt;
-        color: #888;
+        color: #666;
         font-family: Helvetica, Arial, sans-serif;
     }
 }
@@ -25,6 +25,8 @@ h1, h2, h3, h4 {
     color: #1a1a1a;
     font-weight: 600;
     margin-top: 0;
+    break-after: avoid;            /* a heading stays with what it heads */
+    page-break-after: avoid;
 }
 
 h1  { font-size: 28pt; line-height: 1.2; }
@@ -54,10 +56,11 @@ th {
 }
 td {
     border-bottom: 1px solid #f0f0f0;
-    padding: 6px 12px;
+    padding: 5px 12px;
     font-size: 9.5pt;
 }
 tr:last-child td { border-bottom: none; }
+tr { break-inside: avoid; page-break-inside: avoid; }
 
 /* numeric columns: right-align + tabular digit widths */
 td.num, th.num {
@@ -141,8 +144,17 @@ table.metric-table td.metric-card {
 }
 .metric-card .sub {
     font-size: 8.5pt;
-    color: #888;
+    color: #666;
     display: block;
+}
+
+/* ── A sleeve left out of the regressions, and why ──────────────────────── */
+.amber-note {
+    margin: 8px 0 12px;
+    padding: 8px 12px;
+    background: #FFF8E1;
+    border-left: 3px solid #C8A200;
+    font-size: 0.84em;
 }
 
 /* ── Color utilities ─────────────────────────────────────────────────────── */
@@ -159,14 +171,16 @@ table.metric-table td.metric-card {
     border-top: 1px solid #ddd;
     font-size: 7pt;
     line-height: 1.25;
-    color: #999;
+    color: #666;
     page-break-before: avoid;
 }
 
 /* ── Section / page breaks ───────────────────────────────────────────────── */
-section { page-break-before: always; padding-top: 4pt; }
-section.cover { page-break-before: auto; }
-section.no-break { page-break-before: auto; }
+/* The cover and its summary are page 1. The sections then follow one another: each began a
+   page of its own, which left five of the report's fifteen pages nearly empty. */
+section { margin-top: 26pt; }
+section.cover { margin-top: 0; }
+section.new-page { page-break-before: always; margin-top: 0; padding-top: 4pt; }
 
 /* ── Cover page — compact masthead + exec summary on same page ──────────── */
 .cover-masthead {
@@ -187,7 +201,7 @@ section.no-break { page-break-before: auto; }
     font-size: 9pt;
     text-transform: uppercase;
     letter-spacing: 0.18em;
-    color: #888;
+    color: #555;
     margin-bottom: 1em;
 }
 .cover-hr-line {
@@ -209,13 +223,13 @@ section.no-break { page-break-before: auto; }
 }
 .cover-date {
     font-size: 9pt;
-    color: #aaa;
+    color: #555;
     margin-top: 0.8em;
     font-family: Helvetica, Arial, sans-serif;
 }
 .cover-tagline {
     font-size: 9pt;
-    color: #aaa;
+    color: #555;
     font-family: Helvetica, Arial, sans-serif;
     letter-spacing: 0.04em;
     margin-top: 0.4em;
@@ -243,11 +257,27 @@ section.no-break { page-break-before: auto; }
     color: #333;
 }
 
+ul.arguments {
+    margin: 0.2em 0 0.8em 0;
+    padding-left: 1.6em;
+    font-size: 9pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+}
+ul.arguments li { margin-bottom: 0.3em; }
+
 /* ── Chart images ────────────────────────────────────────────────────────── */
 img.chart {
     max-width: 100%;
     display: block;
     margin: 1em 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+}
+/* A table, a row of cards and a boxed note are read whole. */
+table.data-table, table.metric-table, .bf-commentary, .amber-note, .empty-banner {
+    break-inside: avoid;
+    page-break-inside: avoid;
 }
 .chart-placeholder {
     background: #f5f5f5;
@@ -260,32 +290,27 @@ img.chart {
     margin: 1em 0;
 }
 
-/* ── Two-column layout via table ─────────────────────────────────────────── */
-table.two-col { border-collapse: collapse; }
-table.two-col td {
-    vertical-align: top;
-    border-bottom: none;
-    padding: 0 14pt 0 0;
-    width: 50%;
-}
-table.two-col td:last-child { padding-right: 0; }
-
 /* ── Methodology ─────────────────────────────────────────────────────────── */
+dl.methodology {
+    columns: 2;                    /* balanced; the Windows renderer sets it in one column */
+    column-gap: 20pt;
+    margin: 0;
+}
 dl.methodology dt {
     font-weight: 600;
     margin-top: 0.35em;
     font-family: Helvetica, Arial, sans-serif;
     font-size: 9pt;
     color: #222;
+    break-after: avoid;
     page-break-after: avoid;
 }
 dl.methodology dd {
-    margin-left: 1.5em;
+    margin-left: 0;
     font-size: 8.5pt;
     color: #555;
-    margin-bottom: 0.05em;
-    page-break-inside: avoid;
-    line-height: 1.3;
+    margin-bottom: 0.7em;
+    line-height: 1.35;
 }
 
 /* ── Empty-state banner ──────────────────────────────────────────────────── */

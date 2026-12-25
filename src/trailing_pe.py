@@ -135,20 +135,6 @@ def trailing_pe_frontier() -> "date | None":
         return None
 
 
-def get_trailing_pe_series() -> pd.Series:
-    """Date-indexed (month-start) Series of trailing P/E values."""
-    df = get_trailing_pe()
-    s = pd.Series(df["pe"].values, index=pd.DatetimeIndex(df["date"]), name="PE_TTM")
-    return s.sort_index()
-
-
-def current_trailing_pe() -> tuple[float, str]:
-    """(most recent trailing P/E, ISO date of that observation)."""
-    df = get_trailing_pe()
-    last = df.iloc[-1]
-    return float(last["pe"]), pd.Timestamp(last["obs_date"]).date().isoformat()
-
-
 # clear_trailing_pe_cache was removed with the auto-refresh: deleting a
 # COMMITTED input so "the next load re-downloads" is exactly the write-from-
 # runtime pattern this module no longer permits.

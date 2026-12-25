@@ -5,12 +5,10 @@ pattern that caused Streamlit Cloud ImportError on /Positioning (Phase 8e).
 """
 import json
 import os
-import shutil
 import subprocess
 import sys
 import pathlib
 import re
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
@@ -95,11 +93,6 @@ def test_src_module_importable(module, importable):
 # empty/error state rather than propagating it, so blocking network here only isolates
 # import-time breaks — exactly the failure class this guard targets.
 
-# The BE/ME breakpoints the page subprocess reads (#561): Ken French's NYSE breakpoints,
-# June 1926 to June 2026, as factors.load_beme_breakpoints caches them, identical to a
-# fetch on October 14, 2026. Copied with today's modification time, so the loader takes
-# it as fresh and never fetches.
-BEME_FIXTURE = _ROOT / "tests" / "fixtures" / "ff_beme_breakpoints.csv"
 _REACHED = "NETWORK REACHED: "
 
 
@@ -108,15 +101,8 @@ def _page_importable_offline(page_relpath: str) -> tuple[bool, str, list]:
     subprocess. Returns (ok, stderr, reached); ok is False if AppTest recorded an
     unhandled exception or the subprocess itself crashed (e.g. an ImportError at module
     level), and reached names every call that went to the network: a DNS lookup, the
-    price session, or the BE/ME fetch.
-
-    The page's BE/ME breakpoints are a temporary copy of the fixture (#561), not
-    data/cache's file (#544): the Macro page fetched them from Ken French's server in
-    this subprocess whenever that file was absent or stale, as it is in CI."""
-    from tests.conftest import BEME_CACHE_IN_CHECKOUT
-    beme = pathlib.Path(tempfile.mkdtemp(prefix="beme_cache_")) / BEME_CACHE_IN_CHECKOUT.name
-    shutil.copyfile(BEME_FIXTURE, beme)
-    os.chmod(beme, 0o644)
+    price session, or the BE/ME fetch, which only tools/refresh_market_data.py may make
+    (a page made it until December 2026)."""
     script = f"""
 import json, os, pathlib, socket, sys
 sys.path.insert(0, {str(_ROOT)!r})
@@ -127,7 +113,6 @@ import src.prices as _prices
 import src.macro as _macro
 import src.shiller as _shiller
 import src.factors as _factors
-_factors._BEME_CACHE = pathlib.Path({str(beme)!r})
 
 def _blocked(*args, **kwargs):
     raise RuntimeError("network disabled in import-smoke test")
@@ -171,20 +156,18 @@ if at.exception:
     return result.returncode == 0, result.stderr.strip(), reached
 
 
-def test_a_fresh_copy_of_the_beme_fixture_is_read_without_a_fetch(tmp_path, monkeypatch):
-    """The loader reads the fixture as it reads its own cache, and a copy dated today does
-    not send it to Ken French's server (#561)."""
+def test_the_breakpoints_are_read_from_the_committed_file_without_a_fetch(monkeypatch):
+    """Macro's value-spread chart reads data/cache's file, as the factor regressions read
+    theirs, and never asks Ken French's server for it."""
     import src.factors as factors
-    copy = tmp_path / BEME_FIXTURE.name
-    shutil.copyfile(BEME_FIXTURE, copy)
     fetched = []
-    monkeypatch.setattr(factors, "_BEME_CACHE", copy)
     monkeypatch.setattr(factors, "_fetch_beme_breakpoints", lambda: fetched.append(1))
     frame = factors.load_beme_breakpoints()
     assert fetched == []
     assert list(frame.columns) == [f"p{n}" for n in range(5, 105, 5)]
-    assert (str(frame.index[0].date()), str(frame.index[-1].date())) == (
-        "1926-06-30", "2026-06-30")
+    assert str(frame.index[0].date()) == "1926-06-30"
+    assert factors.beme_frontier() == frame.index[-1].date()
+    assert frame.index[-1].year >= 2026
 
 
 def test_macro_page_importable_offline():

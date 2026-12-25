@@ -15,7 +15,7 @@ st.set_page_config(page_title="Liquidity", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header
+from src.ui_helpers import WHOLE_DOLLARS, render_page_header, table_height, wide_page
 
 render_page_header()
 
@@ -24,12 +24,15 @@ if IS_DEMO:
     st.info("The liquidity hierarchy is available in personal mode only.")
     st.stop()
 
+wide_page()
+
 from src.db import get_connection
 from src.household_data import load_latest_positions
 from src.household import exclude_non_household_positions
 from src.holdings import PortfolioAccountUnresolved, get_portfolio_account
 from src.liquidity import (
-    EARLY_WITHDRAWAL_PENALTY, build_liquidity_ladder, gain_tax_note,
+    EARLY_WITHDRAWAL_PENALTY, HSA_AGE, HSA_NONMEDICAL_PENALTY,
+    build_liquidity_ladder, gain_tax_note,
     residence_names, residence_tax_profile, tier_labels,
 )
 from src.location_config import ordinary_rate
@@ -37,6 +40,7 @@ from src.personal_profile import (
     QUALIFIED_WITHDRAWAL_AGE, load_federal_tax, load_roth_profile, load_tax_residence,
 )
 from src.ingestion.fidelity import is_pending_activity
+from src.prose_helpers import escape_md
 from src.sell_plan import (
     GROUP_LABEL, WASH_SALE_WINDOW_DAYS, allocation_table, build_sell_plan,
     plan_sales, policy_targets,
@@ -132,16 +136,10 @@ def _pct(x):
     return f"{x * 100:.3f}".rstrip("0").rstrip(".") + "%"
 
 
-def _md(text):
-    """Text from the private profile, with every $ escaped so markdown does not read
-    '$10,000 to $20,000' as LaTeX."""
-    return str(text).replace("$", "\\$")
-
-
 _AGE = "59½" if QUALIFIED_WITHDRAWAL_AGE == 59.5 else f"{QUALIFIED_WITHDRAWAL_AGE:g}"
 
 # ── Title ──────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 10, 1])
+col = st.container()
 with col:
     st.title("Liquidity — if you need cash")
     st.caption(
@@ -171,17 +169,21 @@ _total_net = float(ladder["net_cash"].sum())
 
 with col:
     _c1, _c2, _c3 = st.columns(3)
-    _c1.metric("Tier 1 · taxable, minimal gains", f"${_t1g:,.0f}", f"net ${_t1n:,.0f} if sold", delta_color="off")
-    _c2.metric("Tier 2 · taxable with gains", f"${_t2g:,.0f}", f"net ${_t2n:,.0f} if sold", delta_color="off")
-    _c3.metric("Tier 3 · locked (retirement)", f"${_t3g:,.0f}", f"net ${_t3n:,.0f} if sold", delta_color="off")
+    # The net under each is a caption: in the delta slot it carried an up-arrow.
+    for _c, _label, _g, _n in (
+            (_c1, "Tier 1 · taxable, minimal gains", _t1g, _t1n),
+            (_c2, "Tier 2 · taxable with gains", _t2g, _t2n),
+            (_c3, "Tier 3 · locked (retirement)", _t3g, _t3n)):
+        _c.metric(_label, f"${_g:,.0f}")
+        _c.caption(f"Net {_d(_n)} if sold")
     # "Accessible now" is the genuinely-spendable number on a page titled "if you need
     # cash": Tier 1 + Tier 2, reached without the 10% early-withdrawal penalty. It
     # REUSES the tier totals above (_tier), so it can never disagree with them. Tier 3
     # (locked retirement) is deliberately excluded — the portfolio total is separate.
     _acc_gross, _acc_net = _t1g + _t2g, _t1n + _t2n
     _tc1, _tc2, _tc3 = st.columns(3)
-    _tc1.metric("Accessible now — no penalty (Tier 1 + Tier 2)", f"${_acc_gross:,.0f}",
-                f"net ${_acc_net:,.0f} after tax", delta_color="off")
+    _tc1.metric("Accessible now, no penalty (Tier 1 + Tier 2)", f"${_acc_gross:,.0f}")
+    _tc1.caption(f"Net {_d(_acc_net)} after tax")
     _tc2.metric("Total portfolio (gross)", f"${_total_gross:,.0f}")
     _tc3.metric("Total net if fully liquidated", f"${_total_net:,.0f}")
     st.caption(
@@ -210,6 +212,13 @@ with col:
             "neither is modeled. Pre-tax accounts remain locked (10% penalty + ordinary "
             "income) before 59½."
         )
+    elif _profile.get("problem"):
+        st.warning(escape_md(
+            "The Roth entries in `private/personal_profile.json` could not be read "
+            f"({_profile['problem']}), so the **whole Roth is shown as locked (Tier 3)**. "
+            "`date_of_birth` is a date written as 1990-01-31, and `roth_contribution_basis` "
+            "is a number."
+        ))
     else:
         st.info(
             "No Roth contribution basis is configured, so the **whole Roth is shown as "
@@ -306,10 +315,13 @@ with col:
                 "shares": "Shares", "value": "Value ($)", "cost_basis": "Cost basis ($)",
                 "realized_gain": "Est. realized gain/loss ($)"})
             st.dataframe(
-                _pk.style.format({"Shares": "{:,.3f}", "Value ($)": "${:,.2f}",
-                                  "Cost basis ($)": "${:,.2f}",
-                                  "Est. realized gain/loss ($)": "${:,.2f}"}, na_rep="—"),
-                use_container_width=True, hide_index=True,
+                _pk,
+                height=table_height(len(_pk)),
+                width="stretch", hide_index=True, placeholder="—",
+                column_config={
+                    "Shares": st.column_config.NumberColumn(format="%.3f"),
+                    **{c: st.column_config.NumberColumn(format="dollar") for c in
+                       ("Value ($)", "Cost basis ($)", "Est. realized gain/loss ($)")}},
             )
             _m1, _m2 = st.columns(2)
             _m1.metric("Total raised", f"${plan.raised:,.2f}")
@@ -334,9 +346,11 @@ with col:
         st.dataframe(
             _ws.rename(columns={"account": "Account", "symbol": "Ticker",
                                 "value": "Value ($)", "loss": "Loss ($)",
-                                "also_held_in": "Also held in"})
-            .style.format({"Value ($)": "${:,.2f}", "Loss ($)": "${:,.2f}"}),
-            use_container_width=True, hide_index=True,
+                                "also_held_in": "Also held in"}),
+            height="content",
+            width="stretch", hide_index=True, placeholder="—",
+            column_config={c: st.column_config.NumberColumn(format="dollar")
+                           for c in ("Value ($)", "Loss ($)")},
         )
         st.caption(
             "A wash sale occurs when you sell at a loss and, within "
@@ -371,11 +385,13 @@ with col:
             "before_pct": "Before", "after_pct": "After the plan"})
         _al["Change (pts)"] = _al["After the plan"] - _al["Before"]
         st.dataframe(
-            _al[["Class", "Policy target", "Before", "After the plan", "Change (pts)"]]
-            .style.format({"Policy target": "{:.1f}%", "Before": "{:.1f}%",
-                           "After the plan": "{:.1f}%", "Change (pts)": "{:+.1f}"},
-                          na_rep="—"),
-            use_container_width=True, hide_index=True,
+            _al[["Class", "Policy target", "Before", "After the plan", "Change (pts)"]],
+            height="content",
+            width="stretch", hide_index=True, placeholder="—",
+            column_config={
+                **{c: st.column_config.NumberColumn(format="%.1f%%")
+                   for c in ("Policy target", "Before", "After the plan")},
+                "Change (pts)": st.column_config.NumberColumn(format="%+.1f")},
         )
         _held = set(positions_df["symbol"].astype(str))
         _blends = sorted(set(compositions_df["fund_symbol"].astype(str)) & _held)
@@ -394,7 +410,7 @@ with col:
 with col:
     st.subheader("Every holding, cheapest to convert first")
     st.caption(
-        "Rows are cheapest-to-convert first. **Cumulative net cash** is the running "
+        "By tier, then by **Cost %**, the cheapest first. **Cumulative net cash** is the running "
         "total of net dollars raised as you sell down the list. The same symbol in a "
         "different **Account** is a distinct lot, not a duplicate."
     )
@@ -410,16 +426,18 @@ with col:
         "cumulative_net_cash": "Cumulative net cash ($)", "note": "Why",
     }
     _disp = _disp[list(_cols)].rename(columns=_cols)
-    _fmt = {c: "${:,.0f}" for c in ["Value ($)", "Embedded Gain ($)", "Cost to cash ($)",
-                                    "Net cash ($)", "Cumulative net cash ($)"]}
-    _fmt["Cost %"] = "{:.1f}%"          # Feature C — one decimal, no more 0% on small lots
-
-    _sty = (
-        _disp.style
-        .format(_fmt, na_rep="—")
-        .set_properties(subset=["Account"], **{"font-weight": "700"})   # Feature B — bold account
+    _dollars = ["Value ($)", "Embedded Gain ($)", "Cost to cash ($)", "Net cash ($)",
+                "Cumulative net cash ($)"]
+    st.dataframe(
+        _disp.assign(**{c: _disp[c].round(0) + 0.0 for c in _dollars}),     # never -$0
+        height=table_height(len(_disp)), width="stretch", hide_index=True, placeholder="—",
+        column_config={
+            **{c: st.column_config.NumberColumn(**WHOLE_DOLLARS) for c in _dollars},
+            "Cost %": st.column_config.NumberColumn(format="%.1f%%"),
+            # Wide enough for the longest account name and "Pending activity", both cut off.
+            "Account": st.column_config.TextColumn(width=225),
+            "Symbol": st.column_config.TextColumn(width=125)},
     )
-    st.dataframe(_sty, use_container_width=True, hide_index=True)
     if (ladder["pending_netted"] > 0).any():
         st.caption(
             "Fidelity's **pending activity** line is cash in its account. A negative "
@@ -438,22 +456,22 @@ with col:
     _niit = (f"the {_pct(_tax['niit'])} net investment income tax on the gains"
              if _tax["niit"] > 0 else "no net investment income tax")
     _fed = (f"Federal, tax year {_tax['tax_year']}: {_tax['federal_marginal']:.0%} ordinary "
-            f"({_md(_src['ordinary_rate'][0])}, {_md(_src['ordinary_rate'][1])}) and "
-            f"{_tax['federal_ltcg']:.0%} on long-term gains ({_md(_src['gains_rate'][0])}, "
-            f"{_md(_src['gains_rate'][1])}), with {_niit} ({_md(_src['niit'][0])}, "
-            f"{_md(_src['niit'][1])})")
+            f"({escape_md(_src['ordinary_rate'][0])}, {escape_md(_src['ordinary_rate'][1])}) and "
+            f"{_tax['federal_ltcg']:.0%} on long-term gains ({escape_md(_src['gains_rate'][0])}, "
+            f"{escape_md(_src['gains_rate'][1])}), with {_niit} ({escape_md(_src['niit'][0])}, "
+            f"{escape_md(_src['niit'][1])})")
     if _residence["jurisdictions"]:
         _parts = []
         for _j in _residence["jurisdictions"]:
             _r = (_pct(_j["ordinary_rate"]) if _j["ordinary_rate"] == _j["gains_rate"] else
                   f"{_pct(_j['ordinary_rate'])} ordinary and {_pct(_j['gains_rate'])} on gains")
-            _parts.append(f"{_md(_j['name'])} {_r} ({_md(_j['source'])}, "
-                          f"{_md(_j['source_date'])})")
+            _parts.append(f"{escape_md(_j['name'])} {_r} ({escape_md(_j['source'])}, "
+                          f"{escape_md(_j['source_date'])})")
         st.caption(f"**Rates.** {_fed}; " + "; ".join(_parts) + ".")
     else:
         st.caption(
             f"**Rates.** {_fed}. No state or local tax is included: "
-            f"{_md(_residence['problem'])}. Add a `tax_residence` to "
+            f"{escape_md(_residence['problem'])}. Add a `tax_residence` to "
             "`private/personal_profile.json` (see `personal_profile.example.json`)."
         )
     st.divider()
@@ -461,6 +479,7 @@ with col:
 # ── Marginal cost-to-cash exhibit (Part 3) — derived from the same per-row columns ─
 # Marginal cost of each successive block (tier), cheapest-first: cost ÷ gross. Reuses
 # the ladder's Value + Cost-to-cash columns — no tax recomputation.
+_has_hsa = bool((ladder["tax_treatment"] == "hsa").any())
 with col:
     st.subheader("Marginal cost of the next dollar raised")
     _mc = ladder.groupby("tier").agg(gross=("value", "sum"), cost=("cost_to_cash", "sum")).sort_index()
@@ -483,9 +502,10 @@ with col:
     st.caption(
         f"Cost ÷ gross of each block, cheapest first: **Tier 1 ≈ {_p(1):.1f}%** → "
         f"**Tier 2 ≈ {_p(2):.1f}%** ({_gain_note}, on the embedded gain only) → "
-        f"**Tier 3 ≈ {_p(3):.1f}%** ({EARLY_WITHDRAWAL_PENALTY:.0%} penalty + ordinary on "
-        f"the whole withdrawal). You can raise ~{_d(_b1)} before touching a taxable gain, "
-        f"and ~{_d(_b2)} before touching retirement."
+        f"**Tier 3 ≈ {_p(3):.1f}%** ({EARLY_WITHDRAWAL_PENALTY:.0%} penalty"
+        + (f", {HSA_NONMEDICAL_PENALTY:.0%} in the HSA," if _has_hsa else "")
+        + f" + ordinary on the whole withdrawal). You can raise ~{_d(_b1)} before touching "
+        f"a taxable gain, and ~{_d(_b2)} before touching retirement."
     )
     st.divider()
 
@@ -498,7 +518,10 @@ with col:
             f"embedded gain ({_gain_note}), and a lot at a loss costs nothing "
             "and even harvests a deduction. Money in a Roth, either IRA, or the 401(k) "
             "is **locked**: a withdrawal before age 59½ triggers a **10% early-withdrawal "
-            "penalty plus ordinary income tax** on the amount taken.\n\n"
+            "penalty plus ordinary income tax** on the amount taken. An HSA pays for "
+            f"medical care free of tax at any age; for anything else before {HSA_AGE} it "
+            f"owes a **{HSA_NONMEDICAL_PENALTY:.0%} penalty plus ordinary income tax** "
+            "(IRC § 223(f)).\n\n"
             "**The three tiers.**\n"
             "- **Tier 1 — free / cheap.** Taxable holdings at a loss or a small gain, "
             "and taxable cash. Sell first: little or no tax.\n"
@@ -510,7 +533,9 @@ with col:
             "taken before 59½* — "
             "deliberately conservative. Your real cost is lower if you're over 59½, or "
             "(for a Roth) if you withdraw contributions first, which come out penalty- "
-            "and tax-free. Never treat the shown cost as exact — confirm with Fidelity.\n\n"
+            "and tax-free. An HSA sits here too, at its own "
+            f"{HSA_NONMEDICAL_PENALTY:.0%} penalty. "
+            "Never treat the shown cost as exact — confirm with Fidelity.\n\n"
             "**Why this matters for the IRA.** This is the mirror image of the Asset "
             "Location page, and the reason **not to over-fund the IRA if a house or car "
             "purchase is likely in the next 5–10 years.** Every dollar you shelter for "

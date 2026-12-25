@@ -3,16 +3,18 @@ import streamlit as st
 
 st.set_page_config(page_title="Capital Deployment", layout="wide")
 
-import pandas as pd
-from datetime import date, timedelta
+import logging
 
+import pandas as pd
 from src.asof import as_of_banner, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
-from src.holdings import sleeve_weights_with_coverage, get_holdings_on_date, get_portfolio_account, get_portfolio_account_id
+from src.holdings import (get_holdings_on_date, get_portfolio_account, get_portfolio_account_id,
+                          look_back_start, sleeve_weights_with_coverage)
 from src.coverage import (unresolved_marker, empty_book_note, empty_book_state, EMPTY_UNPRICED,
                           cash_at_nav, unresolved_in_weights)
 from src.prices import get_prices
+from src.prose_helpers import escape_md
 from src.rebalance import (
     compute_drift,
     interpret_rebalance_status,
@@ -25,8 +27,9 @@ from src.rebalance import (
 )
 from src.trade_writer import build_thesis_lookup, write_trades_batch
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account, write_guard_toast)
+                            require_portfolio_account, wide_page)
 render_page_header()
+wide_page()
 require_portfolio_account("Capital Deployment")
 
 
@@ -90,19 +93,21 @@ def _load_data(as_of: str) -> dict:
         }
 
     holdings = get_holdings_on_date(as_of, account_id=get_portfolio_account_id())
-    look_back = (date.fromisoformat(as_of) - timedelta(days=7)).isoformat()
 
+    # Each holding at the close its sleeve weight is measured at: the latest stored one,
+    # however old. This read the last seven days alone, so when no close had been stored
+    # for a week the page weighted every holding and then said none had a price.
     prices: dict[str, float] = {}
     for ticker in holdings.index:
         if ticker == "SPAXX":
             prices[ticker] = 1.0
             continue
         try:
-            p = get_prices(ticker, look_back, as_of)
+            p = get_prices(ticker, look_back_start(ticker, as_of), as_of)
             if not p.empty:
                 prices[ticker] = float(p["close"].ffill().iloc[-1])
         except Exception:
-            pass
+            logging.exception("no price for %s", ticker)     # the page says it has none
 
     # Phase 38a — strategic weights are ex-cash; the operational-cash figures
     # live on sleeve_df.attrs. invested_value (total − cash) is the base for all
@@ -134,8 +139,8 @@ if IS_DEMO:
 
 st.title("Capital Deployment")
 st.caption(
-    "Deploy new contributions to maintain SAA policy · "
-    "Correct band-breach drift · Execute via your broker"
+    "How to split new cash across the sleeves so the book moves toward its SAA targets, and "
+    "which sleeves have drifted outside their bands. Trades are placed at the broker."
 )
 st.caption(
     # Scope, not existence (#268): this renders before the data load, so it cannot
@@ -156,35 +161,32 @@ _asof_slot.caption(as_of_banner())
 
 with st.expander("How to read this page", expanded=False):
     st.markdown(
-        "- **Deploy New Cash**: enter a contribution amount and see how it should be "
-        "allocated across sleeves to close drift first, then distribute the remainder "
-        "by SAA target weight. The Suggested \\$ column is editable: adjust amounts to "
-        "match actual broker fills before clicking Execute and Log. Suggested Shares "
-        "recompute automatically from the edited dollar amounts.\n"
+        "- **Deploy New Cash**: enter a contribution and see how to split it across "
+        "sleeves: close drift first, then distribute the remainder by SAA target weight. "
+        "The Suggested \\$ column is editable, so amounts can match actual broker fills; "
+        "the share counts follow it.\n"
         "- **Rebalancing Check**: detects when any sleeve has drifted outside its "
-        "tolerance band (±3% for major equity sleeves, ±2% for smaller sleeves) and "
-        "surfaces corrective buy suggestions. The table is read-only; execute the "
-        "suggested trades directly via your broker.\n"
+        "tolerance band (the Methodology below lists each sleeve's) and suggests the "
+        "buys that would correct it. The table is read-only; trades are placed at the "
+        "broker.\n"
         "- **Rationale tags**: 'close drift' means the sleeve is below target and the "
         "cash does not cover every shortfall, so it gets a share in proportion to its "
         "shortfall; 'mixed' means the sleeve is below target, its shortfall is filled, "
         "and it also gets a share of the cash left over; 'maintain target' and 'above "
         "target' mean the sleeve is at or above its target and gets only its share of "
         "the cash left over.\n"
-        "- **Execute and Log workflow**: edit the Suggested \\$ column to match actual "
-        "broker fills, then click Execute and Log. A confirmation modal shows the final "
-        "trade preview before writing to the Trade Log. In demo mode, Execute and Log "
-        "is illustrative only and no writes occur."
+        "- **Execute and Log**: shows the final trades for confirmation, then writes them "
+        "to the Trade Log. In the public demo nothing is written."
     )
 
-today = date.today().isoformat()
+today = today_et().isoformat()
 data = _load_data(today)
 sleeve_df = data["sleeve_df"]
 # The record itself, not just its rendered marker: the sizing functions need to
 # tell "not held" from "held but unpriced", which the price dict alone cannot.
 _coverage = data["coverage"]
 # Defined here, immediately after the load, because BOTH suggestion paths
-# below (contribution sizing at ~:314 and band-breach buys at ~:607) gate on
+# below (contribution sizing and the band-breach buys) gate on
 # it, and they run before the band verdict does. Only an unresolved holding the
 # ex-cash weights include sets it (#660): SPAXX is the funding float, outside their
 # denominator, so alone it leaves the bands and the suggestions standing, and only
@@ -272,18 +274,19 @@ def _execute_confirm_dialog(
     }])
     st.dataframe(
         pd.concat([confirm_df, total_row], ignore_index=True),
-        use_container_width=True,
+        height="content",
+        width="stretch",
         hide_index=True,
         column_config={
-            "Price": st.column_config.NumberColumn(format="$%.2f"),
-            "Total": st.column_config.NumberColumn(format="$%.2f"),
+            "Price": st.column_config.NumberColumn(format="dollar"),
+            "Total": st.column_config.NumberColumn(format="dollar"),
             "Shares": st.column_config.NumberColumn(format="%.4f"),
         },
     )
 
     col_ok, col_cancel = st.columns(2)
     with col_ok:
-        if st.button("Confirm and log", type="primary", use_container_width=True):
+        if st.button("Confirm and log", type="primary", width="stretch"):
             ok = write_trades_batch(trades_for_confirm, expected_total, account_id)
             if ok:
                 n = len(trades_for_confirm)
@@ -291,9 +294,14 @@ def _execute_confirm_dialog(
                     f"{n} trade{'s' if n != 1 else ''} logged to Trade Log dated {today_str}"
                 )
                 st.session_state["contrib_cash"] = 0.0
+            else:
+                st.session_state["exec_error"] = (
+                    "The trades were not logged. Nothing was written, and the app's log has "
+                    "the reason."
+                )
             st.rerun()
     with col_cancel:
-        if st.button("Cancel", use_container_width=True):
+        if st.button("Cancel", width="stretch"):
             st.rerun()
 
 
@@ -303,17 +311,20 @@ def _execute_confirm_dialog(
 
 st.subheader("Deploy New Cash")
 st.caption(
-    "Allocate new contributions across sleeves to maintain SAA policy. "
-    "Suggestions close any drift first, then distribute the remainder by target weight."
+    "The split closes any drift below target first, then spreads the rest by target weight."
+    + (" The amount below is an example; any amount works." if IS_DEMO else "")
 )
 
 if msg := st.session_state.pop("exec_success", None):
     st.success(msg)
+if msg := st.session_state.pop("exec_error", None):
+    st.error(msg)
 
 contrib_cash = st.number_input(
     "New cash to deploy ($)",
     min_value=0.0,
-    value=0.0,
+    # The demo opens on an example, so a visitor sees the split and not an empty form.
+    value=100.0 if IS_DEMO else 0.0,
     step=100.0,
     key="contrib_cash",
     help="New money being added to the portfolio. Does not include existing SPAXX balance.",
@@ -351,8 +362,8 @@ _dep_acct = next((a for a in _dep_accounts if a["name"] == _dep_acct_name), None
 
 # A sleeve carrying an SAA target but no priced-held ticker in the self-directed
 # book would have its cash allocation skipped by suggest_contributions, and the
-# Suggested-$ invariant (src/rebalance.py:267) would fire. Detect that HERE, before
-# calling the function, and name what to buy — the invariant stays armed exactly
+# function's Suggested-$ invariant would fire. Detect that HERE, before
+# calling it, and name what to buy — the invariant stays armed exactly
 # as-is; we simply stop handing it an impossible input. Mirrors the sleeve_df.empty
 # guard above. Sleeve names and carrier tickers are both derived from the DB, so
 # neither can go stale. What the warning says reads the coverage record (#662): a
@@ -374,7 +385,8 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
         st.info("No investable sleeves with known prices. Check the securities table.")
     else:
         # Editable table: user adjusts Suggested $ per ticker
-        editor_cols = ["Ticker", "Sleeve", "Rationale", "Suggested $"]
+        # The amount second: a phone shows two or three columns before it scrolls.
+        editor_cols = ["Ticker", "Suggested $", "Sleeve", "Rationale"]
         edited_df = st.data_editor(
             orig_suggestions[editor_cols],
             column_config={
@@ -383,12 +395,13 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                 "Rationale": st.column_config.TextColumn(disabled=True),
                 "Suggested $": st.column_config.NumberColumn(
                     "Suggested $",
-                    format="$%.2f",
+                    format="dollar",
                     min_value=0.0,
                     step=0.01,
                 ),
             },
-            use_container_width=True,
+            height="content",
+            width="stretch",
             hide_index=True,
             key="contrib_editor",
         )
@@ -443,8 +456,9 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
             )
 
         st.caption(
-            "Edit the Suggested \\$ column to match actual broker fills before "
-            "executing. Suggested Shares recompute automatically from the edited amounts."
+            "Edit the Suggested \\$ column to match actual broker fills before logging: "
+            "the share counts below recompute automatically from the edited amounts. "
+            "Trades are dated today."
         )
 
         if st.button(
@@ -481,22 +495,17 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                     _dep_acct["name"],
                 )
 
-        st.caption(
-            "Trades are dated today and written to the Trade Log. "
-            "Edit the Suggested $ or Suggested Shares columns above to match "
-            "your actual broker fills before confirming."
-        )
-
         # ── Updated shares display ───────────────────────────────────────────
         with st.expander("Suggested Shares (recomputed from edited amounts)", expanded=True):
-            shares_display = edited_df[["Ticker", "Sleeve", "Suggested $", "Suggested Shares", "Price"]].copy()
+            shares_display = edited_df[["Ticker", "Suggested Shares", "Price", "Suggested $", "Sleeve"]].copy()
             st.dataframe(
                 shares_display,
-                use_container_width=True,
+                height="content",
+                width="stretch",
                 hide_index=True,
                 column_config={
-                    "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="$%.2f"),
-                    "Price":            st.column_config.NumberColumn("Price",            format="$%.2f"),
+                    "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="dollar"),
+                    "Price":            st.column_config.NumberColumn("Price",            format="dollar"),
                     "Suggested Shares": st.column_config.NumberColumn("Suggested Shares", format="%.4f"),
                 },
             )
@@ -527,7 +536,8 @@ if contrib_cash > 0 and not _unfunded and not _gap_note:
                 })
             st.dataframe(
                 pd.DataFrame(proj_rows),
-                use_container_width=True,
+                height="content",
+                width="stretch",
                 hide_index=True,
                 column_config={
                     "Current":   st.column_config.NumberColumn("Current",   format="%.1f%%"),
@@ -557,22 +567,17 @@ st.divider()
 
 st.subheader("Rebalancing Check")
 st.caption(
-    "Identify band-breach drift and correct it with new contributions. "
-    "Routine contributions go in the section above."
+    "Each sleeve's weight against its target and its band. A sleeve outside its band is "
+    "corrected with new cash."
 )
 
 with st.expander("Why this rebalancer is buy-only (tax-aware)", expanded=False):
     st.markdown(
-        "In a taxable account this tool rebalances with **new contributions** (buying "
-        "underweight sleeves) and deliberately does **not** suggest selling overweight "
-        "sleeves. Selling to correct a tolerance-band drift realizes capital gains, and "
-        "the tax cost of those gains typically exceeds the tracking error the trade would "
-        "fix. Overweight drift is instead closed over time by directing new cash and "
-        "dividends toward underweight sleeves; any active trimming is best done inside "
-        "tax-advantaged accounts (IRA/401k), where it triggers no current tax. The "
-        "buy-only design is a deliberate tax-aware choice, consistent with the "
-        "tax-drag and realized-gains discipline applied elsewhere in this "
-        "tracker."
+        "In a taxable account, selling an overweight sleeve realizes its gains: a certain "
+        "tax bill now, to correct a drift that may close by itself. So this page suggests "
+        "only buys. New cash and dividends go to the underweight sleeves, which closes an "
+        "overweight over time. Trimming is better done inside an IRA or a 401(k), where a "
+        "sale is not taxed."
     )
 
 drift_df = compute_drift(sleeve_weights, saa_targets, saa_bands)
@@ -594,7 +599,8 @@ display = display[["Sleeve", "Actual Weight", "Target Weight", "Band", "Drift", 
 
 st.dataframe(
     display,
-    use_container_width=True,
+    height="content",
+    width="stretch",
     hide_index=True,
     column_config={
         "Actual Weight": st.column_config.NumberColumn("Actual Weight", format="%.1f%%"),
@@ -632,96 +638,87 @@ else:
 if _cash_nav:
     st.caption(f"The SPAXX balance, the funding float (${spaxx_value:,.2f}), is {_cash_nav}. "
                "The sleeve weights and bands exclude cash.")
+else:
+    st.caption(f"Cash on hand is ${spaxx_value:,.2f}, in SPAXX. The sleeve weights and bands "
+               "exclude it.")
 
 # ── Band-breach buy suggestions ───────────────────────────────────────────────
+# Asked for only when a sleeve is outside its band. With every sleeve inside, the page
+# asked for an amount and then said there was nothing to spend it on.
 
-rebal_cash = st.number_input(
-    "Cash for corrective rebalancing ($)",
-    min_value=0.0,
-    value=0.0,
-    step=100.0,
-    key="rebal_cash",
-    help=(
-        f"Cash for band-breach correction only. "
-        f"Current SPAXX balance: ${spaxx_value:,.2f}"
-        f"{f', {_cash_nav}' if _cash_nav else ''}. "
-        "Routine contributions go in the section above."
-    ),
-)
-
-if rebal_cash > 0 and not _gap_note:
-    buy_df, _shortfall, _fully_filled = suggest_buys(
-        drift_df=drift_df,
-        portfolio_value=invested_value,
-        cash_to_deploy=float(rebal_cash),
-        ticker_to_sleeve=ticker_to_sleeve,
-        prices=prices,
-        coverage=_coverage,
+if n_outside:
+    rebal_cash = st.number_input(
+        "Cash for corrective rebalancing ($)",
+        min_value=0.0,
+        value=0.0,
+        step=100.0,
+        key="rebal_cash",
+        help=(
+            f"Current SPAXX balance: ${spaxx_value:,.2f}"
+            f"{f', {_cash_nav}' if _cash_nav else ''}. "
+            "Routine contributions go in the section above."
+        ),
     )
 
-    if buy_df.empty:
-        st.info("All sleeves within tolerance bands. No rebalancing required.")
+    if rebal_cash > 0 and not _gap_note:
+        buy_df, _shortfall, _fully_filled = suggest_buys(
+            drift_df=drift_df,
+            portfolio_value=invested_value,
+            cash_to_deploy=float(rebal_cash),
+            ticker_to_sleeve=ticker_to_sleeve,
+            prices=prices,
+            coverage=_coverage,
+        )
+
+        if buy_df.empty:
+            st.info("All sleeves within tolerance bands. No rebalancing required.")
+        else:
+            total_suggested = float(buy_df["Suggested $"].sum())
+            leftover        = float(rebal_cash) - total_suggested
+
+            st.dataframe(
+                buy_df,
+                height="content",
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "Price":            st.column_config.NumberColumn("Price",            format="dollar"),
+                    "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="dollar"),
+                    "Suggested Shares": st.column_config.NumberColumn("Suggested Shares", format="%.4f"),
+                },
+            )
+
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Total suggested", f"${total_suggested:,.2f}")
+            c2.metric("Cash input",       f"${rebal_cash:,.2f}")
+            c3.metric("Undeployed",       f"${leftover:,.2f}")
+
+            # What suggest_buys reports decides the sentence, never the amount left over:
+            # a caption read off the amount said "all band-breach shortfalls fully filled"
+            # over runs where the cash had run out. (The split adds to the cash to the
+            # cent, so nothing is left over in those runs.)
+
+            if _fully_filled and leftover > 0.01:
+                st.caption(
+                    f"${leftover:,.2f} undeployed: all band-breach shortfalls are fully filled. "
+                    "Hold remaining cash or add it to the most underweight sleeve manually."
+                )
+            elif _fully_filled is False:
+                # Always disclosed: in this branch the metrics row shows Undeployed $0.00,
+                # which on its own implies the job is done.
+                _unfilled = max(_shortfall - total_suggested, 0.0)
+                st.caption(escape_md(
+                    f"Cash exhausted before the breaches closed: this ${total_suggested:,.2f} "
+                    f"covers part of ${_shortfall:,.2f} in band-breach shortfalls, leaving "
+                    f"${_unfilled:,.2f} unfilled at this cash level. Suggestions above are "
+                    f"sized proportionally to each sleeve's shortfall."
+                ))
+            st.caption(
+                "Prices based on most recent close. Execute via your broker. "
+                "Shares may need to be rounded to whole numbers depending on your broker."
+            )
     else:
-        total_suggested = float(buy_df["Suggested $"].sum())
-        leftover        = float(rebal_cash) - total_suggested
-
-        st.dataframe(
-            buy_df,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Price":            st.column_config.NumberColumn("Price",            format="$%.2f"),
-                "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="$%.2f"),
-                "Suggested Shares": st.column_config.NumberColumn("Suggested Shares", format="%.4f"),
-            },
-        )
-
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Total suggested", f"${total_suggested:,.2f}")
-        c2.metric("Cash input",       f"${rebal_cash:,.2f}")
-        c3.metric("Undeployed",       f"${leftover:,.2f}")
-
-        # Undeployed cash means opposite things in the two allocation branches, and
-        # the old caption asserted the first for both: it read "all band-breach
-        # shortfalls fully filled" over PROPORTIONAL-branch runs, where the cash ran
-        # out and shortfalls demonstrably remain. Measured: ~14% of proportional runs
-        # leave rounding residue above the 0.01 threshold that fired it, the worst
-        # deploying $744 against $4,810 of shortfall while claiming it was all filled.
-        # Wrong in the direction that reads as reassurance to someone deciding whether
-        # to deploy more. Branch from what suggest_buys reports, never from the amount.
-
-        if _fully_filled and leftover > 0.01:
-            st.caption(
-                f"${leftover:,.2f} undeployed: all band-breach shortfalls are fully filled. "
-                "Hold remaining cash or add it to the most underweight sleeve manually."
-            )
-        elif _fully_filled is False:
-            # Always disclosed, not gated on leftover: in this branch the metrics row
-            # shows Undeployed ≈ $0.00, which on its own implies the job is done.
-            _unfilled = max(_shortfall - total_suggested, 0.0)
-            _residue = (
-                f" The ${leftover:,.2f} shown as undeployed is rounding from splitting "
-                "the cash across positions, not spare cash."
-                if leftover > 0.01 else ""
-            )
-            st.caption(
-                f"Cash exhausted before the breaches closed: this ${total_suggested:,.2f} "
-                f"covers part of ${_shortfall:,.2f} in band-breach shortfalls, leaving "
-                f"${_unfilled:,.2f} unfilled at this cash level. Suggestions above are "
-                f"sized proportionally to each sleeve's shortfall." + _residue
-            )
-        # A third cause — a sleeve dropped for having no priced ticker — is not named
-        # here because nothing can currently detect it (src/rebalance.py:137-138 drops
-        # it silently, and unlike suggest_contributions there is no sum invariant to
-        # fire). Naming a cause the page cannot distinguish is the defect being fixed;
-        # this gets its clause when that detection lands. Tracked on #192.
-
-        st.caption(
-            "Prices based on most recent close. Execute via your broker. "
-            "Shares may need to be rounded to whole numbers depending on your broker."
-        )
-else:
-    st.info("Enter a cash amount above to see band-breach buy suggestions.")
+        st.info("Enter a cash amount above to see band-breach buy suggestions.")
 
 with st.expander("Methodology", expanded=False):
     # Bands are RENDERED from asset_classes rather than described in prose. A
@@ -750,7 +747,8 @@ with st.expander("Methodology", expanded=False):
     st.dataframe(
         _band_tbl,
         hide_index=True,
-        use_container_width=True,
+        height="content",
+        width="stretch",
         column_config={
             "SAA target":     st.column_config.NumberColumn(format="%.2f%%"),
             "Tolerance band": st.column_config.NumberColumn(format="±%.0f%%"),
@@ -764,16 +762,13 @@ with st.expander("Methodology", expanded=False):
         "**Band-breach detection**: a sleeve is in breach if |actual weight − target "
         "weight| > tolerance band. Rebalancing buy suggestions in the Rebalancing Check "
         "section are sized to return the sleeve to its target weight, not to its band "
-        "edge. The Rebalancing Check table is read-only; execute suggested trades via "
-        "your broker.\n\n"
-        "**Editable suggestions**: the Suggested \\$ column in Deploy New Cash is "
-        "editable. After editing, the Total allocated / Difference reconciliation panel "
-        "updates immediately to flag any mismatch against the entered cash amount. "
-        "Suggested Shares recompute from the edited dollar amounts using current prices.\n\n"
-        "**Execute and Log mechanics**: clicking Execute and Log writes the "
-        "suggested (or edited) trades to the Trade Log via the same lot-tracking system "
-        "used for direct trade entry, with lot_source='Manual' to distinguish from DRIP "
-        "reinvestments (lot_source='drip') and inception buys (lot_source='initial')."
+        "edge.\n\n"
+        "**Editable suggestions**: after an edit in Deploy New Cash, Total allocated and "
+        "Difference show any mismatch with the cash entered, and the share counts recompute "
+        "at the latest close.\n\n"
+        "**Execute and Log**: writes the suggested or edited trades to the Trade Log as "
+        "manual entries, kept apart there from reinvested dividends and the opening "
+        "positions."
     )
 
 render_footer()

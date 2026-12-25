@@ -8,6 +8,8 @@ from collections import defaultdict
 from src.asof import as_of_banner
 from src.config import get_demo_banner_text, IS_DEMO
 from src.db import get_connection
+from src.prose_helpers import escape_md
+from src.sleeve_config import parent_display
 from src.ui_helpers import render_footer, render_page_header, require_portfolio_account
 render_page_header()
 require_portfolio_account("Security Research")
@@ -55,34 +57,40 @@ def load_research_data():
 
 def _safe_md(text):
     if text:
-        st.markdown(text.replace("$", r"\$"))
+        st.markdown(escape_md(text))
 
 
-def _er_str(er, display_override=None):
-    if display_override is not None:
-        return display_override
+def _er_str(er) -> str:
     return f"{er * 100:.2f}%" if er is not None else "—"
 
 
-def _savings_caption(bm_er, h_er):
-    if bm_er is None:
-        return None
-    h_val = h_er if h_er is not None else 0.0
-    bps = round((bm_er - h_val) * 10_000)
-    unit = "bp" if abs(bps) == 1 else "bps"      # "saves 1 bps" (audit item 9)
-    if bps == 0:
-        return "Holding matches benchmark"
-    elif bps > 0:
-        return f"Holding saves {bps} {unit} annually vs. benchmark"
-    else:
-        return f"Holding costs {abs(bps)} {unit} more than benchmark"
+def _savings_bps(bm_er, h_er) -> "int | None":
+    """What the fund's fee saves a year against its benchmark's, in basis points; below
+    zero when it costs more, and None when either fee is not on file."""
+    return None if bm_er is None or h_er is None else round((bm_er - h_er) * 10_000)
+
+
+def _against_benchmark(bm, h) -> str:
+    """"VOO (Vanguard S&P 500 ETF, 0.03%) against SPY (...): saves 6 bps a year."""
+    fund = f"**{h['ticker']}** ({h['name']}, {_er_str(h.get('expense_ratio'))})"
+    if bm is None:
+        return f"{fund}. No benchmark is set for it."
+    if bm["ticker"] == h["ticker"]:
+        return f"{fund} is its own benchmark."
+    bps = _savings_bps(bm.get("expense_ratio"), h.get("expense_ratio"))
+    unit = "bp" if bps in (1, -1) else "bps"      # "saves 1 bps" (audit item 9)
+    verdict = ("" if bps is None else ": the same fee" if bps == 0 else
+               f": saves {bps} {unit} a year" if bps > 0 else
+               f": costs {-bps} {unit} more a year")
+    return (f"{fund} against **{bm['ticker']}** ({bm['name']}, "
+            f"{_er_str(bm.get('expense_ratio'))}){verdict}.")
 
 
 def _pair_benchmarks_holdings(holdings, benchmarks, bm_ticker_str):
     """
     Pair each holding with its benchmark.
-    If a holding's ticker appears in the sleeve's benchmark_ticker string but has no
-    separate benchmark row (e.g. VNQ is both holding and benchmark), mark as self-benchmarked.
+    A holding whose ticker is in the sleeve's benchmark_ticker string, with no separate
+    benchmark row, is its own benchmark (VNQ is both).
     """
     # "VNQ (60%) + DBC (40%)": the tickers, without the weights. Split on "+" alone,
     # "VNQ (60%) " never matched "VNQ", so VNQ was paired with DBC and shown saving
@@ -94,7 +102,7 @@ def _pair_benchmarks_holdings(holdings, benchmarks, bm_ticker_str):
 
     for h in holdings:
         if h["ticker"] in sleeve_bm_tickers and h["ticker"] not in bm_by_ticker:
-            pairs.append({"benchmark": h, "holding": h, "self_bm": True})
+            pairs.append({"benchmark": h, "holding": h})
         else:
             explicit = next(
                 (b for b in benchmarks if b["ticker"] not in used),
@@ -102,29 +110,42 @@ def _pair_benchmarks_holdings(holdings, benchmarks, bm_ticker_str):
             )
             if explicit:
                 used.add(explicit["ticker"])
-            pairs.append({"benchmark": explicit, "holding": h, "self_bm": False})
+            pairs.append({"benchmark": explicit, "holding": h})
 
     return pairs
 
 
-def _comparison_df(bm, h, self_bm=False, show_type=False):
-    bm_ticker = bm["ticker"] if bm else "—"
-    bm_name   = bm["name"] if bm else "—"
-    bm_er     = _er_str(bm.get("expense_ratio") if bm else None)
+# What a sleeve of several funds calls each of them; any other fund goes by its ticker.
+_FUND_KIND = {"VNQ": "REITs", "PDBC": "Commodities"}
 
-    h_er_display = h.get("_er_display")
-    cols = {
-        "Benchmark":        [bm_ticker, bm_name, bm_er],
-        "Selected Holding": [h["ticker"], h["name"], _er_str(h.get("expense_ratio"), h_er_display)],
-    }
-    idx = ["Ticker", "Name", "Expense Ratio"]
 
-    if show_type:
-        cols["Benchmark"].append((bm.get("security_type") or "—") if bm else "—")
-        cols["Selected Holding"].append(h.get("security_type") or "—")
-        idx.append("Type")
+def _sleeve_label(sleeve: str, ticker: str, n: int) -> str:
+    """'Real Assets: REITs' for a fund of a sleeve that holds ``n`` of them, and the
+    sleeve's name alone when it holds one. The two kinds were typed for Real Assets and
+    printed by position, so any other sleeve with two funds was headed with them."""
+    return f"{sleeve}: {_FUND_KIND.get(ticker, ticker)}" if n > 1 else sleeve
 
-    return pd.DataFrame(cols, index=idx)
+
+def _fund_table(sleeve_data) -> pd.DataFrame:
+    """One row a fund: its sleeve and share of the SAA target, its fee, its benchmark's,
+    and what the difference saves."""
+    rows = []
+    for d in sleeve_data:
+        sleeve, pairs = d["sleeve"], d["pairs"]
+        for p in pairs:
+            bm, h = p["benchmark"], p["holding"]
+            bm_er = bm.get("expense_ratio") if bm else None
+            rows.append({
+                "Sleeve": _sleeve_label(sleeve["name"], h["ticker"], len(pairs)),
+                "Target": sleeve["target_weight"] / len(pairs) * 100,
+                "Fund": h["ticker"],
+                "Name": h["name"],
+                "Fee": h["expense_ratio"] * 100 if h.get("expense_ratio") is not None else None,
+                "Benchmark": bm["ticker"] if bm else "—",
+                "Its fee": bm_er * 100 if bm_er is not None else None,
+                "Saves (bps)": _savings_bps(bm_er, h.get("expense_ratio")),
+            })
+    return pd.DataFrame(rows)
 
 
 sleeves, secs = load_research_data()
@@ -157,7 +178,7 @@ for sleeve in sleeves:
     sid = sleeve["asset_class_id"]
     if sleeve["name"] == "Cash / SPAXX":
         bm = benchmarks_by_class[sid][0] if benchmarks_by_class[sid] else None
-        pairs = [{"benchmark": bm, "holding": SPAXX_HOLDING, "self_bm": False}]
+        pairs = [{"benchmark": bm, "holding": SPAXX_HOLDING}]
     else:
         pairs = _pair_benchmarks_holdings(
             holdings_by_class[sid],
@@ -182,17 +203,18 @@ for d in sleeve_data:
         bm_er = p["benchmark"].get("expense_ratio") if p["benchmark"] else None
         if h_er is not None:
             weighted_er += w_per * h_er
-        if bm_er is not None:
-            portfolio_savings_bps += w_per * (bm_er - (h_er or 0.0)) * 10_000
+        if h_er is not None and bm_er is not None:
+            portfolio_savings_bps += w_per * (bm_er - h_er) * 10_000
 
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
 # ── Header ─────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Security Research")
-    st.caption("Candidate ETFs by asset class: holdings vs. benchmarks")
+    st.caption("The fund held in each sleeve, the benchmark it is measured against, and why "
+               "it was chosen.")
     st.caption(as_of_banner())
     er_pct = weighted_er * 100
     _savings_250k = round(portfolio_savings_bps / 10_000 * 250_000)
@@ -205,17 +227,13 @@ with col:
 
     with st.expander("How to read this page", expanded=False):
         st.markdown(
-            "- **Benchmarks**: each sleeve benchmark is the SAA rationale's "
-            "attribution target, not always the cheapest passive option. SPY is the "
-            "US Large Core benchmark because it's the institutional standard for US "
-            "equity, even though VOO is the actual holding at one-third the fee. "
-            "Each benchmark is style-matched rather than the cap-weighted core, so "
-            "a factor tilt can read as *cheaper* than its benchmark here "
-            "(IDHQ vs IQLT, AVIV vs EFV, AVDV vs SCZ). The SAA rationales note that "
-            "the same tilt costs *more* than plain cap-weighted exposure (VEA at 0.03%). "
-            "Both are true: a tilt costs more than a plain index fund and less than "
-            "the standard fund for the same style. This page compares to the latter, "
-            "so selection measures implementation, not the premium.\n"
+            "- **Benchmarks**: each is the fund the sleeve's return is measured against, not "
+            "always the cheapest one. SPY is US Large Core's because it is the institutional "
+            "standard for US equity, though VOO is held at one-third the fee.\n"
+            "- **Tilts**: a tilt's benchmark has the same style, so a tilt can cost *less* "
+            "than its benchmark here (IDHQ against IQLT, AVIV against EFV, AVDV against SCZ) "
+            f"and *more* than a plain index fund (VEA at {_er_of('VEA')}), as the SAA "
+            "rationales say. Selection then measures the fund chosen, not the tilt.\n"
             # What the loop above computes (#427): it said "sleeve-weighted to reflect
             # actual portfolio allocations", and the weights are the SAA targets.
             "- **ER savings**: calculated as "
@@ -224,17 +242,13 @@ with col:
             "sleeve's holdings, not the portfolio's actual allocation. "
             # Derived from the same live values as the headline above, so the
             # example can never restale (it used to hardcode $436/yr / 17 bps).
-            f"The \\${_savings_250k:,}/yr figure at \\$250k uses full float precision; "
-            f"the {portfolio_savings_bps:.0f} bps display is rounded.\n"
-            "- **Featured Selections**: three holdings selected for analytical "
-            "differentiation, not performance. SPHQ is a deliberate methodology "
-            "bet (accruals screen). IEMG is a cost choice on a broader "
-            f"index ({_er_of('IEMG')} vs EEM's {_er_of('EEM')}, with the small caps EEM "
-            "leaves out). PDBC is a tax-structure decision: a regulated investment "
-            "company reporting on Form 1099, where DBC, on the same index, issues a K-1.\n"
-            "- **Comparison tables**: ticker, name, and expense ratio only. "
-            "Tracking difference, index methodology differences, and manager "
-            "rationale are in the rationale expanders below each holding."
+            f"The \\${_savings_250k:,}/yr figure at \\$250k is computed before the "
+            f"{portfolio_savings_bps:.0f} bps is rounded.\n"
+            "- **Featured Selections**: three funds that each show a different kind of "
+            "decision, not the best performers: a bet on method (SPHQ), a lower cost on a "
+            "broader index (IEMG), and a tax structure (PDBC).\n"
+            "- **Funds and Benchmarks**: the table compares fees. Differences in index, "
+            "method, and tracking are in each fund's rationale below it."
         )
 
     # ── Featured Selections ──────────────────────────────────────────────────────
@@ -244,7 +258,8 @@ with col:
     _featured_meta = {
         "SPHQ": {
             "bench":    "QUAL",
-            "headline": "Accruals screen filters accounting manipulation that QUAL misses.",
+            "headline": ("Adds an accruals screen, a check on earnings quality that QUAL's "
+                         "index does not make."),
         },
         # IEMG tracks MSCI Emerging Markets IMI (large, mid and small caps); EEM tracks
         # MSCI Emerging Markets (large and mid). The headline said "identical".
@@ -266,73 +281,40 @@ with col:
                          f"{_er_of('DBC')}."),
         },
     }
-    _sec_by_ticker = {s["ticker"]: s for s in secs}
+    for _col, (_ticker, _meta) in zip(st.columns(3), _featured_meta.items()):
+        with _col.container(border=True, height="stretch"):
+            st.markdown(f"**{_ticker}** instead of {_meta['bench']}")
+            st.write(_meta["headline"])
 
-    _fc1, _fc2, _fc3 = st.columns(3)
-    for _col, _ticker in zip([_fc1, _fc2, _fc3], ["SPHQ", "IEMG", "PDBC"]):
-        _meta  = _featured_meta[_ticker]
-        _sec   = _sec_by_ticker.get(_ticker, {})
-        _er    = _sec.get("expense_ratio")
-        _er_s  = f"{_er * 100:.2f}%" if _er is not None else "—"
-        with _col:
-            st.markdown(
-                f"**{_ticker}** <span style='color:#666;font-size:0.85rem'>vs {_meta['bench']}</span>",
-                unsafe_allow_html=True,
-            )
-            if _ticker == "PDBC":
-                st.caption("Most distinctive rationale")
-            st.caption(f"ER: {_er_s}")
-            st.caption(_meta["headline"])
-            if _sec.get("holding_rationale"):
-                with st.expander("Full rationale"):
-                    _safe_md(_sec["holding_rationale"])
+    # ── Every fund ──────────────────────────────────────────────────────────────
+    st.subheader("Funds and Benchmarks")
+    st.dataframe(
+        _fund_table(sleeve_data), hide_index=True, width="stretch", height="content",
+        column_config={
+            "Target": st.column_config.NumberColumn(
+                format="%.1f%%", help="The fund's share of the book: its sleeve's SAA target, "
+                                      "split equally when the sleeve holds more than one."),
+            "Fee": st.column_config.NumberColumn(format="%.2f%%", help="Expense ratio"),
+            "Its fee": st.column_config.NumberColumn(format="%.2f%%",
+                                                     help="The benchmark's expense ratio"),
+            "Saves (bps)": st.column_config.NumberColumn(
+                format="%d", help="Below zero, the fund costs more than its benchmark."),
+        })
 
-    st.divider()
-
-# ── Sleeve sections ─────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
-with col:
+    # ── Why each fund ───────────────────────────────────────────────────────────
+    st.subheader("Why Each Fund")
     current_parent = None
-
     for d in sleeve_data:
-        sleeve = d["sleeve"]
-        pairs  = d["pairs"]
-        pct    = round(sleeve["target_weight"] * 100, 1)
-        bm_str = sleeve["benchmark_ticker"] or "—"
-
+        sleeve, pairs = d["sleeve"], d["pairs"]
         if sleeve["parent_name"] != current_parent:
-            if current_parent is not None:
-                st.divider()
-            st.subheader(sleeve["parent_name"])
             current_parent = sleeve["parent_name"]
-
-        st.markdown(
-            f"##### {sleeve['name']} &nbsp;"
-            f"<span style='font-weight:400; font-size:0.875rem; color:#666'>"
-            f"{pct}% target &nbsp;·&nbsp; benchmark: {bm_str}</span>",
-            unsafe_allow_html=True,
-        )
-
-        is_cash = sleeve["name"] == "Cash / SPAXX"
-        for i, p in enumerate(pairs):
+            st.markdown(f"#### {parent_display(current_parent)}")
+        for p in pairs:
             bm, h = p["benchmark"], p["holding"]
-            if len(pairs) > 1:
-                st.caption(f"{'REITs (50% of sleeve)' if i == 0 else 'Commodities (50% of sleeve)'}")
-            df = _comparison_df(bm, h, self_bm=p["self_bm"], show_type=is_cash)
-            st.dataframe(df, width='stretch')
-
-            caption = _savings_caption(
-                bm.get("expense_ratio") if bm else None,
-                h.get("expense_ratio"),
-            )
-            if caption:
-                st.caption(f"· {caption}")
-
-            if h.get("holding_rationale"):
-                with st.expander(f"{h['ticker']} rationale"):
-                    _safe_md(h["holding_rationale"])
-
-        st.markdown("")
+            where = _sleeve_label(sleeve["name"], h["ticker"], len(pairs)).replace(": ", ", ")
+            with st.expander(f"{h['ticker']}: {where}"):
+                st.caption(escape_md(_against_benchmark(bm, h)))
+                _safe_md(h.get("holding_rationale"))
 
     st.divider()
     with st.expander("Methodology", expanded=False):
@@ -343,21 +325,10 @@ with col:
             # the targets were renormalized since, and nothing locked them (#608). A lock
             # taken before locks held the policy (#525) was given it on the day it was
             # recorded, and its cover says so (cache.policy_recorded_note).
-            "AUM from Morningstar. Sleeve target weights are the book's current SAA "
+            "a fund's net assets, where a rationale gives them, from its N-PORT filing "
+            "with the SEC. Sleeve target weights are the book's current SAA "
             "targets. Each quarter's lock holds the policy as it stood when that lock "
             "was taken, or, for a lock taken before locks held it, as it stood on the "
-            "day it was recorded, which that lock's cover states.\n\n"
-            "**ER savings**: calculated as "
-            "`Σ(holding_weight × (benchmark_ER − holding_ER)) × portfolio_size`, where "
-            "each holding's weight is its sleeve's SAA target split equally across the "
-            "sleeve's holdings, not the portfolio's actual exposure. "
-            # Derived live (see the identical note in the 'How to read this page'
-            # expander) — was hardcoded $436/yr / 17 bps, stale after reseeding.
-            f"The \\${_savings_250k:,}/yr figure at \\$250k uses full float precision; "
-            f"the {portfolio_savings_bps:.0f} bps summary is rounded.\n\n"
-            "**Benchmark selection**: each sleeve benchmark is the SAA "
-            "rationale's attribution target rather than the cheapest passive option "
-            "available. SPY benchmarks US Large Core because it's the institutional "
-            "standard for that exposure."
+            "day it was recorded, which that lock's cover states."
         )
     render_footer()

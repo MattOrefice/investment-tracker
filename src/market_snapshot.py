@@ -113,3 +113,16 @@ def rank_sectors(returns_df: pd.DataFrame, window: str) -> pd.DataFrame:
         "Sector": [SECTOR_ETFS[t] for t in col.index],
         window:   col.values,
     })
+
+
+def missing_sectors_note(ranked: pd.DataFrame) -> Optional[str]:
+    """The sectors a ranking leaves out because their funds had no price, or None. The
+    panel says it ranks the 11 funds, and one that could not be read dropped out unnamed."""
+    from src.prose_helpers import and_list
+    held = set(ranked["Ticker"])
+    out = [name for ticker, name in SECTOR_ETFS.items() if ticker not in held]
+    if not out:
+        return None
+    one = len(out) == 1
+    return (f"{and_list(out)} {'is' if one else 'are'} missing from this ranking: no price "
+            f"could be read for {'its fund' if one else 'their funds'}.")

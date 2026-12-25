@@ -1186,6 +1186,11 @@ def test_intl_tilt_disclosure_avantis_guards_against_korea_overreach():
             f"{fund}: the sector-tilt inflation must be tied to THIS window, not presented as structural"
         )
         assert "HML" in text and "RMW" in text, f"{fund}: HML/RMW joint-metric caveat required"
+        # French's Developed ex-US factors leave Israel out, as the Developed sleeve's own
+        # note says; these paragraphs said it was "spanned by the factors" (December 2026).
+        assert "spanned by the factors" not in text
+        israel = text[text.index("So does Israel"):]
+        assert "leave it out" in israel and "lands in the residual" in israel
     # The Israel weight is asymmetric across the two funds (≈4.5% AVDV vs ≈1% AVIV).
     avdv = next(s for s in _INTL_TILT_SLEEVES if s["fund"] == "AVDV")
     aviv = next(s for s in _INTL_TILT_SLEEVES if s["fund"] == "AVIV")
@@ -1202,7 +1207,7 @@ def test_intl_residual_reading_order_puts_skill_last():
                    "withholding", "long-short", "microcap", "stale"):
         assert needle in low, f"reading order missing {needle!r}"
     # The four numbered steps must appear in order, skill being step (4).
-    p1, p2, p3, p4 = (low.index(f"({n})") for n in (1, 2, 3, 4))
+    p1, p2, p3, p4 = (low.index(f"\n{n}. **") for n in (1, 2, 3, 4))
     assert p1 < p2 < p3 < p4, "reading-order steps are not in 1→2→3→4 order"
     assert low.index("sampling noise") < p2, "step (1) must be sampling noise"
     assert "skill" in low[p4:], "step (4) must be skill (last)"

@@ -9,7 +9,7 @@ import streamlit as st
 
 st.set_page_config(page_title="Macro Dashboard", layout="wide")
 
-from src import factor_regime, factor_valuation, macro, shiller
+from src import factor_regime, factor_valuation, fomc, macro, shiller
 from src.asof import _when, as_of_banner, format_long_date, today_et
 from src.config import IS_DEMO
 from src.macro import (
@@ -20,11 +20,15 @@ from src.macro import (
     interpret_hy_spread,
     interpret_nfci,
     interpret_us_vs_intl_spread,
+    window_start,
 )
-from src.market_snapshot import SECTOR_ETFS, WINDOWS, rank_sectors, trailing_returns
+from src.market_snapshot import (
+    SECTOR_ETFS, WINDOWS, missing_sectors_note, rank_sectors, trailing_returns,
+)
 from src.prices import get_prices
 from src.prose_helpers import cape_forty_sentence, cape_record_span, percentile_label
-from src.ui_helpers import render_footer, render_page_header
+from src.prose_helpers import percentile_ordinal as _ordinal
+from src.ui_helpers import figures_right, jump_links, render_footer, render_page_header
 render_page_header()
 
 
@@ -40,29 +44,14 @@ _C = {
 
 _CHART_H      = 280
 _CHART_H_CAPE = 320
+# Behind a label drawn on the plot, so the data under it does not run through the words.
+_LABEL_BG     = "rgba(250, 250, 250, 0.85)"
 
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 def _window_start(window: str) -> str:
-    t = date.fromisoformat(TODAY)
-    try:
-        if window == "5Y":
-            return t.replace(year=t.year - 5).isoformat()
-        if window == "10Y":
-            return t.replace(year=t.year - 10).isoformat()
-        if window == "20Y":
-            return t.replace(year=t.year - 20).isoformat()
-    except ValueError:
-        pass
-    return "1800-01-01"  # Max
-
-
-def _ordinal(n: float) -> str:
-    n = int(round(n))
-    if 11 <= (n % 100) <= 13:
-        return f"{n}th"
-    return f"{n}{['th','st','nd','rd','th'][min(n % 10, 4)]}"
+    return window_start(window, date.fromisoformat(TODAY))
 
 
 def _non_us_equity_pct() -> str:
@@ -136,9 +125,12 @@ def _pctile_scope_note(pct, window_label: str, series: pd.Series) -> None:
 
 
 def _apply_style(fig: go.Figure, height: int = _CHART_H) -> go.Figure:
+    # A label beside the plot needs a margin to sit in. With none, every median, ±1σ and
+    # target label on this page was drawn past the figure's edge, where nobody saw it.
+    beside = [a.text for a in fig.layout.annotations if a.x == 1 and a.xanchor == "left"]
     fig.update_layout(
         height=height,
-        margin=dict(l=0, r=0, t=8, b=0),
+        margin=dict(l=0, r=max((8 + 5.5 * len(t) for t in beside), default=0), t=8, b=0),
         paper_bgcolor="white",
         plot_bgcolor="#FAFAFA",
         font=dict(color="#333333", size=12),
@@ -193,8 +185,30 @@ def _add_current_annotation(fig: go.Figure, val: float, label: str) -> None:
         line_width=1.5,
         annotation_text=label,
         annotation_position="top left",
-        annotation_font_size=9,
+        annotation_font_size=10,
         annotation_font_color=_C["current"],
+        annotation_bgcolor=_LABEL_BG,
+    )
+
+
+def _add_reference_line(fig: go.Figure, y: float, label: str, *, dash: str = "dash",
+                        away_from: "float | None" = None, side: str = "right") -> None:
+    """A grey line at ``y`` with its label.
+
+    By default the label sits right of the plot, in the margin _apply_style leaves for it.
+    A label too long for a margin goes at the line's left end: with ``away_from`` (the
+    current reading, whose own label is above its line there), on the far side of the
+    line from it, so the two never share a row.
+    """
+    position = "right"
+    if away_from is not None or side == "left":
+        below = away_from is not None and away_from >= y
+        position = "bottom left" if below else "top left"
+    fig.add_hline(
+        y=y, line_dash=dash, line_color=_C["ref"], line_width=1,
+        annotation_text=label, annotation_position=position,
+        annotation_font_size=10, annotation_font_color="#6B6B6B",
+        annotation_bgcolor=None if position == "right" else _LABEL_BG,
     )
 
 
@@ -307,19 +321,36 @@ def _load_value_spread_series() -> pd.Series:
     return factor_valuation.build_value_spread_series()
 
 
+# The panels the table at the top lists, by the section each sits in.
+_GLANCE = {
+    "Growth": ("Real GDP growth", "Unemployment rate", "CFNAI diffusion index"),
+    "Inflation & Real Rates": ("Core CPI, 12-month", "10-year breakeven inflation",
+                               "10-year real yield (TIPS)"),
+    "Monetary Policy & Rate Volatility": ("10-year less 2-year yield", "Fed funds rate",
+                                          "10-year rate volatility"),
+    "Credit": ("Investment-grade spread", "High-yield spread", "CCC spread"),
+    "Financial Conditions": ("Chicago Fed NFCI",),
+    "Valuation": ("Shiller CAPE", "Trailing P/E", "Excess CAPE yield"),
+    "Cross-Asset Performance": ("US less international, 12-month", "Broad dollar index"),
+    "Factor Regime": ("Small less large, 12-month (SMB)", "Value less growth, 12-month (HML)",
+                      "Value spread (book-to-market)"),
+}
+
+
 # ── page ──────────────────────────────────────────────────────────────────────
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
 
-    st.markdown("## Macro Dashboard")
+    st.title("Macro Dashboard")
     st.caption(
         "Macro indicators across growth, inflation, monetary policy, credit, valuation, "
         "and cross-asset performance. They are reference data; positions follow the SAA."
     )
     st.caption(as_of_banner())
 
-    hdr_l, hdr_r = st.columns([3, 1])
+    # The refresh button is the personal book's: the demo gives its column to the text.
+    hdr_l, hdr_r = (st.container(), None) if IS_DEMO else st.columns([3, 1])
     def _header_note(credit_since: "str | None") -> str:
         credit = (f"Credit percentiles use the history FRED provides, which begins "
                   f"{credit_since}." if credit_since else
@@ -328,24 +359,27 @@ with col:
             f"Last updated: {_when(datetime.now().astimezone())}. "
             f"Data: FRED, and for CAPE {shiller.CREDIT}. "
             "Percentile basis varies by panel and is labeled on each. The "
-            "macro-indicator percentiles (growth, inflation, rates, the dollar) are window-relative, "
-            "and a panel's selector recomputes them against that window. The valuation "
-            "(CAPE/ECY full leg), factor-regime, value-spread, and financial-conditions "
-            f"percentiles are measured against full history. {credit}"
+            "macro-indicator percentiles (growth, inflation, rates, the dollar) are measured "
+            "against the window its selector picks, and the valuation, factor-regime, value-spread "
+            f"and financial-conditions percentiles against full history. {credit}"
         )
 
     with hdr_l:
         # A slot: credit's start is known only once the series load below (audit item 5).
         _hdr_note = st.empty()
         _hdr_note.caption(_header_note(None))
-    with hdr_r:
-        if not IS_DEMO and st.button("Force refresh", type="secondary",
-                     help="Bypass the cache and re-fetch macro data from FRED. "
-                          "CAPE and trailing P/E are committed inputs that only "
-                          "tools/refresh_market_data.py refreshes."):
-            macro.clear_macro_cache()
-            st.cache_data.clear()
-            st.rerun()
+    if not IS_DEMO and hdr_r.button(
+            "Force refresh", type="secondary",
+            help="Bypass the cache and re-fetch macro data from FRED. "
+                 "CAPE and trailing P/E are committed inputs that only "
+                 "tools/refresh_market_data.py refreshes."):
+        macro.clear_macro_cache()
+        st.cache_data.clear()
+        st.rerun()
+
+    jump_links("At a Glance", "Growth", "Inflation & Real Rates",
+               "Monetary Policy & Rate Volatility", "Credit", "Financial Conditions",
+               "Valuation", "Cross-Asset Performance", "Sector Leadership", "Factor Regime")
 
     st.divider()
 
@@ -457,8 +491,6 @@ with col:
     _shared_hy_bps = None
     if hy_oas is not None and not hy_oas.dropna().empty:
         _shared_hy_bps = float(hy_oas.dropna().iloc[-1]) * 100
-
-    st.caption("Gray shading on time-series charts marks NBER-dated recession periods.")
 
     # ═══════════════════════════════════════════════════════════════════════════
     # 1. REGIME CLASSIFIER
@@ -651,7 +683,8 @@ with col:
                         "This backtest uses hindsight-available data, so it is not a real-time signal."
                     )
         except Exception:
-            pass
+            logging.exception("the historical regime backtest failed")
+            st.caption("The historical regime backtest could not be computed.")
 
         with st.expander("Methodology", expanded=False):
             # The cuts as the classifier's rules, read from its constants (#606). Each
@@ -667,10 +700,45 @@ with col:
                 f"(3) Late-cycle when T10Y2Y < {macro.REGIME_CURVE_TRIGGER:.2f} or UNRATE < "
                 f"{macro.REGIME_UNRATE_TIGHT:.1f}%; "
                 "(4) Mid-cycle as the default. The full rules and threshold rationale are in "
-                "docs/regime_classifier.md. This is a rules-based heuristic, not a forecast or "
+                "[docs/regime_classifier.md](https://github.com/MattOrefice/investment-tracker/"
+                "blob/main/docs/regime_classifier.md). This is a rules-based heuristic, not a forecast or "
                 "trading signal. USREC is declared retroactively by the NBER and may lag actual "
                 "recession onset by 6–18 months."
             )
+
+    # ── At a glance: every panel's reading in one table ───────────────────────
+    # Drawn here with its rows waiting, so nothing below moves when they fill, and
+    # filled at the end of the page from what the panels printed.
+    st.markdown("### At a Glance")
+    _glance = {name: {"Indicator": name, "Latest": "…", "Percentile": "…",
+                      "Ranked within": "…", "As of": "…", "Section": section}
+               for section, names in _GLANCE.items() for name in names}
+    _glance_slot = st.empty()
+
+    def _draw_glance() -> None:
+        _table = pd.DataFrame(list(_glance.values()))
+        _glance_slot.dataframe(_table, hide_index=True, width="stretch", height="content",
+                               column_config=figures_right(_table))
+
+    def _reading(name: str, latest: str, pct: "float | None", within: str, on,
+                 daily: bool = False) -> None:
+        """A panel's row: what it printed, the percentile it printed and that
+        percentile's basis, and the date of the observation."""
+        _glance[name].update({
+            "Latest": latest,
+            "Percentile": _ordinal(pct) if pct is not None else "—",
+            "Ranked within": within.removeprefix("the ") if pct is not None else "—",
+            "As of": (f"{on:%b} {on.day}, {on.year}" if daily else
+                      f"Q{(on.month - 1) // 3 + 1} {on.year}" if name == "Real GDP growth"
+                      else f"{on:%b %Y}"),
+        })
+
+    _draw_glance()
+    st.caption(
+        "The latest reading on each panel below. The higher its percentile, the higher it "
+        "stands among the readings of the span beside it; a panel's window selector changes "
+        "its row. On the charts, gray shading marks NBER-dated recessions."
+    )
 
     st.divider()
 
@@ -692,11 +760,12 @@ with col:
         _gdp_q      = gdp_clean.index[-1]
         gdp_as_of   = f"Q{(_gdp_q.month - 1) // 3 + 1} {_gdp_q.year}"
 
-        gdp_window = st.radio(
+        _left, _right = st.columns(2)
+        gdp_window = _left.radio(
             "Window", ["10Y", "20Y", "Max"],
             index=1, key="gdp_window", horizontal=True,
         )
-        gdp_yaxis = st.radio(
+        gdp_yaxis = _right.radio(
             "Y-axis", ["Full series", "Excl. 2020 outliers"],
             index=1, key="gdp_yaxis", horizontal=True,
         )
@@ -707,8 +776,6 @@ with col:
         # selected is not the basis of the number, so the caption says what is.
         gdp_scope = (f"the {gdp_window} window" if not _gdp_pct.fell_back
                       else "the full series")
-        gdp_scope_short = (gdp_window if not _gdp_pct.fell_back
-                            else "full series")
         _pctile_scope_note(_gdp_pct, gdp_window, gdp_clean)
         gdp_data     = gdp_clean.loc[gdp_start:]
         _gdp_base = gdp_data[gdp_data.index.year != 2020] if gdp_yaxis == "Excl. 2020 outliers" else gdp_data
@@ -729,6 +796,8 @@ with col:
             fig_gdp.update_yaxes(range=_yr)
         st.plotly_chart(fig_gdp, width='stretch')
         st.metric("Real GDP Growth (QoQ ann.)", f"{current_gdp:.1f}%")
+        _reading("Real GDP growth", f"{current_gdp:.1f}%", gdp_pctile_w, gdp_scope,
+                 gdp_clean.index[-1])
         st.caption(
             f"As of {gdp_as_of} (quarterly release, 1-2 quarter lag) · "
             f"{_ordinal(gdp_pctile_w)} percentile of {gdp_scope}"
@@ -751,16 +820,16 @@ with col:
 
         ur_clean      = unrate.dropna()
         current_ur    = float(ur_clean.iloc[-1])
-        ur_since      = ur_clean.index[0].strftime("%b %Y")
         ur_1y_data    = ur_clean[ur_clean.index <= ONE_YR_AGO]
         ur_1y_ago     = float(ur_1y_data.iloc[-1]) if not ur_1y_data.empty else current_ur
         ur_chg        = (current_ur - ur_1y_ago) * 100
 
-        ur_window = st.radio(
+        _left, _right = st.columns(2)
+        ur_window = _left.radio(
             "Window", ["5Y", "10Y", "20Y", "Max"],
             index=1, key="ur_window", horizontal=True,
         )
-        ur_yaxis = st.radio(
+        ur_yaxis = _right.radio(
             "Y-axis", ["Full series", "Excl. 2020 spike"],
             index=0, key="ur_yaxis", horizontal=True,
         )
@@ -795,6 +864,8 @@ with col:
             fig_ur.update_yaxes(range=_yr)
         st.plotly_chart(fig_ur, width='stretch')
         st.metric("Unemployment Rate", f"{current_ur:.1f}%")
+        _reading("Unemployment rate", f"{current_ur:.1f}%", ur_pctile_w, ur_scope,
+                 ur_clean.index[-1])
         st.caption(
             f"{format_ur_delta(ur_chg)} · "
             f"{_ordinal(ur_pctile_w)} percentile of {ur_scope}"
@@ -874,14 +945,16 @@ with col:
             fig_cfnai.update_yaxes(range=_yr)
         st.plotly_chart(fig_cfnai, width='stretch')
         st.metric("CFNAIDIFF (PMI Proxy)", f"{sign_cfnai}{current_cfnai:.2f}")
+        _reading("CFNAI diffusion index", f"{sign_cfnai}{current_cfnai:.2f}",
+                 cfnai_pctile_w, cfnai_scope, cfnai_diff.dropna().index[-1])
         st.caption(
             f"As of {cfnai_as_of} (monthly, ~1-month lag) · "
             f"{_ordinal(cfnai_pctile_w)} percentile of {cfnai_scope}"
         )
 
         st.caption(
-            f"CFNAIDIFF (ISM PMI proxy; NAPM series unavailable on FRED) measures the breadth of "
-            f"economic indicators above vs. below trend. Zero is the neutral line; positive is expansionary. "
+            "CFNAIDIFF (ISM PMI proxy; NAPM series unavailable on FRED) measures the breadth of "
+            "economic indicators above vs. below trend. Zero is the neutral line; positive is expansionary. "
             + macro.cfnai_sentence(current_cfnai)
             + " FRED CFNAIDIFF."
         )
@@ -929,11 +1002,7 @@ with col:
             mode="lines", name="Core CPI YoY (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_cpi.add_hline(
-            y=2.0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=macro.INFLATION_TARGET_LINE,
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_cpi, 2.0, macro.INFLATION_TARGET_LINE, away_from=current_cpi)
         _add_current_annotation(
             fig_cpi, current_cpi,
             f"Current {current_cpi:.1f}% ({_ordinal(cpi_pctile_w)} pct, {cpi_scope_short})",
@@ -945,6 +1014,8 @@ with col:
             fig_cpi.update_yaxes(range=_yr)
         st.plotly_chart(fig_cpi, width='stretch')
         st.metric("Core CPI YoY", f"{current_cpi:.1f}%")
+        _reading("Core CPI, 12-month", f"{current_cpi:.1f}%", cpi_pctile_w, cpi_scope,
+                 core_cpi.dropna().index[-1])
         st.caption(
             f"As of {cpi_as_of} · "
             f"{_ordinal(cpi_pctile_w)} percentile of {cpi_scope}"
@@ -999,11 +1070,7 @@ with col:
             mode="lines", name="Breakeven (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_be.add_hline(
-            y=2.0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=macro.INFLATION_TARGET_LINE,
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_be, 2.0, macro.INFLATION_TARGET_LINE, away_from=current_be)
         _add_current_annotation(
             fig_be, current_be,
             f"Current {current_be:.2f}% ({_ordinal(be_pctile_w)} pct, {be_scope_short})",
@@ -1015,6 +1082,8 @@ with col:
             fig_be.update_yaxes(range=_yr)
         st.plotly_chart(fig_be, width='stretch')
         st.metric("10Y Breakeven Inflation", f"{current_be:.2f}%")
+        _reading("10-year breakeven inflation", f"{current_be:.2f}%", be_pctile_w, be_scope,
+                 be_clean.index[-1], daily=True)
         st.caption(
             f"As of {be_as_of} · {_ordinal(be_pctile_w)} percentile of {be_scope} "
             f"(data since {be_since})"
@@ -1066,12 +1135,8 @@ with col:
             mode="lines", name="Real 10Y (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_r10.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = zero real yield (ZIRP era)",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(
+            fig_r10, 0, "0 = zero real yield", away_from=current_real10y)
         _add_current_annotation(
             fig_r10, current_real10y,
             f"Current {current_real10y:+.2f}% ({_ordinal(real10y_pctile_w)} pct, {real10y_scope_short})",
@@ -1083,6 +1148,8 @@ with col:
             fig_r10.update_yaxes(range=_yr)
         st.plotly_chart(fig_r10, width='stretch')
         st.metric("Real 10Y Yield (TIPS)", f"{current_real10y:+.2f}%")
+        _reading("10-year real yield (TIPS)", f"{current_real10y:+.2f}%", real10y_pctile_w,
+                 real10y_scope, dfii10_clean.index[-1], daily=True)
         st.caption(
             f"As of {real10y_as_of} · {_ordinal(real10y_pctile_w)} percentile of {real10y_scope} "
             f"(data since {real10y_since})"
@@ -1136,12 +1203,8 @@ with col:
             mode="lines", name="10Y−2Y (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_yc.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = flat  |  above: normal  |  below: inverted",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(
+            fig_yc, 0, "0 = flat  |  above: normal  |  below: inverted", away_from=current_spread_bps)
         _add_current_annotation(
             fig_yc, current_spread_bps,
             f"Current {current_spread_bps:+.0f} bps ({_ordinal(yc_pctile_w)} pct, {yc_scope_short})",
@@ -1153,6 +1216,8 @@ with col:
             fig_yc.update_yaxes(range=_yr)
         st.plotly_chart(fig_yc, width='stretch')
         st.metric("10Y − 2Y Spread", f"{sign}{current_spread_bps:.0f} bps")
+        _reading("10-year less 2-year yield", f"{sign}{current_spread_bps:.0f} bps",
+                 yc_pctile_w, yc_scope, t10y2y.dropna().index[-1], daily=True)
         st.caption(
             f"{curve_state} · "
             f"{_ordinal(yc_pctile_w)} percentile of {yc_scope}"
@@ -1300,12 +1365,16 @@ with col:
             fig_ff.update_yaxes(range=_yr)
         st.plotly_chart(fig_ff, width='stretch')
         st.metric("Fed Funds Rate", f"{current_ff:.2f}%")
+        _reading("Fed funds rate", f"{current_ff:.2f}%", ff_pctile_w, ff_scope,
+                 dff.dropna().index[-1], daily=True)
         st.caption(
             f"{chg_sign}{ff_chg_bps:.0f} bps from {ff_1y_date} · "
             f"{_ordinal(ff_pctile_w)} percentile of {ff_scope}"
         )
 
-        st.caption(_ff_interpretation(current_ff, ff_chg_bps))
+        st.caption(" ".join(filter(None, (
+            _ff_interpretation(current_ff, ff_chg_bps),
+            macro.policy_path_sentence(_yc_2y, current_ff)))))
         st.divider()
     else:
         _panel_error("Effective Federal Funds Rate", _dff_err, "retry_ff")
@@ -1313,41 +1382,26 @@ with col:
 
     # ── FOMC Meeting Calendar ─────────────────────────────────────────────────
 
-    st.markdown("#### 2026 FOMC Meeting Calendar")
-    _fomc_data = {
-        "Date": [
-            "Jan 27–28, 2026",
-            "Mar 17–18, 2026",
-            "Apr 28–29, 2026",
-            "Jun 16–17, 2026",
-            "Jul 28–29, 2026",
-            "Sep 15–16, 2026",
-            "Oct 27–28, 2026",
-            "Dec 15–16, 2026",
-        ],
-        "Meeting Type": [
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-            "Two-day meeting",
-            "Two-day meeting (SEP release)",
-        ],
-    }
-    st.dataframe(
-        pd.DataFrame(_fomc_data),
-        hide_index=True,
-        use_container_width=True,
-    )
+    st.markdown("#### FOMC Meeting Calendar")
+    _fomc_today = date.fromisoformat(TODAY)
+    st.markdown(fomc.next_meeting_line(_fomc_today))
+    _fomc_ahead = fomc.upcoming(_fomc_today)
+    if _fomc_ahead:
+        st.dataframe(
+            pd.DataFrame({
+                "Meeting":   [fomc.date_range(m) for m in _fomc_ahead],
+                "Ends with": [fomc.agenda(m) for m in _fomc_ahead],
+            }),
+            hide_index=True,
+            height="content",
+            width="stretch",
+        )
     st.caption(
-        "The Federal Reserve sets FOMC meeting dates 12 months in advance. "
-        "SEP releases (Summary of Economic Projections, including the dot plot of FOMC members' "
-        "rate projections) occur four times per year at March, June, September, and December "
-        "meetings. The CME FedWatch Tool gives real-time market-implied probabilities of rate "
-        "changes at each meeting, derived from Fed Funds futures pricing. "
-        "Source: Federal Reserve Board (federalreserve.gov)."
+        "The economic projections include the dot plot, each participant's path for the "
+        "federal funds rate. Each date is tentative until the meeting before it confirms it. "
+        "Market-implied odds of a rate change at each meeting are on CME's "
+        "[FedWatch tool](https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html). "
+        f"Source: {fomc.SOURCE}, read {format_long_date(fomc.READ_ON)}."
     )
     st.divider()
 
@@ -1388,7 +1442,7 @@ with col:
         ))
         _add_current_annotation(
             fig_rv, current_rv_bp,
-            f"Current {current_rv_bp:.0f} bp ({_ordinal(rv_pctile_w)} pct, {rv_scope_short})",
+            f"Current {current_rv_bp:.0f} bps ({_ordinal(rv_pctile_w)} pct, {rv_scope_short})",
         )
         _apply_style(fig_rv)
         fig_rv.update_yaxes(title_text="Annualized vol (bp)")
@@ -1397,40 +1451,16 @@ with col:
             _yr[0] = max(0.0, _yr[0])
             fig_rv.update_yaxes(range=_yr)
         st.plotly_chart(fig_rv, width='stretch')
-        st.metric("Rate Volatility (10Y Realized)", f"{current_rv_bp:.0f} bp")
+        st.metric("Rate Volatility (10Y Realized)", f"{current_rv_bp:.0f} bps")
+        _reading("10-year rate volatility", f"{current_rv_bp:.0f} bps", rv_pctile_w, rv_scope,
+                 rate_vol_21.index[-1], daily=True)
         st.caption(
             f"As of {rv_as_of} · {_ordinal(rv_pctile_w)} percentile of {rv_scope}  \n"
             "Rolling 21-day stdev of daily DGS10 changes, annualized (×√252), in basis points. "
-            "MOVE Index proxy; VXTLT (CBOE TLT vol) is not available via the price cache."
+            "It stands in for the MOVE index, which has no free source."
         )
 
-        if rv_pctile_w > 70:
-            _rv_interp = (
-                f"Rate volatility at {current_rv_bp:.0f} bp (annualized) is elevated, at the "
-                f"{_ordinal(rv_pctile_w)} percentile of {rv_scope}. "
-                "Elevated rate vol compresses carry strategies, widens bid-ask spreads in credit, "
-                "and creates an environment where active duration management adds more value "
-                "than passive carry harvesting."
-            )
-        elif rv_pctile_w > 30:
-            _rv_interp = (
-                f"Rate volatility at {current_rv_bp:.0f} bp (annualized) is moderate, at the "
-                f"{_ordinal(rv_pctile_w)} percentile of {rv_scope}. "
-                "Moderate rate vol is consistent with a stable rate environment where "
-                "passive duration earns carry without significant mark-to-market risk."
-            )
-        else:
-            _rv_interp = (
-                f"Rate volatility at {current_rv_bp:.0f} bp (annualized) is low, at the "
-                f"{_ordinal(rv_pctile_w)} percentile of {rv_scope}. "
-                "Low rate vol compresses manager dispersion in fixed income; "
-                "passive duration harvesting is sufficient and active duration management "
-                "adds limited edge in this environment."
-            )
-        st.caption(
-            _rv_interp + " "
-            "This matters when evaluating active FI manager performance."
-        )
+        st.caption(macro.rate_vol_reading(current_rv_bp, rv_pctile_w, rv_scope))
         st.divider()
     else:
         if _dgs10_err:
@@ -1462,8 +1492,8 @@ with col:
             "HY OAS can be tight while CCC OAS is elevated because the HY index is dominated by "
             "BB and B issuers (roughly 85% of HY index weight). CCC names are only ~12–15% of HY "
             "weight, so distress concentrated in the tail can leave headline HY spreads compressed "
-            "while CCC widens. The dispersion between HY and CCC is itself a leading indicator: "
-            "rising CCC spreads typically precede broader HY weakening by 6–12 months."
+            "while CCC widens. The gap between the two is worth watching for that reason: stress "
+            "tends to show in the weakest issuers first."
         )
 
     # ── IG Credit Spreads ────────────────────────────────────────────────────
@@ -1493,12 +1523,7 @@ with col:
             mode="lines", name="IG OAS (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ig.add_hline(
-            y=ig_median_bps,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {ig_median_bps:.0f} bps",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_ig, ig_median_bps, f"Median {ig_median_bps:.0f} bps")
         _add_current_annotation(
             fig_ig, current_ig,
             f"Current {current_ig:.0f} bps ({_ordinal(ig_pctile_w)} pct, {ig_since}+)",
@@ -1512,6 +1537,8 @@ with col:
             fig_ig.update_yaxes(range=_yr)
         st.plotly_chart(fig_ig, width='stretch')
         st.metric("IG OAS", f"{current_ig:.0f} bps")
+        _reading("Investment-grade spread", f"{current_ig:.0f} bps", ig_pctile_w,
+                 f"since {ig_since}", ig_bps.index[-1], daily=True)
         st.caption(
             f"{_ordinal(ig_pctile_w)} percentile of available history (data from {ig_since})"
         )
@@ -1555,12 +1582,7 @@ with col:
             mode="lines", name="HY OAS (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_hy.add_hline(
-            y=hy_median_bps,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {hy_median_bps:.0f} bps",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_hy, hy_median_bps, f"Median {hy_median_bps:.0f} bps")
         _add_current_annotation(
             fig_hy, current_hy,
             f"Current {current_hy:.0f} bps ({_ordinal(hy_pctile_w)} pct, {hy_since}+)",
@@ -1574,6 +1596,8 @@ with col:
             fig_hy.update_yaxes(range=_yr)
         st.plotly_chart(fig_hy, width='stretch')
         st.metric("HY OAS", f"{current_hy:.0f} bps")
+        _reading("High-yield spread", f"{current_hy:.0f} bps", hy_pctile_w,
+                 f"since {hy_since}", hy_bps.index[-1], daily=True)
         st.caption(
             f"{_ordinal(hy_pctile_w)} percentile of available history "
             f"(data from {hy_since})"
@@ -1615,12 +1639,7 @@ with col:
             mode="lines", name="CCC OAS (bps)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ccc.add_hline(
-            y=ccc_median_bps,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {ccc_median_bps:.0f} bps",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_ccc, ccc_median_bps, f"Median {ccc_median_bps:.0f} bps")
         _add_current_annotation(
             fig_ccc, current_ccc,
             f"Current {current_ccc:.0f} bps ({_ordinal(ccc_pctile_w)} pct, {ccc_since}+)",
@@ -1634,6 +1653,8 @@ with col:
             fig_ccc.update_yaxes(range=_yr)
         st.plotly_chart(fig_ccc, width='stretch')
         st.metric("CCC OAS", f"{current_ccc:.0f} bps")
+        _reading("CCC spread", f"{current_ccc:.0f} bps", ccc_pctile_w,
+                 f"since {ccc_since}", ccc_bps.index[-1], daily=True)
         st.caption(
             f"{_ordinal(ccc_pctile_w)} percentile of available history (data from {ccc_since})"
         )
@@ -1672,12 +1693,8 @@ with col:
             mode="lines", name="NFCI",
             line=dict(color=_C["primary"], width=1.5),
         ))
-        fig_nfci.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = historical average  |  above: tighter  |  below: looser",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(
+            fig_nfci, 0, "0 = historical average  |  above: tighter  |  below: looser", away_from=current_nfci)
         _add_current_annotation(
             fig_nfci, current_nfci,
             f"Current {current_nfci:+.2f} ({_ordinal(nfci_pctile)} pct, full history)",
@@ -1689,6 +1706,8 @@ with col:
             fig_nfci.update_yaxes(range=_yr)
         st.plotly_chart(fig_nfci, width='stretch')
         st.metric("NFCI", f"{current_nfci:+.2f}")
+        _reading("Chicago Fed NFCI", f"{current_nfci:+.2f}", nfci_pctile,
+                 f"since {nfci_since}", nfci_clean.index[-1], daily=True)
         st.caption(
             f"As of {nfci_as_of} (weekly) · {_ordinal(nfci_pctile)} percentile vs full history "
             f"(data since {nfci_since})"
@@ -1771,24 +1790,11 @@ with col:
             mode="lines", name="CAPE",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_cape.add_hline(
-            y=cape_median,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {cape_median:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
-        fig_cape.add_hline(
-            y=cape_median + cape_std,
-            line_dash="dot", line_color=_C["ref"], line_width=1,
-            annotation_text=f"+1σ  {cape_median+cape_std:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
-        fig_cape.add_hline(
-            y=max(1.0, cape_median - cape_std),
-            line_dash="dot", line_color=_C["ref"], line_width=1,
-            annotation_text=f"-1σ  {cape_median-cape_std:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_cape, cape_median, f"Median {cape_median:.0f}×")
+        _add_reference_line(
+            fig_cape, cape_median + cape_std, f"+1σ  {cape_median+cape_std:.0f}×", dash="dot")
+        _add_reference_line(
+            fig_cape, max(1.0, cape_median - cape_std), f"-1σ  {cape_median-cape_std:.0f}×", dash="dot")
         _add_current_annotation(
             fig_cape, cape_val,
             f"Current {cape_val:.1f}× ({_ordinal(cape_pctile_w)} pct, {cape_scope_short}; "
@@ -1803,6 +1809,9 @@ with col:
         st.plotly_chart(fig_cape, width='stretch')
         st.metric(f"Shiller CAPE ({cape_last_date.strftime('%b %Y')}, {cape_read_short})",
                   f"{cape_val:.1f}×")
+        _reading("Shiller CAPE", f"{cape_val:.1f}×", cape_pctile_w,
+                 cape_scope if cape_window != "Max" else
+                 f"since {cape_record_span(cape_series)[0]}", cape_last_date)
         # The record's span and the earlier years at or above 40, from the committed
         # series (#401): the captions said "since 1881", "145-year" and "1999–2001",
         # where the file begins in 1871, spans 155 years, and last reached 40 before
@@ -1887,12 +1896,7 @@ with col:
             mode="lines", name="P/E (TTM)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ttm.add_hline(
-            y=ttm_median,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {ttm_median:.0f}×",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_ttm, ttm_median, f"Median {ttm_median:.0f}×")
         _add_current_annotation(
             fig_ttm, ttm_val,
             f"Current {ttm_val:.1f}× ({_ordinal(ttm_pctile_w)} pct, {ttm_scope_short})",
@@ -1904,6 +1908,9 @@ with col:
             fig_ttm.update_yaxes(range=_yr_ttm)
         st.plotly_chart(fig_ttm, width='stretch')
         st.metric("Trailing P/E (TTM)", f"{ttm_val:.1f}×")
+        _reading("Trailing P/E", f"{ttm_val:.1f}×", ttm_pctile_w,
+                 ttm_scope if _ttm_window != "Max" else
+                 f"since {ttm_series.dropna().index[0].year}", ttm_series.dropna().index[-1])
         # The full-history percentile ranks the reading within the committed series, so
         # its first year is the series' own (#545): the caption typed "since 1871", true
         # of data/trailing_pe.csv today and of nothing that holds it there.
@@ -1988,8 +1995,8 @@ with col:
             try:
                 _spx = get_prices(
                     PRICE_TICKER,
-                    (date.today() - timedelta(days=14)).isoformat(),
-                    date.today().isoformat(),
+                    (today_et() - timedelta(days=14)).isoformat(),
+                    TODAY,
                 )
                 _spx_price = float(_spx["close"].iloc[-1])
                 _spx_date  = str(_spx.index[-1])[:10]
@@ -2079,19 +2086,9 @@ with col:
             mode="lines", name="ECY (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_ecy.add_hline(
-            y=_ecy_median,
-            line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text=f"Median {_ecy_median:.1f}%",
-            annotation_position="right", annotation_font_size=10,
-        )
-        fig_ecy.add_hline(
-            y=0,
-            line_dash="dot", line_color="#CC4444", line_width=1,
-            annotation_text="0 = bonds match equities",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(fig_ecy, _ecy_median, f"Median {_ecy_median:.1f}%")
+        _add_reference_line(
+            fig_ecy, 0, "0 = bonds match equities", dash="dot", away_from=current_ecy)
         _add_current_annotation(
             fig_ecy, current_ecy,
             f"Current {current_ecy:.2f}% ({_ordinal(ecy_pctile_w)} pct, {ecy_scope_short})",
@@ -2103,6 +2100,9 @@ with col:
             fig_ecy.update_yaxes(range=_yr)
         st.plotly_chart(fig_ecy, width='stretch')
         st.metric("ECY", f"{current_ecy:.2f}%")
+        _reading("Excess CAPE yield", f"{current_ecy:.2f}%", ecy_pctile_w,
+                 ecy_scope if ecy_window != "Max" else f"since {ecy_since}",
+                 dfii10.dropna().index[-1], daily=True)
         st.caption(
             f"{_ordinal(ecy_pctile_w)} percentile of {ecy_scope} "
             f"(full history since {ecy_since}: {_ordinal(ecy_pctile)} pct)  \n"
@@ -2167,18 +2167,8 @@ with col:
             mode="lines", name="12M return spread (%)",
             line=dict(color=_C["primary"], width=2),
         ))
-        fig_us.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = parity",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
-        fig_us.add_hline(
-            y=mean_w,
-            line_dash="dot", line_color=_C["ref"], line_width=1,
-            annotation_text=f"{us_window} mean {mean_w:+.1f}%",
-            annotation_position="right", annotation_font_size=10,
-        )
+        _add_reference_line(fig_us, 0, "0 = parity", away_from=current_spread_pp)
+        _add_reference_line(fig_us, mean_w, f"{us_window} mean {mean_w:+.1f}%", dash="dot")
         _add_current_annotation(
             fig_us, current_spread_pp,
             f"Current {spread_sign}{current_spread_pp:.1f}%",
@@ -2201,6 +2191,8 @@ with col:
             "Trailing 12M return spread (US − International)",
             f"{spread_sign}{current_spread_pp:.1f}%",
         )
+        _reading("US less international, 12-month", f"{spread_sign}{current_spread_pp:.1f}%",
+                 None, "", spread12.index[-1], daily=True)
         st.caption(
             f"Rolling 12-month total return spread: SPY minus EFA. "
             f"Positive = US outperforming. {us_window} window mean: {mean_w:+.1f}%."
@@ -2221,7 +2213,6 @@ with col:
 
         dtwex_clean    = dtwexbgs.dropna()
         current_dtwex  = float(dtwex_clean.iloc[-1])
-        dtwex_as_of    = format_long_date(dtwex_clean.index[-1])
         dtwex_since    = dtwex_clean.index[0].strftime("%b %Y")
 
         dtwex_1y_chg   = macro.year_change_phrase(dtwex_clean, ONE_YR_AGO)
@@ -2260,6 +2251,8 @@ with col:
             fig_dtwex.update_yaxes(range=_yr)
         st.plotly_chart(fig_dtwex, width='stretch')
         st.metric("Broad USD Index (DTWEXBGS)", f"{current_dtwex:.1f}")
+        _reading("Broad dollar index", f"{current_dtwex:.1f}", dtwex_pctile_w, dtwex_scope,
+                 dtwex_clean.index[-1], daily=True)
         st.caption(
             (f"{dtwex_1y_chg} · " if dtwex_1y_chg else "")
             + f"{_ordinal(dtwex_pctile_w)} percentile of {dtwex_scope} "
@@ -2320,10 +2313,8 @@ with col:
                 x=(_asc[_sec_win] * 100).values,
                 y=_asc["Sector"].values,
                 orientation="h",
-                marker=dict(
-                    color=(_asc[_sec_win] * 100).values, colorscale="RdYlGn",
-                    cmid=0, colorbar=dict(title="%", thickness=12),
-                ),
+                marker_color=[_C["primary"] if v >= 0 else "#C0392B"
+                              for v in _asc[_sec_win].values],
                 text=[f"{v * 100:+.1f}%" for v in _asc[_sec_win].values],
                 textposition="auto",
                 hovertemplate="%{y}: %{x:+.2f}%<extra></extra>",
@@ -2339,6 +2330,9 @@ with col:
                 yaxis=dict(tickfont_size=11),
             )
             st.plotly_chart(_sec_fig, width="stretch", config={"displayModeBar": False})
+            _left_out = missing_sectors_note(_ranked)
+            if _left_out:
+                st.caption(_left_out)
 
             _best, _worst = _ranked.iloc[0], _ranked.iloc[-1]
             _b_col, _w_col = st.columns(2)
@@ -2402,12 +2396,7 @@ with col:
             line=dict(color=_C["current"], width=2),
             connectgaps=True,
         ))
-        fig.add_hline(
-            y=0, line_dash="dash", line_color=_C["ref"], line_width=1,
-            annotation_text="0 = factor flat over trailing year",
-            annotation_position="top left", annotation_font_size=9,
-            annotation_font_color="#888",
-        )
+        _add_reference_line(fig, 0, "0 = factor flat over trailing year", side="left")
         _apply_style(fig)
         fig.update_layout(
             showlegend=True,
@@ -2466,6 +2455,10 @@ with col:
             if etf_val is not None else None
         )
 
+        if ff_val is not None:
+            _reading("Small less large, 12-month (SMB)" if factor_name == "size" else
+                     "Value less growth, 12-month (HML)", f"{ff_val:+.1f}%", ff_pct,
+                     f"since {full_frame[ff_col].dropna().index.min():%b %Y}", ff_dt, daily=True)
         _mc1, _mc2 = st.columns(2)
         with _mc1:
             st.metric(ff_metric, f"{ff_val:+.1f}%" if ff_val is not None else "—",
@@ -2537,9 +2530,13 @@ with col:
         "growth portfolios); wider = value unusually cheap relative to growth. Source: "
         "Ken French BE/ME breakpoints, formed annually each June."
     )
+    from src.asof import MARKET_DATA_STALE_DAYS_BREAKPOINTS as _BEME_STALE
+    from src.factors import beme_frontier as _beme_frontier
+    _beme_stale = _ff_stale_note_fn("Book-to-market breakpoint", _beme_frontier(), _BEME_STALE)
+    if _beme_stale:
+        st.warning(_beme_stale)
     try:
-        with st.spinner("Loading value-spread data (Ken French BE/ME breakpoints)…"):
-            vspread = _load_value_spread_series()
+        vspread = _load_value_spread_series()
 
         if vspread is None or vspread.empty:
             st.info("Value-spread data unavailable: no breakpoint history.")
@@ -2555,11 +2552,7 @@ with col:
                 mode="lines", name="Value spread",
                 line=dict(color=_C["primary"], width=2),
             ))
-            fig_vs.add_hline(
-                y=_vs_median, line_dash="dash", line_color=_C["ref"], line_width=1,
-                annotation_text=f"Median {_vs_median:.2f}",
-                annotation_position="right", annotation_font_size=10,
-            )
+            _add_reference_line(fig_vs, _vs_median, f"Median {_vs_median:.2f}")
             _add_current_annotation(
                 fig_vs, _vs_cur,
                 f"Current {_vs_cur:.2f} ({_ordinal(_vs_pct)} pct)",
@@ -2572,6 +2565,8 @@ with col:
             st.plotly_chart(fig_vs, width="stretch")
 
             st.metric("Value spread (B/M, value vs growth)", f"{_vs_cur:.2f}")
+            _reading("Value spread (book-to-market)", f"{_vs_cur:.2f}", _vs_pct,
+                     f"since {vspread.index.min():%Y}", _vs_dt)
             st.caption(
                 f"{_ordinal(_vs_pct)} percentile of full history "
                 f"({vspread.index.min():%Y}–{vspread.index.max():%Y}); "
@@ -2651,6 +2646,13 @@ with col:
             "that can persist even when value has performed well recently. Size valuation "
             "is deliberately omitted, for the reasons stated beside the value-spread chart."
         )
+
+    # The table at the top, from the panels that read. One that could not says so there.
+    for _row in _glance.values():
+        if _row["Latest"] == "…":
+            _row.update({"Latest": "Unavailable", "Percentile": "—", "Ranked within": "—",
+                         "As of": "—"})
+    _draw_glance()
 
     st.divider()
 

@@ -44,6 +44,13 @@ def test_it_is_not_the_peak_to_trough_decline():
     assert ae.return_in_year(r) == pytest.approx(-0.34)
 
 
+def test_a_series_that_opens_with_a_fall_counts_it():
+    """The value it starts from is a peak too: 10% down and 2% back read as no drawdown."""
+    assert ae.max_drawdown(pd.Series([-0.10, 0.02])) == pytest.approx(-0.10)
+    assert ae.max_drawdown(pd.Series([0.10, -0.50, 0.20])) == pytest.approx(-0.50)
+    assert ae.max_drawdown(pd.Series([0.01, 0.02])) == 0.0
+
+
 # ── the sentence ──────────────────────────────────────────────────────────────
 
 def test_the_sentence_states_every_figure_in_the_order_given():

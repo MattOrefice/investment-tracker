@@ -502,18 +502,10 @@ def clear_macro_cache() -> int:
         return cur.rowcount
 
 
-def get_recession_periods(start_date: str, end_date: str) -> list:
-    """
-    Convert USREC monthly indicator into (start, end) date tuples for chart shading.
-    USREC = 1 during NBER-dated recessions, 0 otherwise.
-    """
-    return recession_periods(get_series("USREC", start_date="1945-01-01"),
-                             start_date, end_date)
-
-
 def recession_periods(usrec: pd.Series, start_date: str, end_date: str) -> list:
-    """get_recession_periods from a USREC series the caller already holds: the Macro
-    page loads USREC within its wait and must not fetch it a second time without one."""
+    """(start, end) dates of the recessions in a USREC series (1 in an NBER-dated recession,
+    0 otherwise), for a chart's shading. The caller holds the series: the Macro page loads
+    USREC within its wait and must not fetch it a second time without one."""
     window = usrec.loc[start_date:end_date].dropna()
 
     periods: list = []
@@ -535,6 +527,22 @@ def recession_periods(usrec: pd.Series, start_date: str, end_date: str) -> list:
 
 
 MAX_WINDOW_SENTINEL = "1800-01-01"
+
+
+def window_start(window: str, today: date) -> str:
+    """The first day of a chart's "5Y", "10Y" or "20Y" window; "Max" starts before any data.
+
+    On February 29 the day has no counterpart in most years, so the window starts on
+    February 28. The error that raised was caught and answered with "Max", so on a leap day
+    every window would have drawn the whole history.
+    """
+    years = {"5Y": 5, "10Y": 10, "20Y": 20}.get(window)
+    if years is None:
+        return MAX_WINDOW_SENTINEL
+    try:
+        return today.replace(year=today.year - years).isoformat()
+    except ValueError:
+        return today.replace(year=today.year - years, day=28).isoformat()
 
 
 def percentile(series: pd.Series, current_value: float) -> float | None:
@@ -740,40 +748,6 @@ def regime_explanation(label: str | None, t10y2y: float | None,
     return ""
 
 
-def get_regime_signals(as_of_date: str | None = None) -> dict:
-    """
-    Fetch the most-recent USREC, T10Y2Y, and UNRATE values as of as_of_date.
-    Returns a dict with keys: usrec, t10y2y, unrate, label (from classify_regime;
-    None when the signals present cannot support a verdict).
-    """
-    from datetime import date as _date
-    end = as_of_date or _date.today().isoformat()
-
-    def _latest(series_id: str, start: str) -> float | None:
-        try:
-            s = get_series(series_id, start_date=start)
-            s = s.dropna()
-            s = s.loc[:end]
-            if s.empty:
-                return None
-            return float(s.iloc[-1])
-        except Exception:
-            return None
-
-    usrec  = _latest("USREC",   "1945-01-01")
-    t10y2y = _latest("T10Y2Y",  "1976-06-01")
-    unrate = _latest("UNRATE",  "1948-01-01")
-
-    return {
-        "usrec":   usrec,
-        "t10y2y":  t10y2y,
-        "unrate":  unrate,
-        # Dead code (no callers as of 2026-08-17) but kept consistent: the docstring
-        # must not promise a label the classifier may decline to give.
-        "label":   classify_regime(usrec, t10y2y, unrate).label,
-    }
-
-
 def compute_ecy_real(cape: float, real10y_pct: float) -> float:
     """Excess CAPE Yield from the 10-year real yield itself (DFII10, the TIPS yield):
     ECY = 100 / CAPE − real 10Y. The Macro page reads DFII10 for its real-yield panel
@@ -782,23 +756,7 @@ def compute_ecy_real(cape: float, real10y_pct: float) -> float:
     return (100.0 / cape) - real10y_pct
 
 
-def compute_ecy(cape: float, t10y_pct: float, t10yie_pct: float) -> float:
-    """
-    Excess CAPE Yield: equity earnings yield minus 10-year real bond yield.
-    ECY = (100 / CAPE) − (T10Y% − T10YIE%)
-    Positive = equities yield more than real bonds (equities cheaper relative to bonds).
-    All inputs and output are in percent (e.g., 2.5 means 2.5%).
-    """
-    return (100.0 / cape) - (t10y_pct - t10yie_pct)
-
-
 # ── Interpretation thresholds ──────────────────────────────────────────────────
-
-# ECY (all in percent, same units as compute_ecy output) — legacy absolute thresholds kept for tests
-EXCESS_CAPE_RICH_THRESHOLD: float = -2.0   # deeply negative → bonds substantially outyield equities
-EXCESS_CAPE_RICH: float             =  0.0   # near parity → limited equity premium
-EXCESS_CAPE_FAIR: float             =  2.0   # low-to-moderate premium → fair range
-EXCESS_CAPE_CHEAP: float            =  4.0   # high premium → equities cheap vs bonds
 
 # ECY percentile thresholds (0.0–1.0) — used by interpret_excess_cape for regime branching
 ECY_EXTREME_LOW_PCT:  float = 0.10   # bottom decile → extreme compression
@@ -823,7 +781,10 @@ GDP_ABOVE_TREND: float = 3.5   # solidly above trend
 
 def interpret_excess_cape(value: float, percentile: float) -> str:
     """
-    Dynamic 1–2 sentence interpretation of the Excess CAPE Yield.
+    Dynamic 1–2 sentence interpretation of the Excess CAPE Yield. It says where the
+    reading stands and not what follows from it: "This historically precedes muted forward
+    equity returns" and "has historically signalled materially undervalued equity markets"
+    cited nothing, over a history that begins in 2003 (as CAPE's went, #627).
 
     Args:
         value:      ECY in percent (e.g. 0.48 means 0.48%).
@@ -835,14 +796,16 @@ def interpret_excess_cape(value: float, percentile: float) -> str:
         f"(units bug? if 0–100 scale, divide by 100 at call site)"
     )
     # An ordinal: "at the 0% percentile" read as a share, not a rank (audit item 9).
-    from src.prose_helpers import ordinal
-    pct_label = ordinal(percentile * 100)
+    from src.prose_helpers import percentile_ordinal
+    pct_label = percentile_ordinal(percentile * 100)
     if percentile < ECY_EXTREME_LOW_PCT:
+        # Below zero there is no premium to be thin: the CAPE yield is under the TIPS yield.
+        premium = ("equities yield less than TIPS on this measure" if value < 0 else
+                   "equities offer essentially no real-yield premium over bonds")
         return (
             f"ECY of {value:.2f}% is at extreme compression: at the {pct_label} percentile of "
-            "the Jan 2003+ history, equities offer essentially no real-yield premium over bonds. "
-            "This historically precedes muted forward equity returns; the Core Fixed Income and "
-            "TIPS sleeves are competitively priced relative to equities on a real-yield basis."
+            f"the Jan 2003+ history, {premium}. The Core Fixed Income and TIPS sleeves are "
+            "competitively priced relative to equities on a real-yield basis."
         )
     elif percentile < ECY_LOW_PCT:
         return (
@@ -859,16 +822,46 @@ def interpret_excess_cape(value: float, percentile: float) -> str:
     elif percentile < ECY_EXTREME_HIGH_PCT:
         return (
             f"ECY of {value:.2f}% is above average at the {pct_label} percentile, indicating "
-            "equities offer a meaningful real-yield premium over bonds. "
-            "The international developed and US Large Value sleeves, trading at a discount "
-            "to US CAPE, benefit most from wide ECY readings."
+            "equities offer a meaningful real-yield premium over bonds."
         )
     else:
         return (
             f"ECY of {value:.2f}% is unusually wide: at the {pct_label} percentile of the "
-            "Jan 2003+ history, equities offer a large real-yield premium over bonds. "
-            "This has historically signalled materially undervalued equity markets."
+            "Jan 2003+ history, equities offer a large real-yield premium over bonds."
         )
+
+
+# What a flat 10Y−2Y spread says. It read "implies bond markets expect short rates to
+# remain near current levels", which the spread does not measure: in December 2026 it
+# stood at +17 bps with the 2-year 71 bps above the fed funds rate (policy_path_sentence).
+_FLAT_CURVE = ("A flat curve pays little extra for lending for ten years rather than two, "
+               "which points to a thin term premium, lower policy rates expected further "
+               "out, or both.")
+
+
+def policy_path_sentence(two_year: "float | None", fed_funds: float) -> str:
+    """Where the 2-year Treasury sits against the fed funds rate, and what that gap points
+    to for the next two years; "" with no 2-year reading. Within 25 bps, one usual move,
+    it points to neither direction."""
+    if two_year is None:
+        return ""
+    gap = round((two_year - fed_funds) * 100)
+    head = f"The 2-year Treasury, at {two_year:.2f}%, is "
+    if abs(gap) <= 25:
+        return (head + f"within {abs(gap)} bps of it" if gap else head + "level with it") + (
+            ", so the market is pricing little change over the next two years on average.")
+    side, path = ("above", "higher") if gap > 0 else ("below", "lower")
+    return (head + f"{abs(gap)} bps {side} it, which points to a market expecting {path} policy "
+            "rates over the next two years.")
+
+
+# What an inversion has meant. It read "Persistent inversion has preceded each of the last
+# seven US recessions with a 12–18 month lead time", cited to nothing; the letter's range is
+# wider, and it counts a false signal.
+_INVERSION_RECORD = (
+    "An inversion came before every US recession in the six decades to 2018, by anywhere "
+    "from 6 to 24 months, and once came before none (San Francisco Fed, Economic Letter "
+    "2018-07).")
 
 
 def interpret_curve_spread(value_bps: float) -> str:
@@ -878,9 +871,7 @@ def interpret_curve_spread(value_bps: float) -> str:
     compressed", and -0.4 bps, printed "-0 bps", read "inverted"."""
     if f"{abs(value_bps):.0f}" == "0":
         return (
-            "The yield curve is flat at 0 bps: the 10Y−2Y spread is zero. A flat curve "
-            "reflects limited term premium and implies bond markets expect short rates to "
-            "remain near current levels."
+            f"The yield curve is flat at 0 bps: the 10Y−2Y spread is zero. {_FLAT_CURVE}"
         )
     if value_bps < CURVE_INVERTED:
         # The regime classifier counts an inversion only below its trigger (-25 bps), so
@@ -892,15 +883,12 @@ def interpret_curve_spread(value_bps: float) -> str:
         )
         return (
             f"The yield curve is inverted at {value_bps:+.0f} bps: short-term rates exceed long-term "
-            f"rates.{buffer} Persistent inversion has preceded each of the last seven US recessions with a "
-            "12–18 month lead time. Allocators watch the un-inversion (curve steepening back above "
-            "zero) as the signal that a cutting cycle is underway, not the inversion itself."
+            f"rates.{buffer} {_INVERSION_RECORD}"
         )
     elif value_bps < CURVE_FLAT:
         return (
             f"The yield curve is flat at {value_bps:+.0f} bps: the 10Y−2Y spread is positive but "
-            "compressed. A flat curve reflects limited term premium and implies bond markets expect "
-            "short rates to remain near current levels; it warrants monitoring for re-inversion."
+            f"compressed. {_FLAT_CURVE} A fall of {value_bps:.0f} bps would invert it."
         )
     elif value_bps < CURVE_NORMAL:
         return (
@@ -924,7 +912,7 @@ def interpret_hy_spread(value_bps: float) -> str:
     stress zone" and "recessionary levels" above 800 bps, each followed by a reading the
     grade carried. The panel's caption gives the spread's percentile within the history
     it holds."""
-    return f"HY spreads at {value_bps:.0f} bps."
+    return f"The high-yield spread over Treasuries is {value_bps:.0f} bps."
 
 
 def interpret_gdp_growth(value: float) -> str:
@@ -1053,16 +1041,15 @@ def interpret_real_10y(value: float) -> str:
         return "Real 10Y at 0.00% is at zero."
     if value > 1.5:
         return (
-            f"Real 10Y at {value:+.2f}% is well above zero, a structural shift from the ZIRP "
-            "era of 2010–2022. Positive real rates above 1.5% raise discount rates for "
+            f"Real 10Y at {value:+.2f}% is well above zero, a change from 2010–2022, when it "
+            "was mostly below 1%. Positive real rates above 1.5% raise discount rates for "
             "long-duration growth equities, support USD strength, and make TIPS attractive as "
             "a source of real yield with inflation protection."
         )
     if value > 0:
         return (
-            f"Real 10Y at {value:+.2f}% is modestly positive: above the ZIRP era but below the "
-            "threshold typically associated with broad rate-driven equity pressure. TIPS yield "
-            "at this level offers positive real return for the TIPS sleeve."
+            f"Real 10Y at {value:+.2f}% is modestly positive: the TIPS sleeve earns a small "
+            "return above inflation at this level."
         )
     return (
         f"Real 10Y at {value:+.2f}% is negative, consistent with financial repression or "
@@ -1072,11 +1059,26 @@ def interpret_real_10y(value: float) -> str:
     )
 
 
+def rate_vol_reading(annualized_bp: float, pctile: float, scope: str) -> str:
+    """The rate-volatility panel's reading: its grade against ``scope``, and what the
+    annualized figure means for a month. It went on to say what each grade does for
+    carry, bid-ask spreads and active managers, which this series does not measure."""
+    from src.prose_helpers import percentile_ordinal
+    level = "elevated" if pctile > 70 else "moderate" if pctile > 30 else "low"
+    return (f"Rate volatility at {annualized_bp:.0f} bps (annualized) is {level}, at the "
+            f"{percentile_ordinal(pctile)} percentile of {scope}. At that pace, one standard "
+            f"deviation of a month's move in the 10-year yield is about "
+            f"{annualized_bp / 12 ** 0.5:.0f} bps.")
+
+
 def credit_reading(series: str, current_bps: float, pctile: float, since: str,
                    hy_bps: "float | None" = None) -> str:
     """The IG or CCC OAS panel's reading of its percentile, graded against the history
     the panel holds and saying so (#424). Each called a bottom-quartile reading
-    "historically tight" against FRED's ICE BofA window, about three years. ``series``
+    "historically tight" against FRED's ICE BofA window, about three years. The grade says
+    what the spread pays against that window and no more: an IG spread of 97 bps read
+    "reflecting credit stress or risk-off positioning" because it was wide for the three
+    years FRED holds (December 2026). ``series``
     is "IG" or "CCC"; ``since`` is the month the panel's history starts; ``hy_bps`` is
     the HY spread, which an elevated CCC reading is set against when there is one."""
     span = f"its history since {since}"
@@ -1084,13 +1086,12 @@ def credit_reading(series: str, current_bps: float, pctile: float, since: str,
         head = (f"IG OAS at {current_bps:.0f} bps, the investment-grade corporate spread "
                 "over Treasuries, is")
         if pctile < 25:
-            return (f"{head} tight against {span}, reflecting strong demand for IG credit "
-                    "with low perceived default risk.")
+            return (f"{head} tight against {span}: investors are paid less for IG credit risk "
+                    "than in most of that short period.")
         if pctile < 60:
-            return (f"{head} near the median of {span}, consistent with a mid-cycle credit "
-                    "environment.")
-        return (f"{head} elevated against {span}, reflecting credit stress or risk-off "
-                "positioning even in higher-quality issuers.")
+            return f"{head} near the median of {span}."
+        return (f"{head} elevated against {span}: investors are paid more for IG credit risk "
+                "than in most of that short period.")
     head = f"CCC OAS at {current_bps:.0f} bps is"
     if pctile < 25:
         # "Tight CCC alongside tight BB indicates few idiosyncratic stress situations"
@@ -1098,14 +1099,12 @@ def credit_reading(series: str, current_bps: float, pctile: float, since: str,
         return (f"{head} tight against {span}: broad risk-on appetite is reaching into "
                 "distressed names.")
     if pctile < 60:
-        return (f"{head} near the median of {span}, a moderate credit environment with a "
-                "mix of distressed and recovering issuers.")
+        return f"{head} near the median of {span}."
     return (f"{head} elevated against {span}. "
             + (f"The CCC/HY spread differential is {current_bps - hy_bps:.0f} bps. "
                if hy_bps is not None else "")
-            + "CCC widening ahead of broad HY is a leading indicator of credit stress "
-            "concentrating in tail names; the IG and HY panels above complete the spread "
-            "stack.")
+            + "Stress tends to show in the weakest issuers first, so a widening gap between "
+            "CCC and the whole HY index is worth watching.")
 
 
 def year_change_phrase(series: pd.Series, year_ago: str) -> "str | None":

@@ -133,9 +133,9 @@ def unmapped_holdings(
     or the names of the NULL columns. Read it only with ``disposition``; see
     :class:`UnmappedCheck`.
 
-    build_location_register drops a row when EITHER column is empty
-    (``household.py:850``), so both are checked together; which one is missing is
-    returned because a reader fixing the wrong column learns nothing.
+    household.build_location_register drops a row when EITHER column is empty, so both
+    are checked together; which one is missing is returned because a reader fixing the
+    wrong column learns nothing.
 
     NEVER RAISES — ``app.py`` calls it unwrapped at import, and a check that
     crashes the app it exists to protect is the failure mode this whole item avoids.

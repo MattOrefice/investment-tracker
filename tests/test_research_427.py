@@ -102,7 +102,7 @@ def test_the_er_savings_note_says_target_weights_split_by_holding():
     strings = " ".join(n.value for n in ast.walk(tree)
                        if isinstance(n, ast.Constant) and isinstance(n.value, str))
     assert strings.count("each holding's weight is its sleeve's SAA target split equally "
-                         "across the sleeve's holdings") == 2
+                         "across the sleeve's holdings") == 1     # two copies until Dec 2026
     for gone in ("reflect actual portfolio allocations", "reflect actual portfolio exposure",
                  "Σ(sleeve_weight"):
         assert gone not in strings, gone
@@ -113,7 +113,7 @@ def test_the_loop_the_note_describes_splits_the_target_by_holding():
     target_weight over the sleeve's pair count."""
     source = (ROOT / "pages" / "8_Research.py").read_text(encoding="utf-8")
     assert 'w_per = d["sleeve"]["target_weight"] / n' in source
-    assert 'portfolio_savings_bps += w_per * (bm_er - (h_er or 0.0)) * 10_000' in source
+    assert 'portfolio_savings_bps += w_per * (bm_er - h_er) * 10_000' in source
 
 
 # ── correlations ──────────────────────────────────────────────────────────────

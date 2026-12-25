@@ -99,3 +99,14 @@ def test_macros_last_updated_line_names_new_york_time(tmp_path, monkeypatch):
     stamp = line.split(". ")[0].removeprefix("Last updated: ")
     assert stamp.endswith(" ET") and " at " in stamp and "UTC" not in stamp, line
     assert stamp.split(" at ")[0] == asof.format_long_date(asof.today_et()), line
+
+
+def test_no_page_asks_the_server_for_todays_date():
+    """The demo's server keeps UTC, so from 8 PM Eastern its date.today() is tomorrow. Nine
+    pages asked it: that evening they would value a dividend a day before its ex-date, and
+    read a different day from Performance, which asks for New York's (December 2026)."""
+    asks = [f"{path.name}:{n}" for path in sorted((ROOT / "pages").glob("*.py"))
+            for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+            if ".today()" in line.split("#")[0]]
+    # Performance's docstring names date.today() to say it is not used.
+    assert [a for a in asks if not a.startswith("2_Performance.py")] == []

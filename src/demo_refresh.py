@@ -397,7 +397,6 @@ def _fetch_one(ticker: str, last: str, today: str) -> "Optional[tuple[str, str]]
 
 def _attempt(now: datetime) -> RefreshState:
     import src.db as db
-    from src import prices
     from src.holdings import committed_price_frontier
 
     today = now.astimezone(_NY).date().isoformat()

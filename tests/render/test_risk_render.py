@@ -34,7 +34,7 @@ def test_risk_page_title_present(risk_app: AppTest) -> None:
     titles = " ".join(t.value for t in risk_app.title)
     subheaders = " ".join(s.value for s in risk_app.subheader)
     assert "Risk" in (titles + subheaders + all_text)
-    assert "Factor decomposition" in subheaders
+    assert "Factor Decomposition" in subheaders
 
 
 def test_how_to_read_expander_present(risk_app: AppTest) -> None:
@@ -67,7 +67,7 @@ def test_scenario_section_present(risk_app: AppTest) -> None:
     """The Phase 2 scenario stress-test section header must render below the
     decomposition (in BOTH the decomposition and empty-state branches)."""
     subheaders = " ".join(s.value for s in risk_app.subheader)
-    assert "Scenario stress test" in subheaders, (
+    assert "Scenario Stress Test" in subheaders, (
         f"Scenario stress-test section header missing. Subheaders: {subheaders}"
     )
 
@@ -88,7 +88,7 @@ def _all_text(app: AppTest) -> str:
 def test_risk_contribution_section_present(risk_app: AppTest) -> None:
     """The Phase 3 risk-contribution section header must render (both branches)."""
     subheaders = " ".join(s.value for s in risk_app.subheader)
-    assert "Risk contribution" in subheaders, (
+    assert "Risk Contribution" in subheaders, (
         f"Risk-contribution section header missing. Subheaders: {subheaders}"
     )
 
@@ -96,7 +96,7 @@ def test_risk_contribution_section_present(risk_app: AppTest) -> None:
 def test_all_three_sections_present(risk_app: AppTest) -> None:
     """All THREE Risk page sections must render in order without exception."""
     subheaders = [s.value for s in risk_app.subheader]
-    for needed in ("Factor decomposition", "Scenario stress test", "Risk contribution"):
+    for needed in ("Factor Decomposition", "Scenario Stress Test", "Risk Contribution"):
         assert needed in subheaders, f"Section '{needed}' missing. Got: {subheaders}"
 
 
@@ -224,3 +224,18 @@ def test_both_short_render_both_empty_states(monkeypatch):
     assert not any("Policy / SAA volatility" in str(m.label) for m in at.metric)
     infos = " ".join(str(i.value) for i in at.info)
     assert "40" in infos, f"risk contribution's empty state must state ITS n (40): {infos}"
+
+
+def test_the_scenarios_open_with_their_comparison(risk_app: AppTest) -> None:
+    """The five cards came before the table that compares them, two screens below the
+    heading. The table leads and says what each scenario moves; the workings follow it."""
+    table = next((d.value for d in risk_app.dataframe if "What moves" in d.value.columns), None)
+    if table is None:
+        pytest.skip("history too short: the scenarios are not shown")
+    assert len(table) == 5
+    assert table.loc["2022-style regime (hedge inverts)", "What moves"] == (
+        "Rates +200bps, Equity -20%")
+    built = next(e for e in risk_app.expander if e.label == "How each estimate is built")
+    assert len(built.markdown) == 5
+    for block, (name, row) in zip(built.markdown, table.iterrows()):
+        assert block.value.startswith(f"**{name}**") and row["Estimated impact"] in block.value

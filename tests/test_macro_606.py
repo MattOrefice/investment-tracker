@@ -31,7 +31,7 @@ def test_the_hy_cuts_are_gone_with_their_grades():
     for name in ("HY_SPREAD_TIGHT", "HY_SPREAD_NORMAL", "HY_SPREAD_WIDE",
                  "HY_SPREAD_RECESSIONARY"):
         assert not hasattr(macro, name), name
-    assert macro.interpret_hy_spread(340.4) == "HY spreads at 340 bps."
+    assert macro.interpret_hy_spread(340.4) == "The high-yield spread over Treasuries is 340 bps."
 
 
 def test_ccc_tight_makes_no_claim_about_bb():

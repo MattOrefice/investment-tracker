@@ -31,8 +31,9 @@ def test_avdv_names_the_filing_by_its_date(research):
     assert "verified at the position level" not in research
 
 
-def test_both_er_savings_notes_say_what_the_page_computes(research):
+def test_the_er_savings_note_says_what_the_page_computes(research):
+    """Stated once since December 2026: the page's two expanders each carried it."""
     assert research.count("where each holding's weight is its sleeve's SAA target split "
-                          "equally across the sleeve's holdings, not the portfolio's actual") == 2
+                          "equally across the sleeve's holdings, not the portfolio's actual") == 1
     assert "sleeve-weighted to reflect actual portfolio" not in research
     assert "{{" not in research

@@ -1,5 +1,5 @@
-"""The four cuts #544 made to the suite's time on GitHub's runner, and the one file it
-kept out of the checkout (decided by the owner on October 14, 2026).
+"""The four cuts #544 made to the suite's time on GitHub's runner (decided by the owner
+on October 14, 2026).
 
 #544 measured the CI step at 786 s and named what made its slowest tests slow. Four cuts:
 
@@ -9,10 +9,10 @@ kept out of the checkout (decided by the owner on October 14, 2026).
   * the two real PDF builds make no network calls;
   * tests/test_locked_figures_golden.py's tests share their renders.
 
-And the suite writes the BE/ME breakpoints to a temporary copy, never to
-data/cache/ff_beme_breakpoints.csv in the checkout, the one file parallel runs would
-share. Undoing a cut fails nothing else, since each only made a test faster, so each
-is pinned here.
+Undoing a cut fails nothing else, since each only made a test faster, so each is pinned
+here. #544 also kept the suite from writing the BE/ME breakpoints file, the one file
+parallel runs would share; nothing but tools/refresh_market_data.py writes it now
+(tests/test_market_data_immutability.py).
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 import src.macro as macro
-from tests.conftest import BEME_CACHE_IN_CHECKOUT, FRED_TEST_WAIT
+from tests.conftest import FRED_TEST_WAIT
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -114,14 +114,3 @@ def test_the_golden_tests_share_their_renders():
         assert _params(rel, name) == ["reworded"], name
         assert _calls(rel, name, "render_book") == 0, name
     assert _calls(rel, "reworded", "render_book") == 1
-
-
-def test_the_suite_writes_the_beme_breakpoints_to_a_temporary_copy():
-    import src.factors as factors
-    cache = Path(factors._BEME_CACHE).resolve()
-    assert cache != BEME_CACHE_IN_CHECKOUT.resolve()
-    assert ROOT.resolve() not in cache.parents, cache
-    # The page subprocess in tests/test_imports.py, which the session's redirect does
-    # not reach, sets its own.
-    script = _function("tests/test_imports.py", "_page_importable_offline")
-    assert "_factors._BEME_CACHE = pathlib.Path(" in ast.unparse(script)

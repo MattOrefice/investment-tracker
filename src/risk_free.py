@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import date
-from typing import NamedTuple, Optional
+from typing import NamedTuple
 
 import pandas as pd
 

@@ -45,7 +45,7 @@ def _targets() -> "dict[str, float]":
         rows = conn.execute("SELECT name, target_weight, parent_id IS NULL FROM asset_classes"
                             ).fetchall()
     out: "dict[str, float]" = {}
-    for name, weight, is_parent in sorted(rows, key=lambda r: -r[2]):  # parents first
+    for name, weight, _is_parent in sorted(rows, key=lambda r: -r[2]):  # parents first
         out[name] = float(weight or 0.0)
     return out
 
@@ -87,8 +87,9 @@ def cash_phrase() -> str:
     """The operational cash share of the portfolio, as the SAA page's own caption
     measures it (sleeve_weights_with_coverage's cash_weight_of_total), with the close it
     is measured at."""
+    from src.asof import today_et
     from src.holdings import committed_price_frontier, sleeve_weights_with_coverage
-    frame, _coverage = sleeve_weights_with_coverage(date.today().isoformat())
+    frame, _coverage = sleeve_weights_with_coverage(today_et().isoformat())
     share = frame.attrs.get("cash_weight_of_total") if not frame.empty else None
     if share is None:
         return "a share this page could not measure"

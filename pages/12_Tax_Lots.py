@@ -29,10 +29,13 @@ from src.harvest import (
 )
 from src.personal_profile import load_federal_tax, load_tax_residence
 from src.holdings import dividend_income, spaxx_modeled_income
-from src.prices import get_prices
+from src.prices import get_prices, total_return_series
+from src.prose_helpers import escape_md
 from src.config import get_demo_banner_text, IS_DEMO
-from src.ui_helpers import demo_portfolio_phrase, render_footer, render_page_header
+from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
+                            table_height, to_cents, wide_page)
 render_page_header()
+wide_page()
 
 
 TODAY = today_et().isoformat()   # New York's date, as every rendered date is (#443)
@@ -54,7 +57,7 @@ def _get_replacement_price(ticker: str, as_of: str) -> float | None:
     try:
         p = get_prices(ticker, look_back, as_of)
         if not p.empty:
-            series = p["adj_close"].fillna(p["close"]).dropna()
+            series = total_return_series(p).dropna()
             return float(series.iloc[-1]) if not series.empty else None
     except Exception:
         pass
@@ -95,25 +98,21 @@ st.caption(as_of_banner())
 
 with st.expander("How to read this page", expanded=False):
     st.markdown(
-        "- **Top metrics**: total cost basis (sum of acquisition prices), total market "
-        "value (current), and unrealized G/L split into short-term (held ≤365 days, taxed "
-        "at ordinary income rates) and long-term (held >365 days, taxed at LTCG rates).\n"
+        "- **Top metrics**: what the lots cost, what they are worth, and the unrealized "
+        "gain or loss, split into short-term (held a year or less, taxed at ordinary "
+        "income rates) and long-term (held longer, taxed at the lower capital-gains "
+        "rates).\n"
         "- **Harvest Candidate Pool**: the total unrealized loss on lots whose loss is "
         f"more than \\${HARVEST_MATERIALITY_THRESHOLD:.0f} each, the floor below which "
         "round-trip transaction costs typically exceed the benefit. \\$0.00 means no "
         "lot's loss is above it.\n"
-        "- **DRIP reinvestments**: dividend reinvestments are persisted as separate lot "
-        "rows with lot_source='drip', using the payment-date closing price as cost basis "
-        "to match Fidelity DRIP execution. Toggle the filter at top to include or exclude "
-        "DRIP lots from the detail table.\n"
-        "- **Days to LT filter**: surfaces ST lots approaching the 365-day LT conversion "
-        "threshold. Useful for tax-aware harvesting and rebalancing: selling an ST lot "
-        "two days before LT conversion has very different tax treatment than waiting "
-        "three days.\n"
-        "- **Sleeve Summary**: aggregates lot-level detail to sleeve level, showing how "
-        "many lots compose each sleeve and the unrealized gain composition. Helps identify "
-        "which sleeves have accumulated the largest unrealized gain exposure "
-        "(highest rebalancing-cost friction)."
+        "- **DRIP reinvestments**: each reinvested dividend is a lot of its own, with the "
+        "payment-date closing price as cost basis, as Fidelity executes it. The filter "
+        "leaves these lots in or out of every figure on the page.\n"
+        "- **Days until long-term**: finds short-term lots about to qualify. Selling one "
+        "two days early is taxed at ordinary rates; three days later it is not.\n"
+        "- **Sleeve Summary**: the same lots by sleeve, which shows where the largest "
+        "unrealized gains, and so the most expensive sales, are."
     )
 
 # Scope (#362): every taxable account. A lot in an IRA, a workplace plan or an HSA
@@ -137,8 +136,7 @@ lots = _load_lots(TODAY)
 
 if lots.empty:
     st.info(
-        "No lot data available. Seed trades via `src/seed_paper_trades.py` "
-        "or record a trade on the Trade Log page."
+        "No lots yet. Record a trade on the Trade Log page and its lot appears here."
     )
     render_footer()
     st.stop()
@@ -153,8 +151,7 @@ _DRIP_TOGGLE_HELP = (
 )
 
 # ── DRIP visibility toggle ────────────────────────────────────────────────────
-
-st.subheader("Filters")
+# Above the tiles, since it changes every figure on the page.
 
 show_drip = st.toggle(
     "Show DRIP reinvestments",
@@ -193,18 +190,18 @@ with c3:
 _gl_cents = round(metrics["unrealized_gl_total"] * 100)
 _st_cents = round(metrics["unrealized_st_net"] * 100)
 with c4:
-    st.metric("ST Unrealized G/L", _fmt_signed_dollar(_st_cents / 100))
+    st.metric("Short-Term G/L", _fmt_signed_dollar(_st_cents / 100))
 with c5:
-    st.metric("LT Unrealized G/L", _fmt_signed_dollar((_gl_cents - _st_cents) / 100))
+    st.metric("Long-Term G/L", _fmt_signed_dollar((_gl_cents - _st_cents) / 100))
 with c6:
     if harvest_n == 0:
         st.metric("Harvest Candidate Pool", "$0.00")
-        st.caption("No material harvest candidates")
+        st.caption(f"No lot with a loss above ${HARVEST_MATERIALITY_THRESHOLD:.0f}")
     else:
         st.metric("Harvest Candidate Pool", _fmt_dollar(abs(harvest_pool)))
         st.caption(
-            f"n={harvest_n} material {lot_count_label(harvest_n).split()[1]} "
-            f"(threshold: ${HARVEST_MATERIALITY_THRESHOLD:.0f}/lot)"
+            f"{lot_count_label(harvest_n)} with a loss above "
+            f"${HARVEST_MATERIALITY_THRESHOLD:.0f}"
         )
 
 # The Performance page's current value adds two lines this page's lots do not hold
@@ -228,10 +225,9 @@ if _adds:
         f"{' and '.join(_adds)}. Unrealized G/L is the same on both pages."
     )
 
-st.divider()
+# ── Lots: the filters, then the table ─────────────────────────────────────────
 
-# ── Filter controls ───────────────────────────────────────────────────────────
-
+st.subheader("Lots")
 fc1, fc2, fc3, fc4 = st.columns(4)
 
 all_sleeves = sorted(display_lots["sleeve"].unique().tolist())
@@ -263,23 +259,23 @@ with fc3:
 with fc4:
     if st_lot_count == 0:
         st.number_input(
-            "Days to LT ≤ (ST lots)",
+            "Days until long-term, at most",
             min_value=0,
             max_value=366,
             value=366,
             step=5,
             disabled=True,
-            help="No short-term lots in inventory. The filter activates when lots within 1 year of purchase exist.",
+            help="Every lot is long-term, so there is nothing to filter.",
         )
         days_to_lt_max = 366
     else:
         days_to_lt_max = st.number_input(
-            "Days to LT ≤ (ST lots)",
+            "Days until long-term, at most",
             min_value=0,
             max_value=366,
             value=366,
             step=5,
-            help="Show ST lots within this many days of long-term qualification. Set to 366 to show all.",
+            help="Shows the short-term lots within this many days of qualifying as long-term. 366 shows all.",
         )
 
 # Apply filters — sleeve filter starts from display_lots (respects DRIP toggle)
@@ -300,17 +296,14 @@ if days_to_lt_max < 366:
     st_mask = filtered["tax_status"] == "ST"
     filtered = filtered[~st_mask | (filtered["days_to_lt"] <= days_to_lt_max)]
 
-st.divider()
-
 # ── Lot detail table ──────────────────────────────────────────────────────────
-
-n_filtered = len(filtered)
-_drip_suffix = "" if show_drip else " (DRIP hidden)"
-st.subheader(f"Lot Detail: {lot_count_label(n_filtered)}{_drip_suffix}")
 
 if filtered.empty:
     st.info("No lots match the current filter combination.")
 else:
+    st.caption((f"All {lot_count_label(len(lots))}" if len(filtered) == len(lots) else
+                f"{len(filtered)} of {lot_count_label(len(lots))}")
+               + ("" if show_drip else ", with DRIP reinvestments left out") + ".")
     # Build display DataFrame sorted by ticker → purchase date
     display = filtered.sort_values(["ticker", "trade_date"]).copy()
 
@@ -322,6 +315,8 @@ else:
 
     # Lot source: title-case for display
     display["lot_source_display"] = display["lot_source"].str.title()
+    # A fraction in the data; the column prints a percentage.
+    display["unrealized_gl_pct"] = display["unrealized_gl_pct"] * 100
     display["account_display"] = display["account_id"].map(_account_names)
 
     display_cols = {
@@ -346,25 +341,29 @@ else:
 
     st.dataframe(
         table,
-        use_container_width=True,
+        height=table_height(len(table)),
+        width="stretch",
         hide_index=True,
+        # One account's name on every row says nothing the line at the top does not.
+        column_order=[c for c in table.columns
+                      if c != "Account" or display["account_id"].nunique() > 1],
         column_config={
             "Purchase Date":    st.column_config.DateColumn("Purchase Date"),
             "Days Held":        st.column_config.NumberColumn("Days Held", format="%d"),
             "Shares":           st.column_config.NumberColumn("Shares", format="%.6f"),
             "Cost Basis/Share": st.column_config.NumberColumn(
-                "Cost Basis/Share", format="$%.2f"
+                "Cost Basis/Share", format="dollar"
             ),
-            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="$%.2f"),
-            "Current Price":    st.column_config.NumberColumn("Current Price", format="$%.2f"),
-            "Market Value":     st.column_config.NumberColumn("Market Value", format="$%.2f"),
+            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="dollar"),
+            "Current Price":    st.column_config.NumberColumn("Current Price", format="dollar"),
+            "Market Value":     st.column_config.NumberColumn("Market Value", format="dollar"),
             "Unrealized G/L":   st.column_config.NumberColumn(
-                "Unrealized G/L", format="$%.2f"
+                "Unrealized G/L", format="dollar"
             ),
             "Unrealized G/L %": st.column_config.NumberColumn(
                 "Unrealized G/L %", format="%.1f%%"
             ),
-            "Days to LT":       st.column_config.TextColumn("Days to LT"),
+            "Days to LT":       st.column_config.TextColumn("Days to LT", alignment="right"),
             "Tax Status":       st.column_config.TextColumn("Tax Status"),
             "Lot Source":       st.column_config.TextColumn("Lot Source"),
         },
@@ -380,11 +379,6 @@ st.divider()
 _federal = load_federal_tax(IS_DEMO)
 _residence = load_tax_residence(IS_DEMO)
 _rates = harvest_rates(_federal, _residence)
-
-
-def escape_md(text: str) -> str:
-    """A "$" in profile text would open Streamlit Markdown's math mode."""
-    return str(text).replace("$", "\\$")
 
 
 if _rates["problem"]:
@@ -446,7 +440,8 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
 
         st.dataframe(
             pd.DataFrame(rows),
-            use_container_width=True,
+            height=table_height(len(rows)),
+            width="stretch",
             hide_index=True,
             column_config={
                 "Account":               st.column_config.TextColumn("Account"),
@@ -454,9 +449,9 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
                 "Sleeve":                st.column_config.TextColumn("Sleeve"),
                 "Tax Status":            st.column_config.TextColumn("Tax Status"),
                 "Shares":                st.column_config.NumberColumn("Shares", format="%.6f"),
-                "Unrealized Loss":       st.column_config.NumberColumn("Unrealized Loss", format="$%.2f"),
+                "Unrealized Loss":       st.column_config.NumberColumn("Unrealized Loss", format="dollar"),
                 "Unrealized Loss %":     st.column_config.NumberColumn("Unrealized Loss %", format="%.1f%%"),
-                "Est. Tax Benefit":      st.column_config.NumberColumn("Est. Tax Benefit", format="$%.2f"),
+                "Est. Tax Benefit":      st.column_config.NumberColumn("Est. Tax Benefit", format="dollar"),
                 "Suggested Replacement": st.column_config.TextColumn("Suggested Replacement"),
                 "Wash Sale Window":      st.column_config.TextColumn("Wash Sale Window"),
             },
@@ -490,20 +485,20 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
                         f"Replace with **{repl}** to maintain {sleeve} exposure. "
                         f"*{note}*"
                     )
-                st.markdown(
+                st.markdown(escape_md(
                     f"**{ticker}:** Sell **{shares:,.6f} shares** at **${price:.2f}/share** "
                     f"to realize a **${loss:,.2f}** capital loss. "
                     + repl_clause
                     + f" Do not repurchase {ticker} or substantially identical securities "
                     f"between **{ws_s}** and **{ws_e}**."
-                )
+                ))
             else:
-                st.markdown(
+                st.markdown(escape_md(
                     f"**{ticker}:** Sell **{shares:,.6f} shares** at **${price:.2f}/share** "
                     f"to realize a **${loss:,.2f}** capital loss. "
                     f"No clean replacement available. {note} "
                     f"Do not repurchase {ticker} within 30 days before or after the sale."
-                )
+                ))
 
 st.divider()
 
@@ -511,8 +506,7 @@ st.divider()
 
 st.subheader("Sleeve Summary")
 st.caption(
-    "Tax-lot exposure aggregated by SAA sleeve, showing lot count, "
-    "cost basis vs market value, and ST vs LT gain composition."
+    "The lots above by SAA sleeve: their cost, their value, and the gain or loss in them."
 )
 
 rollup = get_sleeve_rollup(filtered)
@@ -521,8 +515,11 @@ if rollup.empty:
     st.info("No sleeve data to aggregate.")
 else:
     st.dataframe(
-        rollup,
-        use_container_width=True,
+        # A fraction in the data; the column prints a percentage.
+        to_cents(rollup.assign(**{"Unrealized G/L %": rollup["Unrealized G/L %"] * 100}),
+                 "ST Gain", "LT Gain", "Unrealized Loss"),
+        height="content",
+        width="stretch",
         hide_index=True,
         column_config={
             "Sleeve":           st.column_config.TextColumn("Sleeve"),
@@ -533,13 +530,13 @@ else:
                     "DRIP reinvestment creates a separate lot for cost-basis tracking."
                 ),
             ),
-            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="$%.2f"),
-            "Market Value":     st.column_config.NumberColumn("Market Value", format="$%.2f"),
-            "Unrealized G/L":   st.column_config.NumberColumn("Unrealized G/L", format="$%.2f"),
+            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="dollar"),
+            "Market Value":     st.column_config.NumberColumn("Market Value", format="dollar"),
+            "Unrealized G/L":   st.column_config.NumberColumn("Unrealized G/L", format="dollar"),
             "Unrealized G/L %": st.column_config.NumberColumn("Unrealized G/L %", format="%.1f%%"),
-            "ST Gain":          st.column_config.NumberColumn("ST Gain", format="$%.2f"),
-            "LT Gain":          st.column_config.NumberColumn("LT Gain", format="$%.2f"),
-            "Unrealized Loss":  st.column_config.NumberColumn("Unrealized Loss", format="$%.2f"),
+            "ST Gain":          st.column_config.NumberColumn("Short-Term Gains", format="dollar"),
+            "LT Gain":          st.column_config.NumberColumn("Long-Term Gains", format="dollar"),
+            "Unrealized Loss":  st.column_config.NumberColumn("Losses", format="dollar"),
         },
     )
 
@@ -547,11 +544,11 @@ else:
     total_mv_rollup = rollup["Market Value"].sum()
     total_mv_lots = filtered["market_value"].sum()
     if abs(total_mv_rollup - total_mv_lots) > 0.01:
-        st.warning(
+        st.warning(escape_md(
             f"Sleeve roll-up total (${total_mv_rollup:,.2f}) differs from "
             f"lot-level total (${total_mv_lots:,.2f}) by more than $0.01. "
             "Check for data integrity issues."
-        )
+        ))
 
 if _rates["problem"]:
     _rates_method = (
@@ -565,8 +562,8 @@ else:
         _st_local = f" plus {escape_md(_rates['where'])}'s state and local ordinary rates"
         _lt_local = f" plus {escape_md(_rates['where'])}'s state and local gains rates"
         _local = (
-            f"The state and local rates are the tax residence's, read from the same "
-            f"profile as Liquidity and Asset Location: "
+            "The state and local rates are the tax residence's, read from the same "
+            "profile as Liquidity and Asset Location: "
             + "; ".join(f"{escape_md(j['name'])} {j['ordinary_rate'] * 100:g}% ordinary and "
                         f"{j['gains_rate'] * 100:g}% on gains ({escape_md(j['source'])}, "
                         f"{escape_md(j['source_date'])})"
@@ -596,15 +593,17 @@ with st.expander("Methodology", expanded=False):
         "**Capital loss offset hierarchy**: capital losses offset capital gains first "
         "(ST losses against ST gains, LT against LT, then cross-character), then up to "
         "$3,000 of ordinary income per year, with excess carried forward indefinitely.\n\n"
-        "**Wash sale rule**: IRC § 1091 prohibits repurchase of the security or "
-        "substantially identical securities within 30 days before or after the loss sale.\n\n"
+        "**Wash sale rule**: a loss is disallowed when the same security, or a "
+        "substantially identical one, is bought within 30 days before or after the loss sale "
+        "(IRC § 1091). The loss is added to the cost of the shares bought.\n\n"
         "**Cost basis convention for DRIP lots**: DRIP reinvestments are persisted as "
         "separate lot rows using the payment-date closing price as cost basis, matching "
-        "Fidelity DRIP execution. Holding period begins on the payment date; long-term "
-        "qualification requires holding more than 365 calendar days (day 366+).\n\n"
-        "**What is not modeled**: state and local taxes. Replacement security "
-        "suggestions are educational only; consult a tax advisor before executing "
-        "trades."
+        "Fidelity DRIP execution.\n\n"
+        "**Holding period**: it starts the day after a lot is bought, or after a DRIP lot's "
+        "payment date, and the lot is long-term once it has been held for more than one "
+        "calendar year (IRC § 1222).\n\n"
+        "**Replacement suggestions** are educational only; consult a tax advisor before "
+        "trading on them."
     )
 
 render_footer()

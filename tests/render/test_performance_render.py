@@ -6,6 +6,8 @@ symptom of the Phase 8p duplicate-price-index bug ($30 current value, 0% TWR).
 """
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -95,7 +97,7 @@ def test_quarterly_snapshot_renders_when_quarter_reportable(performance_app: App
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
     markdowns = [m.value for m in performance_app.markdown]
-    assert any("Quarterly report:" in m and "(locked)" in m for m in markdowns), (
+    assert any("Quarterly Report:" in m and "(locked)" in m for m in markdowns), (
         f"Section 1a '(locked)' quarterly header missing — demo path regressed. "
         f"Markdown headers: {[m for m in markdowns if 'Quarterly' in m]}"
     )
@@ -235,14 +237,13 @@ def test_reconciliation_no_latex_artifacts(performance_app: AppTest) -> None:
     """
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    captions = [c.value for c in performance_app.caption]
-    recon = next((c for c in captions if "Reconciliation" in c), None)
-    assert recon is not None, "Reconciliation paragraph not found in page captions"
-    assert "\\$" in recon, (
-        f"Reconciliation caption lacks escaped dollar signs (\\$). "
-        f"Unescaped $ will trigger Streamlit LaTeX mode and corrupt bold amounts. "
-        f"Caption starts: {recon[:120]}"
-    )
+    recon = next((e for e in performance_app.expander if e.label.startswith("Reconciliation")),
+                 None)
+    assert recon is not None, "the reconciliation expander is not on the page"
+    texts = [e.value for e in list(recon.markdown) + list(recon.caption)]
+    assert any("\\$" in t for t in texts), texts
+    bare = [t for t in texts if re.search(r"(?<!\\)\$", t)]
+    assert not bare, f"an unescaped $ would start Streamlit's LaTeX mode: {bare}"
 
 
 def test_naive_benchmark_radio_has_two_options(performance_app: AppTest) -> None:
@@ -393,10 +394,10 @@ def test_reconciliation_no_yahoo_finance(performance_app: AppTest) -> None:
     """Reconciliation caption must not mention Yahoo Finance. Pinned: Phase 39."""
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    captions = [c.value for c in performance_app.caption]
-    recon = next((c for c in captions if "Reconciliation" in c), None)
-    if recon is None:
-        pytest.skip("Reconciliation caption not found — skipped in empty-DB mode")
+    recon = " ".join(e.value for box in performance_app.expander
+                     if box.label.startswith("Reconciliation")
+                     for e in list(box.markdown) + list(box.caption))
+    assert recon, "premise: the reconciliation renders"
     assert "Yahoo Finance" not in recon, (
         f"Reconciliation caption still mentions Yahoo Finance — Phase 39 regression (Item 3). "
         f"Caption starts: {recon[:120]}"

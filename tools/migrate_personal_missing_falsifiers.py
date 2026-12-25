@@ -94,6 +94,7 @@ LATER = {
     'VOO': {
         '0ef8bbdd732c4fb214936f36a65eae8f164eab12bcc5d1dc421207ce663a3199',  # seed at fc0a9ca, 2026-09-27
         '620a453c2d28015d62ec4a49790cd972e72af4ba352896586a6948a0b9e9a505',  # seed at e1674e5, 2026-09-28
+        'c5cd72d1f88d23e6f8d2524298c2992d68811c2b0b1b87201d1df1cc6c4f1730',  # step 7's text, 2026-12-24
     },
     'VTV': {
         '460db0e8a22c5bad920d88fc87f62a732d700233b76210f07c31a637f7713359',  # seed at fc0a9ca, 2026-09-27

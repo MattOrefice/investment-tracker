@@ -7,7 +7,7 @@ import pandas as pd
 
 st.set_page_config(page_title="Benchmark Attribution", layout="wide")
 
-from src.asof import as_of_banner, data_vintage, format_long_date
+from src.asof import as_of_banner, data_vintage, format_long_date, today_et
 from src.attribution import benchmark_gap_notice, brinson_fachler_period, price_gap_notice
 from src.benchmarks import blended_rule_note
 from src.cache import valuation_basis
@@ -26,8 +26,8 @@ from src.factors import (
     sig_marker,
 )
 from src.reports import build_bf_cross_reference, not_computed_sentence
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account)
+from src.ui_helpers import (demo_portfolio_phrase, figures_right, loading_column,
+                            render_footer, render_page_header, require_portfolio_account)
 render_page_header()
 require_portfolio_account("Benchmark Attribution")
 
@@ -35,7 +35,7 @@ require_portfolio_account("Benchmark Attribution")
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Benchmark Attribution")
     st.caption(
@@ -67,7 +67,7 @@ with col:
             "section gives the reason."
         )
 
-    end_date  = date.today().isoformat()
+    end_date  = today_et().isoformat()
     _acct_id  = get_portfolio_account_id()
     inception = get_inception_date(account_id=_acct_id)
 
@@ -96,24 +96,6 @@ with col:
         )
         st.stop()
 
-    # ── Factor definitions panel ─────────────────────────────────────────────
-    with st.container(border=True):
-        st.markdown("**Factor Definitions**")
-        st.markdown(
-            "| Factor | Definition |\n"
-            "|--------|------------|\n"
-            "| **Bench-RF** | Custom SAA-target-weighted blended benchmark excess return (vs risk-free) |\n"
-            "| **HML** | High Minus Low: value minus growth (Fama-French) |\n"
-            "| **SMB** | Small Minus Big: small-cap minus large-cap returns |\n"
-            "| **RMW** | Robust Minus Weak: high-profitability minus low-profitability |"
-        )
-        st.caption(
-            "This regression isolates *residual style tilts beyond the SAA policy benchmark*. "
-            "It is a selection-and-intra-sleeve-tilt model; the Brinson-Fachler "
-            "allocation/selection decomposition is on the Performance page."
-        )
-    st.divider()
-
     _BENCH_FACTORS = ["Bench-RF", "HML", "SMB", "RMW"]
 
     # ── Regression table ──────────────────────────────────────────────────────
@@ -136,9 +118,12 @@ with col:
             "Significance": sig_marker(p),
         })
 
+    _loadings = pd.DataFrame(table_rows).set_index("Factor")
     st.dataframe(
-        pd.DataFrame(table_rows).set_index("Factor"),
+        _loadings,
+        height="content",
         width='stretch',
+        column_config=figures_right(_loadings, loading_column()),
     )
     st.caption(
         SIG_LEGEND + " &nbsp;|&nbsp; "
@@ -168,7 +153,6 @@ with col:
            "Performance page." if _price_date else
            "The Performance page shows the latest stored prices.")
     )
-    st.caption(interpret_benchmark_attribution(result))
 
     st.divider()
 
@@ -186,7 +170,8 @@ with col:
         _bf_price_gaps = _bf_df.attrs.get("price_gaps")
         _bf_benchmark_gaps = _bf_df.attrs.get("benchmark_gaps")
     except Exception:
-        pass
+        # The regression and its reading stand without it.
+        logging.exception("the Brinson-Fachler cross-reference failed")
 
     if _bf_price_gaps:
         st.warning(price_gap_notice(_bf_price_gaps))
@@ -194,10 +179,29 @@ with col:
         st.warning(benchmark_gap_notice(_bf_benchmark_gaps))
 
     st.subheader("Interpretation")
-    for sentence in build_benchmark_prose(result, bhb_top_selection=_bhb_top):
+    # What the table means, then the alpha's estimate and interval. The report's first
+    # paragraph lists the table's figures again, and the page does not repeat it.
+    st.write(interpret_benchmark_attribution(result))
+    for sentence in build_benchmark_prose(result, bhb_top_selection=_bhb_top)[1:]:
         st.write(sentence)
 
     st.divider()
+
+    # ── Factor definitions panel ─────────────────────────────────────────────
+    with st.container(border=True):
+        st.markdown("**Factor Definitions**")
+        st.markdown(
+            "| Factor | Definition |\n"
+            "|--------|------------|\n"
+            "| **Bench-RF** | The custom blended benchmark's return, at the SAA targets, less the risk-free rate |\n"
+            "| **HML** | High Minus Low: value minus growth (Fama-French) |\n"
+            "| **SMB** | Small Minus Big: small-cap minus large-cap returns |\n"
+            "| **RMW** | Robust Minus Weak: high-profitability minus low-profitability |"
+        )
+        st.caption(
+            "The regression isolates style tilts beyond the SAA policy benchmark's own. The "
+            "Brinson-Fachler split into allocation and selection is on the Performance page."
+        )
 
     # ── Methodology ───────────────────────────────────────────────────────────
     with st.expander("Methodology & Disclosure", expanded=False):
@@ -208,10 +212,8 @@ with col:
             "where SE_bps = HAC standard error of the intercept × 252 × 10,000. "
             "HAC SEs are authoritative: they correct for daily return autocorrelation. "
             "The CI applies to alpha only, not to factor betas. "
-            "A wide CI at this sample length reflects parameter uncertainty, "
-            f"not a methodological failure: the point estimate is unbiased, and the interval "
-            f"is wide because {result['T']} observations is a short window for risk-adjusted "
-            "return inference."
+            f"A wide CI reflects the sample: {result['T']} trading days is short for judging "
+            "a risk-adjusted return."
         )
         st.caption(
             f"Portfolio returns: the portfolio value series ({valuation_basis()[0]}). "

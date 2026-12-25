@@ -218,3 +218,21 @@ def test_history_caption_discloses_the_first_plotted_date(extended: bool) -> Non
     assert disclosed == plotted, (
         f"History caption discloses {disclosed}, the chart plots from {plotted}")
     assert "2008 crisis visible" not in text and "becomes visible" not in text
+
+
+def test_the_heatmap_draws_zero_in_white(corr_app: AppTest) -> None:
+    """The scale ran from -0.3 to 1.0 with a mid-point Plotly ignores once both ends are
+    given, so an uncorrelated pair was drawn red and a pair at 0.35 white."""
+    import json
+    heat = next(t for c in corr_app.get("plotly_chart") for t in json.loads(c.proto.spec)["data"]
+                if t["type"] == "heatmap")
+    assert heat["zmin"] == -heat["zmax"], (heat["zmin"], heat["zmax"])
+    assert dict(map(tuple, heat["colorscale"]))[0.5].upper() == "#FFFFFF"
+    assert "size" not in heat.get("textfont", {}), "a fixed size overlaps on a phone"
+
+
+def test_the_pair_view_opens_on_stocks_against_bonds(corr_pair_app: AppTest) -> None:
+    """It opened on the seventh sleeve, which is Core Fixed Income on a book with six
+    equity sleeves and International Large Value on the demo's eleven."""
+    picked = {s.key: s.value for s in corr_pair_app.selectbox}
+    assert picked["pair_b"] == "Core Fixed Income", picked

@@ -15,7 +15,7 @@ st.set_page_config(page_title="Asset Location", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import render_page_header
+from src.ui_helpers import WHOLE_DOLLARS, render_page_header, table_height, wide_page
 
 render_page_header()
 
@@ -26,6 +26,8 @@ if IS_DEMO:
     st.title("Asset Location")
     st.info("Asset location analysis is available in personal mode only.")
     st.stop()
+
+wide_page()
 
 # ── Personal-mode imports ──────────────────────────────────────────────────────
 from datetime import date
@@ -246,15 +248,18 @@ def _summary_line(group: dict, resolved: dict, reg_rows: pd.DataFrame) -> str:
         return f"{resolved['value']} idle Roth cash · free · zero tax, zero friction"
     if group["key"] == "rollover_401k":
         return f"{resolved['workplace_plan_value']} former-employer 401(k) · available now · destination is the choice"
-    size = resolved.get("value") or "—"
-    n = resolved.get("count")
-    where = f" across {n} holdings" if n else ""
-    cost = "free" if (not reg_rows.empty and bool(reg_rows["is_free"].all())) else "costly"
-    return f"{size}{where} · {cost}"
+    # A decision with no position to move yet has no size, and no cost to call it by.
+    n, parts = resolved.get("count"), []
+    if resolved.get("value"):
+        parts.append(resolved["value"] + (f" across {n} holdings" if n else ""))
+    if parts or not reg_rows.empty:
+        parts.append("free" if (not reg_rows.empty and bool(reg_rows["is_free"].all()))
+                     else "costly")
+    return " · ".join(parts)
 
 
 # ── Title ──────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Asset Location")
     st.caption(
@@ -338,7 +343,7 @@ with col:
     st.divider()
 
 # ── KPIs ────────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     k1, k2, k3 = st.columns(3)
     k1.metric("Idle Roth cash", f"${_kpi_idle_roth:,.0f}")
@@ -399,7 +404,7 @@ for group in _ordered_groups:
     _card = (deploy_card_text(group, _deploy_tier, resolved)
              if group["key"] == "deploy_roth_cash" else None)
 
-    _, col, _ = st.columns([1, 8, 1])
+    col = st.container()
     with col:
         if _status(group) != _prev_status:
             _n = _bucket_counts[_status(group)]
@@ -411,8 +416,9 @@ for group in _ordered_groups:
                 # the figure is stated as below the floor rather than as an action.
                 if _deploy_tier["tier"] in ("zero", "below_floor"):
                     # Cents, as the card states it: one balance, one rendering.
-                    _deploy_kpi = (f"Deploy **—** ({escape_md(f'${_kpi_idle_roth:,.2f}')}, "
-                                   f"below the {escape_md(_fmt_dollars(_deploy_tier['floor']))} floor)")
+                    _deploy_kpi = (f"Nothing to deploy (idle cash of "
+                                   f"{escape_md(f'${_kpi_idle_roth:,.2f}')} is below the "
+                                   f"{escape_md(_fmt_dollars(_deploy_tier['floor']))} floor)")
                 else:
                     _deploy_kpi = f"Deploy **{escape_md(_fmt_dollars(_kpi_idle_roth))}**"
                 st.markdown(
@@ -442,7 +448,8 @@ for group in _ordered_groups:
             # One-line imperative decision, directly under the score — what to DO, in
             # bold, before the two-paragraph For/Against reasoning below.
             st.markdown(f"**{render_prose_md(group['action'], resolved)}**")
-            st.caption(escape_md(f"**{_STATUS_LABEL[group['status']]}** — {_summary_line(group, resolved, reg_rows)}"))
+            _sum = _summary_line(group, resolved, reg_rows)
+            st.caption(escape_md(f"**{_STATUS_LABEL[group['status']]}**" + (f" — {_sum}" if _sum else "")))
             # A recorded decision keeps its decision and its date; its figures and
             # rates are today's, and a reason today's rates reverse is flagged (#706).
             _rec = decision_review(group, positions_df, accounts_df, register, _tax_profile,
@@ -469,7 +476,7 @@ for group in _ordered_groups:
                     columns={"ticker": "Ticker", "sleeve": "Sleeve", "dollar": "Amount ($)"}
                 )
                 st.dataframe(
-                    disp, use_container_width=True, hide_index=True,
+                    disp, height=table_height(len(disp)), width="stretch", hide_index=True,
                     column_config={"Amount ($)": st.column_config.NumberColumn(format=DEPLOY_BUY_FORMAT)},
                 )
                 _sizing_note = (
@@ -523,11 +530,11 @@ for group in _ordered_groups:
                     "View page."
                 )
                 st.dataframe(
-                    _exhibit, use_container_width=True, hide_index=True,
+                    _exhibit.round({"Gap ($)": 0}), height="content", width="stretch", hide_index=True,
                     column_config={
                         "Target (%)":  st.column_config.NumberColumn(format="%.1f%%"),
                         "Current (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Gap ($)":     st.column_config.NumberColumn(format="$%.0f"),
+                        "Gap ($)":     st.column_config.NumberColumn(**WHOLE_DOLLARS),
                         "Buy ($)":     st.column_config.NumberColumn(format=DEPLOY_BUY_FORMAT),
                     },
                 )
@@ -621,12 +628,13 @@ for group in _ordered_groups:
                         _total[_c] = ""
                 show = pd.concat([show, pd.DataFrame([_total])], ignore_index=True)
                 st.dataframe(
-                    show, use_container_width=True, hide_index=True,
+                    show.round({"Value ($)": 0, "Embedded Gain ($)": 0}),
+                    height=table_height(len(show)), width="stretch", hide_index=True,
                     column_config={
-                        "Value ($)":           st.column_config.NumberColumn(format="$%.0f"),
-                        "Annual Benefit ($)":  st.column_config.NumberColumn(format="$%.2f"),
-                        "Embedded Gain ($)":   st.column_config.NumberColumn(format="$%.0f"),
-                        "Cost to Realize ($)": st.column_config.NumberColumn(format="$%.2f"),
+                        "Value ($)":           st.column_config.NumberColumn(**WHOLE_DOLLARS),
+                        "Annual Benefit ($)":  st.column_config.NumberColumn(format="dollar"),
+                        "Embedded Gain ($)":   st.column_config.NumberColumn(**WHOLE_DOLLARS),
+                        "Cost to Realize ($)": st.column_config.NumberColumn(format="dollar"),
                         "Free?":               st.column_config.CheckboxColumn(),
                         "Payback (months)":    st.column_config.NumberColumn(format="%.1f"),
                     },
@@ -641,7 +649,7 @@ for group in _ordered_groups:
         st.divider()
 
 # ── Assumptions ─────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander("Assumptions", expanded=False):
         # Every rate here is read from the profile the register was built with
@@ -781,7 +789,7 @@ with col:
 # cite each document with its date; a tax year with no row shows none, never another
 # year's. Built by location_actions.ideal_location_reference, so CI can read it.
 _reference = ideal_location_reference(_tax_profile["tax_year"])
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     with st.expander(_reference["title"], expanded=False):
         st.markdown(_reference["table"])

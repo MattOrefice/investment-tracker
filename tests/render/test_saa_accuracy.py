@@ -79,7 +79,7 @@ def test_the_endowment_row_is_the_saa_targets(saa_page):
     assert row["Public Equity"] == pytest.approx(parents["Equity"])
     assert row["Fixed Income"] == pytest.approx(parents["Income"])
     assert row["Real Assets"] == pytest.approx(parents["Real Assets"])
-    assert row["Cash"] == 0.0 and parents["Cash"] == 0.0
+    assert row["Cash and Other"] == 0.0 and parents["Cash"] == 0.0
     assert round(row["Public Equity"]) == 80, "premise: the demo SAA is 80 / 10 / 10"
 
 
@@ -231,3 +231,14 @@ def test_the_cape_sentence_at_its_edges(years, tail):
     assert s.endswith(tail), s
     assert s.startswith("US equity valuations are historically extreme: CAPE is 41.5 as of "
                         "September 2026, the 99th percentile")
+
+
+def test_the_thesis_types_no_reading_of_the_curve_or_credit(saa_page):
+    """It set the allocation against "a normalized 2/10 yield curve and HY credit spreads
+    that do not yet signal stress", typed, while Macro had the curve flat and the HY spread
+    in the 94th percentile of its history (December 2026)."""
+    at = saa_page[0] if isinstance(saa_page, tuple) else saa_page
+    text = " ".join(m.value for m in at.markdown)
+    assert "The allocation sustains 80% in equity rather than timing valuation" in text
+    for typed in ("normalized 2/10", "do not yet signal stress"):
+        assert typed not in text

@@ -23,8 +23,10 @@ ET = ZoneInfo("America/New_York")
 # firing means a refresh CYCLE was missed, not merely that the source lags:
 #   factors:   ~4-6 week Ken French publication lag + a monthly cadence ≈ 70d
 #   valuation: multpl carries current-month rows (fresh ≈ ≤31d) + a month ≈ 45d
+#   breakpoints: one row a year, formed each June + a quarter to publish ≈ 455d
 MARKET_DATA_STALE_DAYS_FACTORS = 70
 MARKET_DATA_STALE_DAYS_VALUATION = 45
+MARKET_DATA_STALE_DAYS_BREAKPOINTS = 455
 
 
 def data_vintage(label: str, frontier: "date | None") -> str:
@@ -293,28 +295,6 @@ def quarter_staleness_note(
     )
 
 
-def latest_report_link(
-    existing_reports,
-    inception: "date | str",
-    today: date | None = None,
-    frontier: "date | str | None" = None,
-):
-    """The report to surface as 'Latest report', or None to suppress the link.
-
-    ``existing_reports`` is a newest-first sequence of report paths/names. Returns
-    the newest one only when a completed quarter is currently reportable
-    (``most_recent_reportable_quarter`` is not None); when none is reportable —
-    the pre-inception case — returns None so a stale pre-inception report is not
-    surfaced above the "No completed quarter yet." empty state. Inception-gated
-    through the same helper the report and tooltip use (single source of truth);
-    report *generation* is already inception-gated, so a reportable-quarter state
-    only ever has reportable or custom reports on disk to link.
-    """
-    if most_recent_reportable_quarter(inception, today, frontier=frontier) is None:
-        return None
-    return existing_reports[0] if existing_reports else None
-
-
 def reportable_quarter_phrase(
     inception: "date | str",
     today: date | None = None,
@@ -397,8 +377,8 @@ def as_of_live_line(
     absent means this caller has no record to consult: it reports vintage and says
     NOTHING about coverage. Nine of the twelve call sites are in that position, and
     their silence is the honest limit of what the frontier knows — it skips a
-    holding with no committed price by construction (holdings.py:200-206), so it
-    cannot see the gap it would need to report.
+    holding with no committed price by construction (holdings._stored_frontiers), so
+    it cannot see the gap it would need to report.
     """
     ref = today or today_et()
 
@@ -406,7 +386,7 @@ def as_of_live_line(
         if coverage is not None:
             frontier = coverage.frontier_served
         else:
-            # Lazy import: avoids a DB import at module load, as at line ~108.
+            # Lazy import: avoids a DB import at module load, as elsewhere here.
             from src.holdings import committed_price_frontier
             frontier = committed_price_frontier(ref)
 

@@ -52,85 +52,6 @@ def _load_fixtures():
     return positions_df, accounts_df, securities_df
 
 
-# ── build_location_flags ───────────────────────────────────────────────────────
-
-def _mock_location_data(symbol, tax_efficiency, tax_treatment, managed_by="external"):
-    pos = pd.DataFrame([{
-        "pseudonym": "MOCK_ACCT",
-        "symbol": symbol,
-        "description": f"{symbol} mock",
-        "current_value": 5000.0,
-    }])
-    acct = pd.DataFrame([{
-        "pseudonym": "MOCK_ACCT",
-        "display_name":   f"Mock {tax_treatment.title()} Account",
-        "tax_treatment":  tax_treatment,
-        "managed_by":     managed_by,
-    }])
-    sec = pd.DataFrame([{
-        "ticker":          symbol,
-        "name":            f"{symbol} Name",
-        "tax_efficiency":  tax_efficiency,
-        "sleeve_category": "mock_sleeve",
-    }])
-    return pos, acct, sec
-
-
-def test_location_flag_low_efficiency_in_taxable():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VNQ", "low", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 1, "Low-efficiency asset in taxable account should be flagged"
-    assert flags.iloc[0]["Symbol"] == "VNQ"
-    assert "Tax-inefficient" in flags.iloc[0]["Note"]
-
-
-def test_location_flag_high_efficiency_in_taxable_not_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VOO", "high", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 0, "High-efficiency asset in taxable account should NOT be flagged"
-
-
-def test_location_flag_high_efficiency_in_roth_ira_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VOO", "high", "roth_ira")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 1, "High-efficiency asset in Roth IRA should be flagged"
-    assert "VOO" in flags["Symbol"].values
-    assert "Mock Roth_Ira Account" in flags["Account"].values
-
-
-def test_location_flag_high_efficiency_in_traditional_ira_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VOO", "high", "traditional_ira")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 1
-
-
-def test_location_flag_low_efficiency_in_roth_not_flagged():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VGIT", "low", "roth_ira")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 0, "Low-efficiency in tax-advantaged is correct placement — no flag"
-
-
-def test_location_flag_account_column_uses_display_name():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("VNQ", "low", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert "Account" in flags.columns
-    assert "MOCK_ACCT" not in flags.to_string(), "pseudonym join key must not appear in output"
-    assert "Mock Taxable Account" in flags["Account"].values
-
-
-def test_location_flag_medium_efficiency_not_flagged_anywhere():
-    from src.household import build_location_flags
-    pos, acct, sec = _mock_location_data("JEPQ", "medium", "taxable")
-    flags = build_location_flags(pos, acct, sec)
-    assert len(flags) == 0, "Medium-efficiency assets are not flagged"
-
-
 # ── build_drift_table ──────────────────────────────────────────────────────────
 
 @pytest.fixture(scope="module")
@@ -223,22 +144,6 @@ def test_account_breakdown_has_7_rows():
     pos, acct, sec = _load_fixtures()
     result = build_account_breakdown(pos, acct, sec)
     assert len(result) == 7, f"Expected 7 account rows, got {len(result)}"
-
-
-# ── should_render_household ────────────────────────────────────────────────────
-
-def test_should_render_household_personal_mode(monkeypatch):
-    import src.config as cfg
-    monkeypatch.setattr(cfg, "is_demo", lambda: False)
-    from src.household import should_render_household
-    assert should_render_household() is True
-
-
-def test_should_render_household_demo_mode(monkeypatch):
-    import src.config as cfg
-    monkeypatch.setattr(cfg, "is_demo", lambda: True)
-    from src.household import should_render_household
-    assert should_render_household() is False
 
 
 # ── build_strategic_comparison ────────────────────────────────────────────────
@@ -414,6 +319,40 @@ def test_load_performance_missing_file_returns_empty_df(tmp_path):
     ]
 
 
+def _returns_csv(tmp_path, text: str, name="household_performance.csv", encoding="utf-8"):
+    folder = tmp_path / "private"
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(text, encoding=encoding)
+    return folder / name
+
+
+_PERF_HEAD = "account_pseudonym,return_type,period,return_pct,si_start_date,source\n"
+
+
+@pytest.mark.parametrize("text, why", [
+    ("account,return_type,period,return_pct,si_start_date,source\nacct_01,TWR,1M,1.0,,x\n",
+     "`private/household_performance.csv` has no column named account_pseudonym."),
+    (_PERF_HEAD + "acct_01,TWR,1M,1.0,,x\nacct_01,TWR,3M,n/m,,x\n",
+     "`private/household_performance.csv` holds a return that is not a number: n/m."),
+    ("# only comments\n", "`private/household_performance.csv` could not be read as a CSV file"),
+])
+def test_a_returns_file_that_cannot_be_used_says_why(tmp_path, text, why):
+    """It read as an empty one, so a file with one wrong heading left the page saying that
+    no returns were on file."""
+    from src.household import ReturnsFileError, load_household_performance
+    with pytest.raises(ReturnsFileError) as err:
+        load_household_performance(_returns_csv(tmp_path, text))
+    assert str(err.value).startswith(why)
+
+
+def test_a_returns_file_saved_by_excel_with_percent_signs_reads(tmp_path):
+    from src.household import load_household_performance
+    path = _returns_csv(tmp_path, _PERF_HEAD + "acct_01,TWR,1M,+1.25%,,x\nacct_01,TWR,3M,-3.1%,,x\n"
+                                               "acct_01,TWR,YTD,--,,x\n", encoding="utf-8-sig")
+    got = load_household_performance(path)["return_pct"].tolist()
+    assert got[:2] == [1.25, -3.1] and pd.isna(got[2])
+
+
 def test_load_performance_seed_file_row_count():
     from src.household import load_household_performance
     df = load_household_performance(_PERF_CSV)
@@ -545,3 +484,77 @@ def test_build_benchmark_table_household_row_first():
     # Synthetic seed value (audit #5): the real household return was replaced with an
     # obviously-round demo figure so no real track record ships in the repo.
     assert "+12.00%" in tbl.iloc[0]["1Y Return"]
+
+
+def _returns(household, sp500, us_total, acwi_ex_us, us_agg, munis) -> "dict[str, float]":
+    return {
+        "Household (time-weighted)": household, "S&P 500": sp500,
+        "Dow Jones US Total Market": us_total, "MSCI ACWI ex USA": acwi_ex_us,
+        "Bloomberg US Aggregate Bond": us_agg, "Bloomberg Municipal Bond": munis,
+    }
+
+
+def test_the_benchmark_sentence_says_what_the_figures_say():
+    """The page typed the verdict around figures it read from a file: the household "trailed
+    US equity benchmarks" and "exceeded both bond benchmarks", whatever the file held."""
+    from src.household import household_benchmark_sentence as sentence
+
+    between = sentence(_returns(12.0, 20.0, 19.0, 15.0, 5.0, 4.0))
+    assert between.startswith(
+        "The household returned +12.00% over the year: it trailed S&P 500 (+20.00%), Dow Jones "
+        "US Total Market (+19.00%), and MSCI ACWI ex USA (+15.00%); it beat Bloomberg US "
+        "Aggregate Bond (+5.00%) and Bloomberg Municipal Bond (+4.00%).")
+    assert "Between the equity and the bond indexes" in between
+
+    # Stocks fell and bonds rose: the household beat the one and trailed the other.
+    reversed_year = sentence(_returns(-3.1, -18.0, -19.0, -16.0, 5.0, 4.0))
+    assert "The household returned -3.10% over the year" in reversed_year
+    assert "it trailed Bloomberg US Aggregate Bond (+5.00%) and Bloomberg Municipal Bond" \
+        in reversed_year
+    assert "it beat S&P 500 (-18.00%)" in reversed_year
+    assert "strong year" not in reversed_year
+    assert "+-" not in reversed_year
+
+    best = sentence(_returns(30.0, 20.0, 19.0, 15.0, 5.0, 4.0))
+    assert "trailed" not in best and "beat S&P 500 (+20.00%)" in best
+
+    level = sentence(_returns(20.0, 20.0, 19.0, 15.0, 5.0, 4.0))
+    assert "it matched S&P 500 (+20.00%)" in level
+
+
+def test_the_benchmark_sentence_waits_for_every_figure():
+    from src.household import household_benchmark_sentence as sentence
+    assert sentence({}) is None
+    assert sentence(_returns(12.0, float("nan"), 19.0, 15.0, 5.0, 4.0)) is None
+
+
+def test_a_negative_return_keeps_its_own_sign():
+    """The table put a plus in front of every return: a loss of 3.1% read "+-3.10%"."""
+    from src.household import build_benchmark_table
+    tbl = build_benchmark_table(pd.DataFrame(
+        {"benchmark_name": ["A", "B", "C"], "return_pct": [-3.1, 4.0, float("nan")]}))
+    assert list(tbl["1Y Return"]) == ["-3.10%", "+4.00%", "—"]
+
+
+@pytest.mark.parametrize("symbol, description, issuer", [
+    ("RFUTX", "American Funds 2060 Target Date Retirement Fd;R6", "Capital Group / American Funds"),
+    ("JEPQ", "J P MORGAN EXCHANGE TRADED FD NASDAQ EQT PREM", "JPMorgan"),
+    ("CIBR", "FIRST TR EXCHANGE TRADED FD II NASDAQ CYB ETF", "First Trust"),
+    ("BOTZ", "GLOBAL X FDS RBTCS ARTFL INTE", "Global X"),
+    ("SPAXX", "HELD IN MONEY MARKET", "Fidelity"),
+    ("31564E540", "FID FRDM INX 2065 T", "Fidelity"),
+    ("XYZ", "EXAMPLE CORP COM USD0.01", "Other"),
+])
+def test_an_issuer_is_read_from_the_words_the_export_prints(symbol, description, issuer):
+    from src.household import _infer_issuer
+    assert _infer_issuer(description, symbol) == issuer
+
+
+def test_what_has_no_named_issuer_ranks_last():
+    """"Other" led the table with nearly half the household: it held the largest single
+    fund, whose family the function did not know."""
+    from src.household import build_issuer_concentration
+    pos = pd.DataFrame({"symbol": ["X", "VOO", "IWB"], "current_value": [900.0, 50.0, 100.0],
+                        "description": ["UNKNOWN COMPANY", "VANGUARD S&P 500", "ISHARES RUSSELL 1000"]})
+    assert list(build_issuer_concentration(pos)["Issuer"]) == [
+        "iShares / BlackRock", "Vanguard", "Other"]

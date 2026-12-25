@@ -28,7 +28,6 @@ from __future__ import annotations
 import io
 import sys
 import time
-import warnings
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -48,7 +47,7 @@ from src.holdings import (
     get_portfolio_value_series,
 )
 from src.prices import gap_fetch_cause, get_prices, total_return_series
-from src.prose_helpers import label, significance_label, significance_level
+from src.prose_helpers import and_list, label, significance_label, significance_level
 from src.returns import flow_netted_daily_returns
 
 _ROOT = Path(__file__).resolve().parent.parent
@@ -103,9 +102,6 @@ UMD_REFRESH_EVIDENCE = {
 _BEME_URL          = _BASE_URL + "BE-ME_Breakpoints_CSV.zip"
 _BEME_CACHE        = _CACHE_DIR / "ff_beme_breakpoints.csv"
 _BEME_PCTILES      = list(range(5, 101, 5))  # 20 columns: p5, p10, …, p100
-_BEME_REFRESH_DAYS = 30  # annual data; refetch monthly at most
-
-_CACHE_PATH = _FACTOR_CONFIG["us"]["cache"]  # backward-compatible alias
 
 _FF_RETRY_DELAYS = (1, 3, 9)  # seconds between Ken French download retry attempts (tool-only)
 
@@ -288,7 +284,6 @@ _SP_CLASSIFICATION = ('Appendix B of S&P Dow Jones Indices\' "2026 Equity Countr
 _FRENCH_EMERGING_LIST = ('his "Description of Fama/French 5 Factors for Emerging Markets", '
                          'read October 16, 2026')
 _MSCI_EM_FACTSHEET = 'MSCI\'s factsheet for the MSCI Emerging Markets Index, as of September 30, 2026'
-_MSCI_CONTROL_FACTSHEET = 'MSCI\'s factsheet for that index, as of September 30, 2026'
 
 # The universe claims the controls note and the residual-reading note make (#623, decided by
 # the owner on October 16, 2026), each read that day from its owner's dated document:
@@ -308,6 +303,30 @@ _MSCI_CONTROLS_FACTSHEETS = ("MSCI's factsheets for the MSCI World ex USA Sector
                              "September 30, 2026")
 _FTSE_FOCUSED_VALUE_RULES = ('FTSE Russell\'s "FTSE Focused Value Index Series" ground rules, '
                              'v2.4, August 2026')
+
+# The documents the international notes cite, numbered in the order a reader meets them. A
+# claim carries its number and the page lists the documents once, under the sleeves:
+# printed in full at every claim, these nine ran to half the section's words.
+_TILT_SOURCES: tuple[str, ...] = (
+    _SP_CLASSIFICATION,
+    _FTSE_CLASSIFICATION,
+    _FRENCH_EMERGING_LIST.replace("his", "Ken French's", 1),
+    _FRENCH_COUNTRY_TABLE.replace("his", "Ken French's", 1),
+    _MSCI_EAFE_FACTSHEET,
+    _MSCI_CONTROLS_FACTSHEETS,
+    _FTSE_FOCUSED_VALUE_RULES,
+    _SP_QUALITY_METHODOLOGY,
+    _MSCI_EM_FACTSHEET,
+)
+(_S_SP, _S_FTSE, _S_FF_EM, _S_FF_DEV, _S_EAFE, _S_MSCI_DM, _S_FOCUSED, _S_SPQ,
+ _S_MSCI_EM) = (f"[{n}]" for n in range(1, len(_TILT_SOURCES) + 1))
+
+
+def intl_sources_list() -> str:
+    """The numbered documents behind the international notes, as a Markdown list."""
+    return "\n".join(f"{n}. {doc[0].upper()}{doc[1:]}."
+                     for n, doc in enumerate(_TILT_SOURCES, 1))
+
 
 _INTL_TILT_SLEEVES = [
     {
@@ -806,37 +825,26 @@ def _fetch_beme_breakpoints() -> pd.DataFrame:
     )
 
 
-def load_beme_breakpoints(force_refresh: bool = False) -> pd.DataFrame:
-    """
-    Return Ken French NYSE BE/ME breakpoints (annual, June-formed).
+def load_beme_breakpoints() -> pd.DataFrame:
+    """Ken French's NYSE BE/ME breakpoints from the committed file, one row a formation year.
 
     DataFrame indexed by June-30 Timestamp with columns p5…p100 (book-to-market
-    ratio at each NYSE percentile). Refreshes the local cache when stale (file
-    absent or mtime older than _BEME_REFRESH_DAYS). On fetch failure a stale
-    cache is returned with a warning rather than crashing.
+    ratio at each NYSE percentile). A tracked input like the daily factors
+    (data/cache/README.md): this never fetches, and tools/refresh_market_data.py is the
+    file's only writer. It used to be downloaded the first time a page asked for it, so
+    after each restart of the demo the Macro page waited on Dartmouth's server, and showed
+    an error in place of its value-spread chart when that server did not answer.
     """
-    cache = _BEME_CACHE
-    stale = True
-    if cache.exists():
-        mtime = date.fromtimestamp(cache.stat().st_mtime)
-        stale = (date.today() - mtime).days > _BEME_REFRESH_DAYS
+    return pd.read_csv(_BEME_CACHE, index_col=0, parse_dates=True)
 
-    if force_refresh or stale:
-        try:
-            df = _fetch_beme_breakpoints()
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            df.to_csv(cache)
-            return df
-        except Exception as exc:
-            if cache.exists():
-                warnings.warn(
-                    f"BE/ME breakpoint refresh failed ({exc}); using cached data.",
-                    stacklevel=2,
-                )
-            else:
-                raise
 
-    return pd.read_csv(cache, index_col=0, parse_dates=True)
+def beme_frontier() -> Optional[date]:
+    """The last committed breakpoint formation date (data frontier, never mtime)."""
+    try:
+        df = load_beme_breakpoints()
+        return df.index[-1].date() if len(df) else None
+    except Exception:
+        return None
 
 
 # ── Sleeve return series ───────────────────────────────────────────────────────
@@ -1755,29 +1763,24 @@ def intl_residual_reading_order() -> str:
     Skill is last and least: a non-zero residual is fully expected before any
     question of skill arises. This is the interpretation contract for the whole
     international tilt section and mirrors the 'How to read this page' expander.
+    The numbers in brackets are intl_sources_list()'s.
     """
     return (
-        "**A residual is weighed in this order, skill last and least.** "
-        "**(1) Sampling noise.** At about one year of daily data the 95% confidence "
-        "interval spans hundreds of basis points; most of any single residual estimate "
-        "is noise, and the interval shown with each number says so. "
-        "**(2) Universe / classification mismatch.** The fund's index and the Ken French "
-        "factor universe classify countries differently. South Korea is developed to "
-        f"S&P ({_SP_CLASSIFICATION}) and to FTSE, which provides VEA's index "
-        f"({_FTSE_CLASSIFICATION}), but emerging to Ken French ({_FRENCH_EMERGING_LIST}). "
-        f"Canada is in the factor universe ({_FRENCH_COUNTRY_TABLE}) but out of MSCI EAFE "
-        f"({_MSCI_EAFE_FACTSHEET}). Returns that fall outside the factor span accumulate "
-        "in the residual with no skill involved. "
-        "**(3) Construction differences** between an investable fund and the academic "
-        "factors. The factors are computed gross of foreign dividend withholding, while a "
-        "fund reports net-of-withholding NAV. The factors rebalance costlessly and are "
-        "long-short. The fund is long-only, reaches a microcap tail the NYSE-style "
-        "breakpoints smooth over, and prices across time zones that close before the US "
-        "tape (stale pricing). "
-        "**(4) Skill**, considered last and weighted least, because every item above "
-        "produces a non-zero residual without it. Each fund is shown beside a passive, "
-        "Canada-matched control so the residual has an investable yardstick: a control "
-        "that carries a large residual too is measuring construction, not selection."
+        "**A residual is weighed in this order, skill last and least.**\n"
+        "1. **Sampling noise.** At this sample length the 95% confidence interval spans "
+        "hundreds of basis points, so most of any single residual estimate is noise.\n"
+        "2. **Universe.** The fund's index and the Ken French factors class countries "
+        f"differently. South Korea is developed to S&P {_S_SP} and to FTSE, which provides "
+        f"VEA's index {_S_FTSE}, but emerging to Ken French {_S_FF_EM}. Canada is in the "
+        f"factor universe {_S_FF_DEV} but out of MSCI EAFE {_S_EAFE}. A return that falls "
+        "outside the factors lands in the residual with no skill involved.\n"
+        "3. **Construction.** The factors are long-short, rebalance at no cost, and are gross "
+        "of foreign dividend withholding. A fund is long-only, reports NAV net of "
+        "withholding, reaches a microcap tail the NYSE-style breakpoints smooth over, and "
+        "holds stocks that stop trading before the US tape closes (stale pricing).\n"
+        "4. **Skill**, only after those three. Each fund is shown beside a passive, "
+        "Canada-matched control, so the residual has an investable yardstick: a control "
+        "with a large residual too is measuring construction, not selection."
     )
 
 
@@ -1786,21 +1789,21 @@ def intl_controls_note() -> str:
     owner's dated document (#623)."""
     return (
         "**EFV and SCZ are not the controls.** The Ken French Developed ex-US factors include "
-        f"Canada and leave Korea out ({_FRENCH_COUNTRY_TABLE}); MSCI EAFE (EFV, SCZ) "
-        f"excludes Canada ({_MSCI_EAFE_FACTSHEET}). Canada's return is in the factors but not "
-        "in EFV or SCZ, so against these factors a control without Canada carries a residual "
-        "that comes from the missing country, not from how the control is built. It would "
-        "read as a clean gauge while hiding the missing Canada return, so IQLT, IVLU, and "
+        f"Canada and leave Korea out {_S_FF_DEV}. MSCI EAFE, the universe EFV and SCZ draw on, "
+        f"excludes Canada {_S_EAFE}, so against these factors either would carry a residual "
+        "that comes from the missing country, not from how it is built. IQLT, IVLU, and "
         "ISVL are used instead: each covers Canada and leaves Korea out, as the factors do. "
         "IQLT's and IVLU's indexes cover MSCI's 22 Developed Markets countries, Canada among "
-        f"them and Korea not ({_MSCI_CONTROLS_FACTSHEETS}). ISVL's index selects from the "
-        f"FTSE Developed ex US ex Korea Small Cap Index ({_FTSE_FOCUSED_VALUE_RULES}), and "
-        f"FTSE classes Canada as Developed ({_FTSE_CLASSIFICATION})."
+        f"them and Korea not {_S_MSCI_DM}. ISVL's index selects from the FTSE Developed ex US "
+        f"ex Korea Small Cap Index {_S_FOCUSED}, and FTSE classes Canada as Developed {_S_FTSE}."
     )
 
 
-def build_intl_tilt_disclosure(entry: dict) -> list[str]:
+def build_intl_tilt_disclosure(entry: dict, same_as: "str | None" = None) -> list[str]:
     """Per-fund disclosure paragraphs for one international tilt sleeve.
+
+    ``same_as`` names an Avantis fund whose paragraphs the page has just printed: AVIV's
+    and AVDV's differ by one figure, so the second says what is the same and gives its own.
 
     ASYMMETRIC by design (`entry['disclosure']`):
       - IDHQ ('idhq') guards against reading the residual as skill — part of its
@@ -1808,90 +1811,66 @@ def build_intl_tilt_disclosure(entry: dict) -> list[str]:
         STRUCTURALLY (reconstitution-varying), never as a pinned weight, and each
         classification it rests on cites its owner's dated document (#614).
       - AVDV / AVIV ('avantis') guard against OVER-applying the Korea excuse —
-        they are actively managed and observed Korea-clear, so the residual is
-        construction (Israel, costs, withholding, a window-specific materials /
-        gold-miner tilt Avantis flags as unrepeatable), not universe.
+        they are actively managed and observed Korea-clear, so the residual is mostly
+        construction (costs, withholding, a window-specific materials / gold-miner tilt
+        Avantis flags as unrepeatable). Israel is a universe gap of its own: French's
+        Developed ex-US factors leave it out, as the Developed sleeve's note says. These
+        paragraphs called it "developed, so spanned by the factors" until December 2026.
     """
     fund    = entry["fund"]
     control = entry["control"]
     cidx    = entry["control_index"]
-    kind    = entry["disclosure"]
 
-    paras: list[str] = []
-
-    if kind == "idhq":
-        paras.append(
-            f"**Part of {fund}'s residual can be a universe artifact rather than "
-            f"skill.** {fund}'s index, the S&P Quality Developed Ex-U.S. LargeMidCap "
-            "Index, selects from the S&P Developed Ex-U.S. LargeMidCap Index "
-            f"({_SP_QUALITY_METHODOLOGY}), and S&P classifies South Korea as "
-            f"**developed**: {_SP_CLASSIFICATION}, lists it among S&P's Developed "
-            f"markets. So Korean stocks are eligible for {fund}'s quality screen. Ken "
-            f"French counts South Korea among the emerging markets ({_FRENCH_EMERGING_LIST}) "
-            f"and leaves it out of his Developed ex-US factors ({_FRENCH_COUNTRY_TABLE}). "
-            f"The {control} control leaves it out too: MSCI classifies Korea as an "
-            f"Emerging Market ({_MSCI_EM_FACTSHEET}), and the control's index, {cidx}, "
-            "covers 22 Developed Markets countries that include Canada and not Korea "
-            f"({_MSCI_CONTROL_FACTSHEET}). The return of any Korean stock {fund} holds "
-            f"therefore falls outside the factor span and lands in {fund}'s residual "
-            "with no selection involved."
-        )
-        paras.append(
-            "The exposure is **not a fixed weight**. S&P reconstitutes the index twice "
-            "a year, after the close on the third Friday of June and of December, and "
-            "weights each stock by its market capitalization times its quality score, "
-            "within the methodology's caps. So Korea's share of the index can change at "
-            "each reconstitution, and with it the part of the residual that Korea "
-            "explains. A residual channel that rises and falls with an index rebalance "
-            "is the signature of a universe mismatch, not persistent skill."
-        )
-        paras.append(
-            "One residual channel does come from the screen rather than the universe. "
-            "S&P's quality score and the Fama-French **RMW** (profitability) factor "
-            "are related but different constructs, so the part of the quality "
-            f"selection that RMW does not span also accrues to the residual. The "
-            f"{control} control ({cidx}) includes Canada and excludes Korea on the "
-            "same terms as the factors. It removes the Korea channel, so its residual "
-            "is the cleaner read on what an international quality screen costs "
-            "against these factors."
-        )
-        return paras
+    if entry["disclosure"] == "idhq":
+        return [
+            f"**Part of {fund}'s residual can be a universe artifact rather than skill.** Its "
+            "index, the S&P Quality Developed Ex-U.S. LargeMidCap Index, selects from the S&P "
+            f"Developed Ex-U.S. LargeMidCap Index {_S_SPQ}, and S&P classifies South Korea as "
+            f"**developed** {_S_SP}, so Korean stocks are eligible. Ken French counts South "
+            f"Korea among the emerging markets {_S_FF_EM} and leaves it out of his Developed "
+            f"ex-US factors {_S_FF_DEV}. The return of any Korean stock {fund} holds therefore "
+            f"lands in the residual with no selection involved. The {control} control ({cidx}) "
+            f"leaves Korea out too: MSCI classifies Korea as an Emerging Market {_S_MSCI_EM}, "
+            "and the control's index covers 22 Developed Markets countries that include Canada "
+            f"and not Korea {_S_MSCI_DM}.",
+            "The exposure is **not a fixed weight**. S&P reconstitutes the index twice a year, "
+            "after the close on the third Friday of June and of December, so Korea's share, "
+            "and the part of the residual it explains, can change at each reconstitution. One "
+            "channel does come from the screen itself: S&P's quality score and the **RMW** "
+            "(profitability) factor are related but different constructs, so the part RMW "
+            f"does not span is in the residual as well. {control}'s residual, free of Korea, is "
+            "the cleaner read on what an international quality screen costs against these "
+            "factors.",
+        ]
 
     # Avantis funds (AVDV, AVIV) — the "not-Korea" side of the asymmetry.
     israel = entry.get("israel_pct") or "a few"
-    paras.append(
-        f"**The Korea explanation does not apply to {fund}.** "
-        f"Unlike IDHQ, the universe channel does not explain this residual. As of the "
-        f"Avantis N-PORT holdings disclosure for the period ending {_NPORT_ASOF}, the "
-        f"latest read here, "
-        f"{fund} held **no South Korea position**. The absence is *observed* in the filing; "
-        f"the mandate does not prohibit Korea, and {fund} is actively managed and could add "
-        f"it at a future reconstitution. The {control} control ({cidx}) carves Korea out on "
-        "the same terms as the factors, so the fund-minus-control residual is "
-        "Korea-neutral by construction."
-    )
-    paras.append(
-        f"What remains is **construction, not universe, and it is not a persistent "
-        f"edge.** The fund-minus-control gap is not a repeatable "
-        f"{fund}-over-control advantage of this size. A material part of it in this "
-        f"window is a sector bet: an overweight to materials and gold miners that "
-        f"contributed disproportionately and that Avantis characterizes as cyclical "
-        f"and **not repeatable**. As that tilt normalizes, the gap should compress "
-        f"rather than compound. What is left is persistent but still not skill. Israel "
-        f"is roughly {israel}% of the fund: developed, so spanned by the factors, but a "
-        f"source of idiosyncratic country return. The fund's expense ratio and "
-        f"unrecovered foreign dividend-withholding drag, on a net-NAV basis, add to it, "
-        f"as does the deeper microcap tail the NYSE-style breakpoints smooth over."
-    )
-    paras.append(
-        f"Finally, a joint-metric caveat: Avantis integrates value and profitability "
-        f"into a **single** selection metric, so {fund}'s **HML** and **RMW** loadings "
-        "are not the separable, one-factor-at-a-time exposures a pure sort would show. "
-        "The residual absorbs the part of that joint screen the two standalone factors "
-        "do not span. That is again a construction property, weighed well before any "
-        "question of skill."
-    )
-    return paras
+    if same_as:
+        return [
+            f"**{fund}'s residual is read as {same_as}'s is.** It held no South Korea position "
+            f"in the same N-PORT disclosure ({_NPORT_ASOF}), and the {control} control ({cidx}) "
+            "leaves Korea out as well. The same sector bet, fees, dividend withholding, and "
+            "microcap tail account for most of what remains, and Avantis selects on value and "
+            f"profitability together here too. Israel is roughly {israel}% of this fund, so it "
+            "adds its own share to the residual.",
+        ]
+    return [
+        f"**The Korea explanation does not apply to {fund}.** As of the "
+        f"Avantis N-PORT holdings disclosure for the period ending {_NPORT_ASOF}, the latest "
+        "read here, it held **no South Korea position**. That is *observed*, not promised: the "
+        f"fund is actively managed, and its mandate does not prohibit Korea. The {control} "
+        f"control ({cidx}) leaves Korea out as well.",
+        "**What remains is mostly construction, and it is not a persistent edge.** A material "
+        "part of the gap to the control in this window is a sector bet, an overweight to "
+        "materials and gold miners that Avantis characterizes as cyclical and **not "
+        "repeatable**. Fees, unrecovered foreign dividend withholding, and the deeper microcap "
+        f"tail add to it. So does Israel, roughly {israel}% of the fund: FTSE classes it as "
+        f"Developed {_S_FTSE} and French's Developed ex-US factors leave it out {_S_FF_DEV}, so "
+        "its return lands in the residual.",
+        f"Avantis selects on value and profitability in a **single** metric, so {fund}'s "
+        "**HML** and **RMW** loadings are not the separate exposures a one-factor sort would "
+        "show, and the residual absorbs what the two factors do not span together.",
+    ]
 
 
 def build_factor_methodology_notes(results: dict, fi_result: Optional[dict] = None) -> list[str]:
@@ -2063,8 +2042,7 @@ def _ols_benchmark(R_p_excess: pd.Series, factors: pd.DataFrame) -> dict:
     factors    : DataFrame with columns Bench-RF, HML, SMB, RMW, decimal
 
     The model is: R_p − RF ~ const + β_b*(R_b − RF) + β_hml*HML + β_smb*SMB + β_rmw*RMW
-    The intercept is "active return after controlling for benchmark beta and style tilts"
-    — the institutional alpha definition used by PRINCO, JPM IDD, and similar.
+    The intercept is the active return left after benchmark beta and style tilts.
 
     Alpha is annualized as alpha_daily * 252.
     Both HAC and plain OLS standard errors are returned.
@@ -2311,13 +2289,11 @@ def build_benchmark_prose(
     if bhb_period_label:
         _bf_clause = f"the Brinson-Fachler attribution {bhb_location} covers {bhb_period_label}"
     else:
-        _bf_clause = (
-            f"the Brinson-Fachler attribution {bhb_location} uses a report-period "
-            f"(single-quarter) window"
-        )
+        _bf_clause = (f"the Brinson-Fachler attribution {bhb_location} covers the window "
+                      "selected there")
     out.append(
         f"Note: this regression covers the since-inception window; {_bf_clause}. "
-        f"The top selection drivers differ by design, reflecting the longer window captured here."
+        "They read different spans, so their figures differ."
     )
 
     return out
@@ -2332,12 +2308,6 @@ def build_benchmark_methodology(result: Optional[dict]) -> list[str]:
     from src.benchmarks import blended_basket_legs
     from src.cache import valuation_basis
     basis, spaxx = valuation_basis()
-    T      = result["T"]      if result else "N/A"
-    L      = result["nw_lags"] if result else "N/A"
-    window = (
-        f"{_fmt_date(result['sample_start'])} to {_fmt_date(result['sample_end'])}"
-        if result else "N/A"
-    )
     return [
         f"R_p: daily portfolio total return ({basis}, {spaxx}). "
         "R_b: daily custom blended SAA benchmark return (target-weight "
@@ -2391,7 +2361,6 @@ def interpret_benchmark_attribution(result: dict) -> str:
         return "Benchmark attribution regression unavailable."
 
     b_bench = result["betas"]["Bench-RF"]
-    t_bench = result["t_stats"]["Bench-RF"]
     b_hml   = result["betas"]["HML"]
     t_hml   = result["t_stats"]["HML"]
     b_smb   = result["betas"]["SMB"]
@@ -2400,7 +2369,6 @@ def interpret_benchmark_attribution(result: dict) -> str:
     t_rmw   = result["t_stats"]["RMW"]
     a_bps   = result["alpha_annual_bps"]
     t_alpha = result["t_alpha"]
-    r2      = result["r_squared"]
 
     # Benchmark beta sentence — meaning only, no specific coefficient values
     if abs(b_bench - 1.0) < 0.10:
@@ -2447,8 +2415,7 @@ def interpret_benchmark_attribution(result: dict) -> str:
         alpha_sentence = (
             f"The active return intercept is {significance_label(t_alpha)}: a {alpha_dir} "
             "return after accounting for both the SAA benchmark and residual style exposures. "
-            "The regression table and the Interpretation section below give the full "
-            "alpha estimate with its confidence interval."
+            "The next paragraph gives the estimate with its confidence interval."
         )
     else:
         alpha_sentence = (
@@ -2500,8 +2467,7 @@ def interpret_correlations(corr: pd.DataFrame,
     high_parts = [
         f"{a} × {b} (ρ = {r:.2f})" for a, b, r in highest if 0 < r < 0.999
     ]
-    high_list = (", ".join(high_parts[:-1]) + ", and " + high_parts[-1]
-                 if len(high_parts) > 2 else " and ".join(high_parts))
+    high_list = and_list(high_parts)
     all_equity = bool(high_parts) and all(
         a in equity and b in equity for a, b, r in highest if 0 < r < 0.999)
     # The top pairs and their correlations, and no grade of them (#608, decided by the
@@ -2513,7 +2479,7 @@ def interpret_correlations(corr: pd.DataFrame,
         f"{'pairs are' if len(high_parts) > 1 else 'pair is'} {high_list}."
     ) if high_parts else ""
 
-    # Lowest correlations sentence — frame as cross-asset structural difference
+    # Lowest correlations sentence
     low_parts = [
         f"{a} × {b} (ρ = {r:.2f})" for a, b, r in lowest
     ]
@@ -2528,10 +2494,10 @@ def interpret_correlations(corr: pd.DataFrame,
     # co-moves weakly, it does not offset.
     low_lead = ("The strongest return offsets are" if all(r < 0 for _a, _b, r in lowest)
                 else "The lowest correlations are")
-    low_sentence = (
-        f"{low_lead} {' and '.join(low_parts)}: pairs whose diversification comes "
-        "from structural differences in risk exposure rather than style tilts alone." + tail
-    ) if low_parts else ""
+    # The pairs and their correlations, and no reason for them. It said their
+    # diversification "comes from structural differences in risk exposure rather than
+    # style tilts alone" whatever the pairs were, two international equity sleeves too.
+    low_sentence = f"{low_lead} {' and '.join(low_parts)}." + tail if low_parts else ""
 
     sentences = [s for s in [high_sentence, low_sentence] if s]
     return "  \n".join(sentences)

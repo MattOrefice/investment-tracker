@@ -11,8 +11,10 @@ st.set_page_config(page_title="Trade Log", layout="wide")
 from src.asof import as_of_banner, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
-from src.ui_helpers import render_footer, render_page_header, write_guard_toast
+from src.prose_helpers import and_list, escape_md
+from src.ui_helpers import render_footer, render_page_header, table_height, write_guard_toast, wide_page
 render_page_header()
+wide_page()
 
 
 STATUS_COLOR = {
@@ -28,12 +30,12 @@ def _stars(n: int) -> str:
 
 def _safe_md(text):
     if text:
-        st.markdown(text.replace("$", r"\$"))
+        st.markdown(escape_md(text))
 
 
 def _safe_cap(text):
     if text:
-        st.caption(text.replace("$", r"\$"))
+        st.caption(escape_md(text))
 
 
 def _badge(status: str) -> str:
@@ -219,22 +221,18 @@ def _thesis_gaps(trades: list[dict]) -> "tuple[list[dict], list[str]]":
     return unlinked, stale
 
 
-def _join(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
-
-
 def _thesis_claim(unlinked: list[dict], stale: list[str]) -> str:
     claim = ("Every trade documents a position thesis, which rolls up to an investment "
              "view, which carries theme tags")
     if unlinked:
         tickers = list(dict.fromkeys(t["ticker"] for t in unlinked))
         n = len(unlinked)
-        claim += (f", except {n} trade{'s' if n != 1 else ''}: the {_join(tickers)} "
+        claim += (f", except {n} trade{'s' if n != 1 else ''}: the {and_list(tickers)} "
                   f"{'trades carry' if n != 1 else 'trade carries'} no thesis")
     claim += "."
     if stale:
         claim += (f" {len(stale)} active thes{'es' if len(stale) != 1 else 'is'} "
-                  f"({_join(stale)}) name{'' if len(stale) != 1 else 's'} a sleeve this "
+                  f"({and_list(stale)}) name{'' if len(stale) != 1 else 's'} a sleeve this "
                   "book no longer has.")
     return claim
 
@@ -250,7 +248,7 @@ if IS_DEMO:
     st.info(get_demo_banner_text())
 
 # ── Header ────────────────────────────────────────────────────────────────────
-_, col, _ = st.columns([1, 8, 1])
+col = st.container()
 with col:
     st.title("Trade Log & Theses")
     st.caption(_thesis_claim(_unlinked, _stale_theses))
@@ -286,8 +284,7 @@ with col:
             "completed as expected and position was unwound. Invalidated = the original "
             "analytical case was wrong. Exit conditions are expected unwind triggers; "
             "invalidation conditions are the scenarios that prove the original case analytically "
-            "wrong. A position can reach its exit without being invalidated, and vice versa. "
-            "Most thesis documentation systems collapse the two; this page keeps them separate.\n"
+            "wrong. A position can reach its exit without being invalidated, and vice versa.\n"
             "- **Themes**: allocator categories, not factor exposures. A position can express "
             "multiple thematic rationales simultaneously (e.g., REITs are both Drawdown "
             "protection and Regime change)."
@@ -299,7 +296,7 @@ with col:
 # ── Tabs ──────────────────────────────────────────────────────────────────────
 # Inside the content column, like everything above them: the tab row spanned the full
 # width while each tab's body sat in the column (audit item 10).
-_, _tabs_col, _ = st.columns([1, 8, 1])
+_tabs_col = st.container()
 with _tabs_col:
     tab_trades, tab_theses, tab_themes = st.tabs(["Trades", "Theses", "Themes"])
 
@@ -470,8 +467,6 @@ def render_trade_form():
 # ────────────────────────────────────────────────────────────────────────────
 
 def render_fidelity_import():
-    from datetime import date as _imp_date
-
     from src.ingestion.fidelity import parse_fidelity_transactions
     from src.ingestion.trade_import import dedupe_against_existing, split_known_tickers
     from src.trade_writer import build_thesis_lookup, write_trades_batch
@@ -569,11 +564,12 @@ def render_fidelity_import():
     } for l in to_import])
     st.dataframe(
         preview,
+        height=table_height(len(preview)),
         width="stretch",
         hide_index=True,
         column_config={
-            "Price":  st.column_config.NumberColumn(format="$%.2f"),
-            "Total":  st.column_config.NumberColumn(format="$%.2f"),
+            "Price":  st.column_config.NumberColumn(format="dollar"),
+            "Total":  st.column_config.NumberColumn(format="dollar"),
             "Shares": st.column_config.NumberColumn(format="%.4f"),
         },
     )
@@ -589,7 +585,7 @@ def render_fidelity_import():
             write_guard_toast()
             return
         thesis_lookup = build_thesis_lookup(data["pos_theses"])
-        today = _imp_date.today().isoformat()
+        today = today_et().isoformat()
         trades_list = [{
             "ticker":      l["ticker"],
             "trade_date":  l["trade_date"],
@@ -609,7 +605,7 @@ def render_fidelity_import():
             )
             st.rerun()
         else:
-            st.error("Import failed: no trades were written (check the write guard).")
+            st.error("Import failed. No trades were written, and the app's log has the reason.")
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -685,11 +681,12 @@ with tab_trades:
             df = pd.DataFrame(rows)
             st.dataframe(
                 df,
+                height=table_height(len(df)),
                 width='stretch',
                 hide_index=True,
                 column_config={
-                    "Price":       st.column_config.NumberColumn(format="$%.2f"),
-                    "Total Value": st.column_config.NumberColumn(format="$%.2f"),
+                    "Price":       st.column_config.NumberColumn(format="dollar"),
+                    "Total Value": st.column_config.NumberColumn(format="dollar"),
                     "Shares":      st.column_config.NumberColumn(format="%.3f"),
                 },
             )
@@ -697,8 +694,11 @@ with tab_trades:
                 with st.expander("Log a new trade"):
                     render_trade_form()
 
-        with st.expander("Import from Fidelity CSV"):
-            render_fidelity_import()
+            # A form that can write nothing, asking a visitor to the public demo for an
+            # account history, is not shown there.
+            if is_write_enabled():
+                with st.expander("Import from Fidelity CSV"):
+                    render_fidelity_import()
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -778,7 +778,7 @@ with tab_theses:
                     summary = t.get("view_summary") or ""
                     if summary:
                         truncated = (summary[:120] + "…") if len(summary) > 120 else summary
-                        st.caption(truncated.replace("$", r"\$"))
+                        st.caption(escape_md(truncated))
 
         if invalid_inv:
             with st.expander(f"Invalidated theses ({len(invalid_inv)})"):
@@ -787,7 +787,7 @@ with tab_theses:
                     summary = t.get("view_summary") or ""
                     if summary:
                         truncated = (summary[:120] + "…") if len(summary) > 120 else summary
-                        st.caption(truncated.replace("$", r"\$"))
+                        st.caption(escape_md(truncated))
 
         st.divider()
 
@@ -804,14 +804,18 @@ with tab_theses:
                 pos_rows.append({
                     "Sleeve":            sleeve_part,
                     "Ticker":            ticker_part,
-                    "Vehicle Rationale": (rat[:120] + "…") if len(rat) > 120 else rat,
+                    "Vehicle Rationale": rat,      # whole: a click on the cell opens it
                     "Conviction":        _stars(pt["conviction"]),
                     "Investment Thesis": pt.get("parent_title") or "—",
                 })
             st.dataframe(
                 pd.DataFrame(pos_rows),
+                height="content",
                 width='stretch',
                 hide_index=True,
+                column_config={"Vehicle Rationale": st.column_config.TextColumn(
+                    width="large", help="Select a cell and press Enter, or double-click it, "
+                                        "to read the whole rationale.")},
             )
 
         with st.expander("Methodology", expanded=False):
@@ -845,14 +849,18 @@ with tab_themes:
         if not themes:
             st.info("No themes defined yet.")
         else:
+            # The thesis with the most themes, as the example. The text typed REITs, and
+            # "a dominant 78% equity allocation" beside a 79.6% target.
+            _tagged = [(len(t["theme_names"].split(", ")), t["title"], t["theme_names"])
+                       for t in data["inv_theses"]
+                       if t["status"] == "active" and t.get("theme_names")]
+            _n, _title, _names = max(_tagged, default=(0, "", ""))
             st.markdown(
-                "Themes are allocator categories, not return drivers. Each theme represents "
-                "a class of strategy rationale that a portfolio might want explicit exposure "
-                "to or explicit absence of. Institutional investors use the same framework "
-                "to classify manager mandates. A single position can express multiple "
-                "thematic rationales simultaneously: REITs provide both inflation-correlated "
-                "returns (Regime change) and equity-like diversification drag in a portfolio "
-                "with a dominant 78% equity allocation (Drawdown protection)."
+                "Themes are allocator categories, not return drivers: each is a reason a "
+                "portfolio might want an exposure, or want to go without it. One thesis can "
+                "carry several."
+                + (f" {_title}, for example, carries {and_list(_names.split(', '))}."
+                   if _n > 1 else "")
             )
             for theme in themes:
                 _t_active = theme.get("active_count") or 0
@@ -880,13 +888,10 @@ with tab_themes:
                 else:
                     st.caption("No linked theses.")
 
-                active_n = theme.get("active_count") or 0
+                # The active count is beside the theme's name.
                 closed_n = theme.get("closed_count") or 0
                 inv_n    = theme.get("inv_count") or 0
-                st.caption(
-                    f"{active_n} active theses  ·  "
-                    f"{closed_n} closed  ·  "
-                    f"{inv_n} invalidated"
-                )
+                if closed_n or inv_n:
+                    st.caption(f"{closed_n} closed  ·  {inv_n} invalidated")
                 st.divider()
 render_footer()

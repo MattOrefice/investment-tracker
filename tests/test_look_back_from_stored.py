@@ -70,3 +70,31 @@ def test_a_stale_cache_offline_still_prices_the_lots(use_demo_db, offline):
     assert not etf.empty and (etf["current_price"] > 0).all(), (
         "lots priced at zero offline on a stale cache: "
         f"{sorted(etf.loc[etf['current_price'] <= 0, 'ticker'].unique())}")
+
+
+def test_a_lot_with_no_price_is_not_valued_rather_than_worth_nothing(use_demo_db, monkeypatch):
+    """A fund with no price on file counted as a price of zero, so its lots' whole cost
+    read as an unrealized loss and the page proposed selling them to harvest it."""
+    import src.tax_lots as tax_lots
+    from src.harvest import compute_harvest_candidates
+    real = tax_lots.get_prices
+
+    def no_vnq(ticker, start, end):
+        if ticker == "VNQ":
+            raise RuntimeError("no network")
+        return real(ticker, start, end)
+
+    monkeypatch.setattr(tax_lots, "get_prices", no_vnq)
+    lots = tax_lots.get_lot_inventory(
+        as_of=_newest_stored(),
+        account_ids=[a["account_id"] for a in tax_lots.taxable_accounts()])
+    vnq, others = lots[lots["ticker"] == "VNQ"], lots[lots["ticker"] != "VNQ"]
+    assert len(vnq) and others["not_valued"].isna().all()
+    assert vnq[["current_price", "market_value", "unrealized_gl"]].isna().all().all()
+    assert (vnq["cost_basis_total"] > 0).all()
+    assert tax_lots.not_valued_note(lots).startswith(f"VNQ's {len(vnq)} lot")
+    assert "because no price is on file for it" in tax_lots.not_valued_note(lots)
+    assert tax_lots.summary_metrics(lots)["market_value_total"] == pytest.approx(
+        others["market_value"].sum())
+    assert "VNQ" not in {c["ticker"] for c in compute_harvest_candidates(
+        lots, action_threshold=0, pct_threshold=0, st_tax_rate=None, lt_tax_rate=None)}

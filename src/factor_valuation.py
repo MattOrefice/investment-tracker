@@ -34,6 +34,7 @@ import numpy as np
 import pandas as pd
 
 from src.factors import load_beme_breakpoints
+from src.prose_helpers import percentile_ordinal
 
 # HML's NYSE book-to-market breakpoints: growth portfolio below the 30th
 # percentile, value portfolio above the 70th.
@@ -46,14 +47,6 @@ _PCT_EXTREME_LOW  = 0.10
 _PCT_LOW          = 0.30
 _PCT_HIGH         = 0.70
 _PCT_EXTREME_HIGH = 0.90
-
-
-def _ordinal(n: float) -> str:
-    """Format a percentile as an ordinal, e.g. 92 -> '92nd'."""
-    n = int(round(n))
-    if 11 <= (n % 100) <= 13:
-        return f"{n}th"
-    return f"{n}{['th', 'st', 'nd', 'rd', 'th'][min(n % 10, 4)]}"
 
 
 def value_spread(high_bm: float, low_bm: float) -> float:
@@ -111,7 +104,7 @@ def interpret_value_spread(current_value: float, percentile_fraction: float) -> 
     return: a factor can perform well and still be cheap, or perform well while
     expensive.
     """
-    pct_label = _ordinal(percentile_fraction * 100)
+    pct_label = percentile_ordinal(percentile_fraction * 100)
 
     if percentile_fraction >= _PCT_EXTREME_HIGH:
         return (

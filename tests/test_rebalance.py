@@ -545,7 +545,7 @@ def test_interpret_status_all_in_band_names_closest():
     txt = interpret_rebalance_status(d)
     assert "within their tolerance bands" in txt
     assert "B is closest to breach" in txt
-    assert "1.0% of headroom" in txt
+    assert "1.0 percentage points over its target, in a band of ±2.0." in txt
 
 
 def test_closest_to_breach_uses_headroom_not_drift():
@@ -900,3 +900,34 @@ def test_suggest_contributions_silent_when_the_ticker_is_merely_not_held():
     )
     assert not result.empty
     assert set(result["Ticker"]) == {"CORE_ETF"}
+
+
+# ── the split adds up to the cent (December 2026) ─────────────────────────────
+
+@pytest.mark.parametrize("cash", [0.05, 1.0, 100.0, 333.33, 1000.0, 9999.99])
+def test_the_suggested_split_adds_to_the_cash_to_the_cent(cash):
+    """Rounded one at a time, the splits of $100 added to $100.01, and the page's
+    reconciliation called the cent overallocated."""
+    from src.rebalance import suggest_contributions
+    targets = {f"S{i}": w for i, w in enumerate(
+        (0.1735, 0.1531, 0.0918, 0.0816, 0.0708, 0.0625, 0.0375, 0.0333, 0.0918, 0.0612,
+         0.0408, 0.1021))}
+    prices = {f"T{i}": 10.0 + 7 * i for i in range(12)}
+    df = suggest_contributions(
+        portfolio_value=1345.0, cash_to_deploy=cash,
+        sleeve_weights={s: w * (0.97 if i % 2 else 1.03) for i, (s, w) in enumerate(targets.items())},
+        saa_targets=targets, ticker_to_sleeve={f"T{i}": f"S{i}" for i in range(12)},
+        prices=prices, coverage=_cov(prices))
+    assert round(sum(df["Suggested $"]) * 100) == round(cash * 100), df["Suggested $"].tolist()
+    assert (df["Suggested $"] >= 0).all()
+    bought = df["Suggested Shares"] * df["Price"]
+    assert ((bought - df["Suggested $"]).abs() < 0.01).all()
+
+
+def test_rounding_moves_no_amount_by_more_than_a_cent():
+    from src.rebalance import _to_the_cent
+    amounts = [100 / 12] * 12
+    out = _to_the_cent(amounts)
+    assert sum(round(x * 100) for x in out) == 10000
+    assert max(abs(a - b) for a, b in zip(amounts, out)) < 0.01
+    assert _to_the_cent([]) == [] and _to_the_cent([12.34]) == [12.34]
