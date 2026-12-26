@@ -1971,10 +1971,12 @@ def _build_asset_eval_section() -> dict:
                 "w_no":   "—",
                 "w_with": f"{btc_wt_con:.1%}",
             })
-            result["sharpe_con_no"]   = f"{sharpe_con_no:.3f}"
-            result["sharpe_con_with"] = f"{sharpe_con_with:.3f}"
+            from src.prose_helpers import places_that_add
+            dp = places_that_add([sharpe_con_with, -sharpe_con_no], delta_sharpe_con, least=3)
+            result["sharpe_con_no"]   = f"{sharpe_con_no:.{dp}f}"
+            result["sharpe_con_with"] = f"{sharpe_con_with:.{dp}f}"
             # A Sharpe ratio is not in basis points (audit item 9).
-            result["delta_sharpe_con"] = f"{delta_sharpe_con:+.3f}"
+            result["delta_sharpe_con"] = f"{delta_sharpe_con:+.{dp}f}"
     except Exception:
         _unavailable("mv")
 

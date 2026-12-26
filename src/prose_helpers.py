@@ -3,6 +3,8 @@
 Centralizes threshold logic so that changes to label tiers propagate
 consistently to all panels that use them.
 """
+import math
+from decimal import Decimal
 
 
 # ── Labels: a classification of a computed figure, stated in words ────────────
@@ -170,6 +172,23 @@ def percentile_label(pct: float) -> str:
     if pct > 25:
         return "below the historical median"
     return "historically low"
+
+
+def places_that_add(parts: "list[float]", total: float, least: int = 0) -> int:
+    """The fewest decimals, ``least`` or more, at which ``parts`` and ``total``, each
+    printed to them, add up as printed.
+
+    Rounded one by one, a sum can print as "+100 + 109 = +208" (99.69, 108.75 and 208.44):
+    right, and a mistake to a reader who adds it up. A sentence that prints a sum or a
+    difference with its parts asks here how many decimals show it. ``least`` when the
+    parts do not add up to ``total`` in the first place, or one of them is no number."""
+    figures = [*parts, total]
+    if all(math.isfinite(x) for x in figures):
+        for places in range(least, least + 5):
+            *shown, whole = (Decimal(f"{x:.{places}f}") for x in figures)
+            if sum(shown) == whole:
+                return places
+    return least
 
 
 def and_list(items: "list[str]") -> str:

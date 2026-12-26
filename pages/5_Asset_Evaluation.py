@@ -15,7 +15,7 @@ from src.asof import as_of_banner, today_et
 from src.charts import correlation_bars
 from src import macro
 from src.prices import is_valid_ticker
-from src.prose_helpers import a_or_an
+from src.prose_helpers import a_or_an, places_that_add
 from src.ui_helpers import jump_links, render_footer, render_page_header
 
 _c = ae.fmt_corr
@@ -797,11 +797,12 @@ with col:
                 f"the mean-variance optimizer assigns Bitcoin a {btc_wt_con:.1%} weight"
             )
 
+        _dp = places_that_add([sharpe_con_with, -sharpe_con_no], delta_sharpe_con, least=3)
         st.markdown(
             f"Under realistic institutional constraints (max 25% per sleeve), "
             f"{btc_wt_note}. "
-            f"The constrained Sharpe is {sharpe_con_no:.3f} (without BTC) "
-            f"and {sharpe_con_with:.3f} (with BTC), a change of {delta_sharpe_con:+.3f}. "
+            f"The constrained Sharpe is {sharpe_con_no:.{_dp}f} (without BTC) "
+            f"and {sharpe_con_with:.{_dp}f} (with BTC), a change of {delta_sharpe_con:+.{_dp}f}. "
             "This result is driven by BTC's high sample return. "
             "It does not account for estimation error in the mean, which is extremely large "
             f"for {a_or_an(_years_s)} {_years_s}-year history of a volatile, regime-shifting asset. "
