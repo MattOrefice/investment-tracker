@@ -177,14 +177,20 @@ def _add_recession_shading(fig: go.Figure, periods: list, start_filter: str) -> 
         )
 
 
-def _add_current_annotation(fig: go.Figure, val: float, label: str) -> None:
+def _add_current_annotation(fig: go.Figure, val: float, label: str, *,
+                            clear_of: "float | None" = None) -> None:
+    """The red line at the current reading, with its label at the line's left end: above
+    the line, or below it when the reading is under ``clear_of``, a reference line that
+    carries its own label there (_add_reference_line's ``away_from``). Each label is then
+    on the outer side of its line, however close the two lines are."""
     fig.add_hline(
         y=val,
         line_dash="solid",
         line_color=_C["current"],
         line_width=1.5,
         annotation_text=label,
-        annotation_position="top left",
+        annotation_position="bottom left" if clear_of is not None and val < clear_of
+        else "top left",
         annotation_font_size=10,
         annotation_font_color=_C["current"],
         annotation_bgcolor=_LABEL_BG,
@@ -197,8 +203,10 @@ def _add_reference_line(fig: go.Figure, y: float, label: str, *, dash: str = "da
 
     By default the label sits right of the plot, in the margin _apply_style leaves for it.
     A label too long for a margin goes at the line's left end: with ``away_from`` (the
-    current reading, whose own label is above its line there), on the far side of the
-    line from it, so the two never share a row.
+    current reading, labeled there too), on the far side of the line from it. The reading's
+    own label takes the far side from this one (_add_current_annotation's ``clear_of``), so
+    the two never share a row. It stayed above its line until December 2026, and an excess
+    CAPE yield of -0.25% was printed over "0 = bonds match equities".
     """
     position = "right"
     if away_from is not None or side == "left":
@@ -265,8 +273,8 @@ def _load_cape_series() -> pd.Series:
 
 @st.cache_data(ttl=86400, show_spinner=False)
 def _load_cape_reading() -> "shiller.CapeReading":
-    """The latest reading's month, read date and source (#478 I06), cached as long as
-    the series it belongs to."""
+    """The latest reading's month, date and source (#478 I06), cached as long as the
+    series it belongs to."""
     return shiller.latest_reading()
 
 
@@ -357,7 +365,7 @@ with col:
                   "Credit percentiles use the history FRED provides, stated on each credit panel.")
         return (
             f"Last updated: {_when(datetime.now().astimezone())}. "
-            f"Data: FRED, and for CAPE {shiller.CREDIT}. "
+            f"Data: FRED; CAPE and trailing P/E are from {shiller.CREDIT}. "
             "Percentile basis varies by panel and is labeled on each. The "
             "macro-indicator percentiles (growth, inflation, rates, the dollar) are measured "
             "against the window its selector picks, and the valuation, factor-regime, value-spread "
@@ -1006,6 +1014,7 @@ with col:
         _add_current_annotation(
             fig_cpi, current_cpi,
             f"Current {current_cpi:.1f}% ({_ordinal(cpi_pctile_w)} pct, {cpi_scope_short})",
+            clear_of=2.0,
         )
         _apply_style(fig_cpi)
         fig_cpi.update_yaxes(title_text="YoY Change (%)")
@@ -1074,6 +1083,7 @@ with col:
         _add_current_annotation(
             fig_be, current_be,
             f"Current {current_be:.2f}% ({_ordinal(be_pctile_w)} pct, {be_scope_short})",
+            clear_of=2.0,
         )
         _apply_style(fig_be)
         fig_be.update_yaxes(title_text="Breakeven Inflation (%)")
@@ -1140,6 +1150,7 @@ with col:
         _add_current_annotation(
             fig_r10, current_real10y,
             f"Current {current_real10y:+.2f}% ({_ordinal(real10y_pctile_w)} pct, {real10y_scope_short})",
+            clear_of=0,
         )
         _apply_style(fig_r10)
         fig_r10.update_yaxes(title_text="Real Yield (%)")
@@ -1208,6 +1219,7 @@ with col:
         _add_current_annotation(
             fig_yc, current_spread_bps,
             f"Current {current_spread_bps:+.0f} bps ({_ordinal(yc_pctile_w)} pct, {yc_scope_short})",
+            clear_of=0,
         )
         _apply_style(fig_yc)
         fig_yc.update_yaxes(title_text="Spread (bps)")
@@ -1698,6 +1710,7 @@ with col:
         _add_current_annotation(
             fig_nfci, current_nfci,
             f"Current {current_nfci:+.2f} ({_ordinal(nfci_pctile)} pct, full history)",
+            clear_of=0,
         )
         _apply_style(fig_nfci)
         fig_nfci.update_yaxes(title_text="NFCI (std. units)")
@@ -1767,9 +1780,9 @@ with col:
             "Window", ["20Y", "50Y", "Max"],
             index=2, key="cape_window", horizontal=True,
         )
-        # Wherever the CAPE figure prints on this page, the date it was read prints
-        # with it (#478 I06): multpl files the current month's reading so far under
-        # the month, and only the read date tells it from the month's own figure.
+        # Wherever the CAPE figure prints on this page, its date prints with it (#478
+        # I06): Shiller's file holds the current month's reading so far under the month,
+        # and only the file's date tells it from the month's own figure.
         cape_read       = shiller.read_clause(cape_reading)
         cape_read_short = shiller.read_short(cape_reading)
         w_start_cape  = _window_start(cape_window)
@@ -1817,15 +1830,11 @@ with col:
         # where the file begins in 1871, spans 155 years, and last reached 40 before
         # the current run in September 2000.
         _cape_first, _ = cape_record_span(cape_series)
-        # Yale is the fallback, and a figure read from it says so (cape_read names it).
-        _cape_source = (f"Source: {shiller.CREDIT}, monthly"
-                        if cape_reading.source != shiller.YALE else
-                        "Source: Robert Shiller's Yale data file, monthly")
         st.caption(
             f"{_ordinal(cape_pctile_w)} percentile of {cape_scope} "
             f"· full history: {_ordinal(cape_pctile)} pct since {_cape_first} "
             f"· {cape_last_date.strftime('%B %Y')} reading, {cape_read} "
-            f"· {_cape_source}"
+            f"· Source: {shiller.SITE}, monthly"
             # The implied 10-year real return went (#625): its formula cited no source.
         )
 
@@ -1855,6 +1864,7 @@ with col:
         ).sort_index()
         ttm_val    = float(ttm_series.iloc[-1])
         ttm_asof   = format_long_date(pd.Timestamp(_ttm_df["obs_date"].iloc[-1]))
+        ttm_through = f"{pd.Timestamp(_ttm_df['earnings_through'].iloc[-1]):%B %Y}"
         ttm_median = float(ttm_series.median())
         ttm_ok = True
     except Exception:
@@ -1918,10 +1928,9 @@ with col:
         st.caption(
             f"{_ordinal(ttm_pctile_w)} percentile of {ttm_scope} "
             f"· full history: {_ordinal(ttm_pctile)} pct since {_ttm_first} "
-            f"· data as of {ttm_asof} "
-            "· Source: multpl.com, S&P 500 trailing-twelve-month P/E, monthly. "
-            "Recent months are provisional until the underlying quarterly "
-            "earnings finalize (multpl flags them as estimates)."
+            f"· data as of {ttm_asof} · Source: {shiller.SITE}, monthly. "
+            f"Earnings are the S&P 500's for the four quarters through {ttm_through}, the "
+            "latest in Shiller's file."
         )
 
         if cape_ok:
@@ -2092,6 +2101,7 @@ with col:
         _add_current_annotation(
             fig_ecy, current_ecy,
             f"Current {current_ecy:.2f}% ({_ordinal(ecy_pctile_w)} pct, {ecy_scope_short})",
+            clear_of=0,
         )
         _apply_style(fig_ecy, height=_CHART_H_CAPE)
         fig_ecy.update_yaxes(title_text="ECY (%)")
@@ -2172,6 +2182,7 @@ with col:
         _add_current_annotation(
             fig_us, current_spread_pp,
             f"Current {spread_sign}{current_spread_pp:.1f}%",
+            clear_of=0,
         )
         _apply_style(fig_us)
         fig_us.update_yaxes(title_text="12M return spread (%, US minus Intl)")
@@ -2702,10 +2713,15 @@ with col:
             "**FRED USREC** (NBER recession indicator): lags recession end by ~12 months"
             + ("" if rec_periods is not None else " · unavailable"),
             (
-                f"**Shiller CAPE** ({shiller.CREDIT}; Shiller's own Yale data file is the "
-                f"fallback, and a figure read from it says so): latest reading "
+                f"**Shiller CAPE** ({shiller.SITE}): latest reading "
                 f"**{cape_series.dropna().index[-1].strftime('%b %Y')}**, {cape_read}"
                 if cape_ok else "**Shiller CAPE**: unavailable"
+            ),
+            (
+                f"**S&P 500 trailing P/E** ({shiller.SITE}): latest reading "
+                f"**{ttm_series.dropna().index[-1].strftime('%b %Y')}**, on earnings through "
+                f"{ttm_through}"
+                if ttm_ok else "**S&P 500 trailing P/E**: unavailable"
             ),
         ]
         _quarterly = [

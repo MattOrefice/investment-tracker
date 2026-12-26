@@ -59,6 +59,11 @@ python-dotenv==1.2.4
 python-dateutil==3.0.0
 requests==2.34.2
 openpyxl==3.1.5
+# pandas reads Robert Shiller's ie_data.xls with it, when tools/refresh_market_data.py
+# refreshes CAPE and the trailing P/E: the file is in Excel's old .xls format, which
+# openpyxl does not open. pandas 3.1.0 is retiring its other .xls reader, xlrd, for this
+# one. No page reads the file. 0.11.0 was the newest release on December 26, 2026.
+python-calamine==0.11.0
 jinja2==3.1.6
 # Pinned exactly at the version CI installed on October 16, 2026 (#299, decided by the
 # owner that day). With an open upper end, a release that makes harfbuzz-subset
@@ -73,10 +78,10 @@ xhtml2pdf==0.2.17; sys_platform == 'win32'
 # already has; on Windows, the installed Chrome. It does not download one.
 kaleido==1.5.0
 lxml==6.1.3
-# pandas.read_html (src/shiller.py, src/trailing_pe.py) falls back to BeautifulSoup
-# with html5lib when lxml fails. beautifulsoup4 came in through yfinance until
-# yfinance was removed: src/prices.py calls Yahoo's v8/chart endpoint through
-# requests, and nothing imports yfinance. 4.15.0 is what run 39812895641 installed.
+# lxml, html5lib and beautifulsoup4 are what pandas.read_html parses a page with. Nothing
+# calls it since December 2026, when CAPE and the trailing P/E moved from multpl.com's
+# tables to Shiller's file, so the three can go, in a PR of their own. 4.15.0 is what run
+# 39812895641 installed.
 beautifulsoup4==4.15.0
 statsmodels==0.15.0
 scipy==1.17.1

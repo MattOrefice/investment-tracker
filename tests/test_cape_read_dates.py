@@ -1,23 +1,27 @@
 """Every CAPE reading is dated, and a quarter lock takes its last month only from a
 reading made after that month ended (#478 I06, with I07's credit).
 
-multpl's top row is the current month's reading so far, and the file stores it under
-that month. With no read date beside it, nothing told it from the month's own figure:
-the 2026-09-25 refresh filed 41.48 under September, a Q3 lock would have held it as
-"the quarter's last monthly reading", and multpl's September row read 40.90 once the
-month had ended. The PDF also credited CAPE to Yale, which is only the fallback.
+A source's newest row is the current month's reading so far, and the file stores it under
+that month. With no date beside it, nothing told it from the month's own figure: the
+2026-09-25 refresh filed 41.48 under September, a Q3 lock would have held it as "the
+quarter's last monthly reading", and it read 40.90 once the month had ended.
+
+Since December 2026 the readings come from Robert Shiller's data file, and a reading's date
+is the file's: the file of December 4 prices December at one close, whenever it is fetched.
+They came from multpl.com's table before, dated by the day each was read there, and the Q3
+2026 lock holds those.
 
 Pinned here:
-  * the committed file gives every reading a read date and a source, and every month
-    but the latest was read after it ended;
+  * the committed file gives every reading a date and its source, and every month but the
+    latest is dated after it ended;
   * the refresh writes them, and re-dates only what is new, revised, or read for the
     first time after its month ended;
   * the lock's gate, from both sides: a reading made on the month's last session or
     before it waits, one made the day after locks;
-  * a new lock holds each reading's read date and source; the five committed locks
-    hold none, stay as they were, and their text claims none;
-  * the PDF credits multpl.com and prints the read date with every CAPE figure; a
-    figure read from Yale says so.
+  * a new lock holds each reading's date and source; the five locks taken before readings
+    were dated hold none, stay as they were, and their text claims none;
+  * the PDF credits Shiller's file and prints the date with every CAPE figure; a figure
+    read from multpl.com says so.
 
 The pages are rendered in tests/render/test_cape_read_dates_render.py.
 """
@@ -50,9 +54,9 @@ def test_every_committed_reading_records_its_read_date_and_source():
     raw = pd.read_csv(shiller._CACHE_CSV, dtype=str)
     assert list(raw.columns) == ["date", "cape", "read_on", "source"]
     assert raw["read_on"].notna().all() and raw["source"].notna().all()
-    assert set(raw["source"]) <= {shiller.MULTPL, shiller.YALE}
+    assert set(raw["source"]) == {shiller.SHILLER}
     r = shiller.get_cape_readings()
-    assert len(r) == len(raw) > 1800, "premise: the scan reaches the whole record"
+    assert len(r) == len(raw) > 1700, "premise: the scan reaches the whole record"
     early = [m.date().isoformat() for m, d in zip(r.index[:-1], r["read_on"][:-1])
              if not shiller.read_after_month_end(m, d)]
     assert early == [], ("only the latest month may be a reading made before its month "
@@ -138,14 +142,14 @@ def test_a_refresh_dates_what_is_new_revised_or_first_read_after_its_month_ended
     ]
 
 
-def test_a_refresh_that_fell_back_to_yale_says_so_on_every_reading_it_took():
+def test_a_refresh_from_another_source_says_so_on_every_reading_it_took():
     from src.shiller import stamp_readings
-    stored = _stored([("2023-08-01", 30.5, date(2026, 8, 12), "multpl"),
-                      ("2023-09-01", 30.1, date(2026, 8, 12), "multpl")])
-    out = stamp_readings(_fetched([("2023-08-01", 30.5), ("2023-09-01", 30.1)], "yale"),
-                         stored, date(2026, 10, 4))
-    assert out["source"].tolist() == ["yale", "yale"], "the same value from another source"
-    assert out["read_on"].tolist() == ["2026-10-04", "2026-10-04"]
+    stored = _stored([("2026-08-01", 41.13, date(2026, 10, 4), "multpl"),
+                      ("2026-09-01", 40.9, date(2026, 10, 4), "multpl")])
+    out = stamp_readings(_fetched([("2026-08-01", 41.13), ("2026-09-01", 40.34)], "shiller"),
+                         stored, date(2026, 12, 4))
+    assert out["source"].tolist() == ["shiller"] * 2, "the same value from another source"
+    assert out["read_on"].tolist() == ["2026-12-04"] * 2
 
 
 def test_a_first_refresh_dates_every_reading(tmp_path):
@@ -155,73 +159,59 @@ def test_a_first_refresh_dates_every_reading(tmp_path):
         assert out.values.tolist() == [["2026-06-01", 40.16, "2026-10-04", "multpl"]]
 
 
-def test_the_fetch_names_the_source_that_answered(monkeypatch):
-    from src import shiller
-
-    class _Resp:
-        def __init__(self, text=None, content=None):
-            self.text, self.content = text, content
-
-        def raise_for_status(self):
-            pass
-
-    html = ("<table><thead><tr><th>Date</th><th>Value</th></tr></thead><tbody>"
-            "<tr><td>Sep 1, 2026</td><td>40.90</td></tr></tbody></table>")
-    monkeypatch.setattr(shiller.requests, "get", lambda url, **k: _Resp(text=html))
-    assert shiller.fetch_cape_dataframe()["source"].tolist() == ["multpl"]
-
-    def _multpl_down(url, **k):
-        if url == shiller._MULTPL_URL:
-            raise OSError("multpl down")
-        return _Resp(content=b"xls")
-
-    monkeypatch.setattr(shiller.requests, "get", _multpl_down)
-    monkeypatch.setattr(shiller, "_parse_excel_bytes", lambda b: pd.DataFrame(
-        {"date": pd.to_datetime(["2023-09-01"]), "cape": [30.1], "sp500_real": [1.0],
-         "earnings_real": [1.0]}))
-    df = shiller.fetch_cape_dataframe()
-    assert list(df.columns) == ["date", "cape", "source"] and df["source"].tolist() == ["yale"]
-
-
-def test_the_refresh_tool_writes_the_read_date_and_the_source(tmp_path, monkeypatch, capsys):
-    import src.asof as asof
+def test_the_refresh_tool_writes_the_files_date_and_the_source(tmp_path, monkeypatch, capsys):
+    """Shiller's file of December 4, fetched on December 26 and again in January: a reading
+    is dated by the file, so December stays the reading so far until he publishes another."""
     import tools.refresh_market_data as tool
     from src import shiller
     csv = tmp_path / "cape.csv"
-    csv.write_text("date,cape\n2026-08-01,41.13\n2026-09-01,41.48\n")
+    csv.write_text("date,cape,read_on,source\n2026-10-01,41.38,2026-10-04,multpl\n")
     monkeypatch.setattr(shiller, "_CACHE_CSV", csv)
-    monkeypatch.setattr(asof, "today_et", lambda now=None: date(2026, 10, 4))
-    fetched = _fetched([("2026-08-01", 41.13), ("2026-09-01", 40.90), ("2026-10-01", 41.38)])
-    monkeypatch.setitem(tool._TARGETS, "cape", (csv, lambda: fetched, tool._write_cape,
+    published = {"on": date(2026, 12, 4), "dec": 38.33}
+
+    def fetch():
+        rows = [("2026-10-01", 40.27), ("2026-11-01", 38.37), ("2026-12-01", published["dec"])]
+        return _fetched(rows, "shiller").assign(read_on=published["on"])
+
+    monkeypatch.setitem(tool._TARGETS, "cape", (csv, fetch, tool._write_cape,
                                                shiller.cape_frontier))
     assert tool.refresh(["cape"]) == 0
-    assert csv.read_text().split() == [
-        "date,cape,read_on,source", "2026-08-01,41.13,2026-10-04,multpl",
-        "2026-09-01,40.9,2026-10-04,multpl", "2026-10-01,41.38,2026-10-04,multpl"]
+    first = csv.read_text()
+    assert first.split() == [
+        "date,cape,read_on,source", "2026-10-01,40.27,2026-12-04,shiller",
+        "2026-11-01,38.37,2026-12-04,shiller", "2026-12-01,38.33,2026-12-04,shiller"]
     out = capsys.readouterr().out
-    assert "source: multpl" in out and "REFRESHED  2026-09-01 -> 2026-10-01" in out
+    assert "source: shiller" in out and "REFRESHED  2026-10-01 -> 2026-12-01" in out
+    assert not shiller.read_after_month_end("2026-12-01", date(2026, 12, 4)), (
+        "a quarter lock still waits for December")
 
-    # A second refresh a day later re-dates only October, the month still open.
-    monkeypatch.setattr(asof, "today_et", lambda now=None: date(2026, 10, 5))
+    # Fetched again before he updates it: the same file, and not a line moves.
+    assert tool.refresh(["cape"]) == 0 and csv.read_text() == first
+
+    # His January file: December is its own month's figure now, and only it is re-dated.
+    published.update(on=date(2027, 1, 5), dec=38.91)
     assert tool.refresh(["cape"]) == 0
-    assert [ln.split(",")[2] for ln in csv.read_text().split()[1:]] == [
-        "2026-10-04", "2026-10-04", "2026-10-05"]
+    assert csv.read_text().split()[1:] == [
+        "2026-10-01,40.27,2026-12-04,shiller", "2026-11-01,38.37,2026-12-04,shiller",
+        "2026-12-01,38.91,2027-01-05,shiller"]
+    assert shiller.read_after_month_end("2026-12-01", date(2027, 1, 5))
 
 
 # ── the wording ──────────────────────────────────────────────────────────────
 
 def test_a_figure_states_when_and_where_it_was_read():
     from src.shiller import CapeReading, read_clause, read_short, reading_label
+    shillers = CapeReading(date(2026, 12, 1), 38.33, date(2026, 12, 4), "shiller")
     multpl = CapeReading(date(2026, 9, 1), 40.9, date(2026, 10, 4), "multpl")
-    yale = CapeReading(date(2023, 9, 1), 30.1, date(2026, 10, 4), "yale")
     undated = CapeReading(date(2026, 6, 1), 40.16, None, None)
+    assert read_clause(shillers) == "from Robert Shiller's data file of December 4, 2026"
     assert read_clause(multpl) == "read October 4, 2026 from multpl.com"
-    assert read_clause(yale) == ("read October 4, 2026 from Robert Shiller's Yale data file, "
-                                 "the fallback source")
     assert read_clause(undated) == NOT_RECORDED
+    assert read_short(shillers) == "as of Dec 4, 2026"
     assert read_short(multpl) == "read Oct 4, 2026"
-    assert read_short(yale) == "read Oct 4, 2026 from Yale, the fallback"
     assert read_short(undated) == "read date not recorded"
+    assert reading_label(shillers) == ("December 2026, from Robert Shiller's data file of "
+                                       "December 4, 2026")
     assert reading_label(multpl) == "September 2026, read October 4, 2026 from multpl.com"
     assert reading_label(undated, "the quarter's last monthly reading") == (
         f"June 2026, the quarter's last monthly reading; {NOT_RECORDED}")
@@ -349,13 +339,13 @@ def test_q3_locks_the_reading_made_the_day_after_and_holds_its_read_date(
     assert _exec_cape(again) == _exec_cape(snap)
 
 
-def test_a_locked_reading_from_yale_says_so(q3_book, tmp_path, monkeypatch):
+def test_a_locked_reading_from_shillers_file_says_so(q3_book, tmp_path, monkeypatch):
     from src.cache import capture_quarter_snapshot
-    _september(tmp_path, monkeypatch, 40.9, "2026-10-01", source="yale")
+    _september(tmp_path, monkeypatch, 40.34, "2026-10-02", source="shiller")
     snap, _ = capture_quarter_snapshot("2026Q3")
     assert _exec_cape(snap).endswith(
-        "(September 2026, the quarter's last monthly reading, read October 1, 2026 from "
-        "Robert Shiller's Yale data file, the fallback source).")
+        "(September 2026, the quarter's last monthly reading, from Robert Shiller's data file "
+        "of October 2, 2026).")
 
 
 def test_the_locked_readings_round_trip_exactly():
@@ -413,7 +403,8 @@ def test_the_committed_locks_text_claims_no_read_date(book, tmp_path, monkeypatc
         assert held.read_on is None and held.source is None, q
         assert sentence.endswith(
             f"({month}, the quarter's last monthly reading; {NOT_RECORDED})."), (q, sentence)
-        assert "multpl" not in sentence and "read October" not in sentence, (q, sentence)
+        for borrowed in ("multpl", "Robert Shiller", "read October", "December 4"):
+            assert borrowed not in sentence, (q, sentence)
 
 
 # ── the PDF ──────────────────────────────────────────────────────────────────
@@ -433,18 +424,21 @@ def q2_report(tmp_path_factory):
     return " ".join(html.split())
 
 
-def test_the_pdf_credits_multpl_and_keeps_yale_as_the_fallback(q2_report):
+def test_the_pdf_credits_shillers_file(q2_report):
     from src.shiller import CREDIT
     credit = str(escape(CREDIT))
-    assert CREDIT == "multpl.com's computation of Robert Shiller's CAPE"
+    assert CREDIT == "Robert Shiller's data file (shillerdata.com)"
     # Macro Context's footnote, the methodology entry and the disclaimer.
     assert q2_report.count(credit) == 3
-    assert (f"CAPE is {credit}; Shiller's own Yale data file is the fallback, and a figure "
-            "read from it says so.") in q2_report
+    assert f"CAPE is from {credit}." in q2_report
     assert f"<dd>From {credit}, one reading a month." in q2_report
     assert f"valuation data from {credit}." in q2_report
+    # The one mention of the source before it: what an earlier lock's reading came from.
+    assert q2_report.count("multpl.com") == 1
+    assert ("A quarter locked before December 2026 holds the reading multpl.com gave, and "
+            "says so where it recorded the source.") in q2_report
     for old in ("Robert Shiller / Yale", "econ.yale.edu", "public datasets",
-                "most recent month shown"):
+                "most recent month shown", "fallback"):
         assert old not in q2_report, old
 
 
@@ -469,14 +463,14 @@ def test_an_unlocked_summary_names_the_month_and_the_read_date(tmp_path, monkeyp
     assert "CAPE data through" not in sentence
 
 
-def test_no_page_or_template_credits_yale_as_the_source():
-    """A figure can still say it came from Yale; nothing names Yale as where CAPE comes
-    from. Read off the source of every surface that prints CAPE."""
+def test_no_page_or_template_credits_an_earlier_source():
+    """Nothing names Yale or multpl.com as where CAPE comes from. Read off the source of
+    every surface that prints CAPE."""
     for path in ("templates/quarterly_report.html", "pages/3_Macro.py", "pages/1_SAA.py",
                  "src/reports.py"):
         text = (ROOT / path).read_text(encoding="utf-8")
         for old in ("Shiller / Yale", "econ.yale.edu", "Shiller dataset via multpl",
-                    "multpl.com / Robert Shiller", "Data: FRED & Shiller",
+                    "multpl.com / Robert Shiller", "Source: multpl", "Data: FRED & Shiller",
                     "public datasets"):
             assert old not in text, (path, old)
     assert "{{ cape_credit }}" in (ROOT / "templates/quarterly_report.html").read_text(
@@ -490,4 +484,5 @@ def test_the_close_out_says_when_the_cape_refresh_counts():
     section = " ".join(text.split("## Quarterly close-out", 1)[1].split("\n## ", 1)[0].split())
     assert "refresh_market_data.py --files cape pe" in section
     assert "made after that month's last NYSE session" in section
+    assert "with the date of that file" in section
     assert "once the quarter's last month has a reading." not in section

@@ -1,5 +1,5 @@
 """Frontier helpers, staleness surface, read-only loaders, and the refresh
-tool's three-state reporting.
+tool's four-state reporting.
 
 Expectations are literals and injected values — never the modules' own
 constants read back — so no test here restates its implementation.
@@ -111,6 +111,7 @@ def test_trailing_pe_frontier_uses_month_column(tmp_path, monkeypatch):
         "date": ["2026-06-01", "2026-07-01"],
         "pe": [28.1, 28.9],
         "obs_date": ["2026-06-15", "2026-07-21"],
+        "earnings_through": ["2026-03-01", "2026-03-01"],
     }).to_csv(csv, index=False)
     monkeypatch.setattr(tpe, "_CACHE_CSV", csv)
     # Month-start basis (matches cape_frontier), NOT the fresher obs_date.
@@ -143,7 +144,7 @@ def test_loader_raises_pointing_at_the_tool_when_file_missing(setup, tmp_path, m
         call()
 
 
-# ── the tool's three distinct outcomes ────────────────────────────────────────
+# ── the tool's four distinct outcomes ─────────────────────────────────────────
 
 def _fake_target(tmp_path, fetch, name="t.csv"):
     path = tmp_path / name
@@ -207,3 +208,66 @@ def test_tool_reports_write_failed_without_masking_the_successful_fetch(
     assert "fetched 1 rows through 2026-08-01 successfully" in out
     assert "could not write" in out
     assert "FETCH FAILED" not in out
+
+
+def _target_on_file(tmp_path, fetched_through, on_file=date(2026, 10, 1)):
+    """A target whose file ends ``on_file`` (None: no file yet) and whose source answers
+    with data through ``fetched_through``."""
+    path = tmp_path / "t.csv"
+    if on_file is not None:
+        path.write_text("on file")
+    frame = pd.DataFrame({"date": pd.to_datetime([fetched_through]), "v": [1.0]})
+    return path, (path, lambda: frame, lambda df: path.write_text("written"), lambda: on_file)
+
+
+def test_tool_refuses_data_that_ends_before_the_files(tmp_path, monkeypatch, capsys):
+    """CAPE's fallback was Yale's old copy, which ends in September 2023. Behind a source
+    that had stopped answering, it would have replaced three years of readings and been
+    reported as a refresh."""
+    import tools.refresh_market_data as tool
+
+    path, target = _target_on_file(tmp_path, "2023-09-01")
+    monkeypatch.setattr(tool, "_TARGETS", {"fake": target})
+    assert tool.refresh(["fake"]) == 1
+    out = capsys.readouterr().out
+    assert "REFUSED" in out and "ends 2023-09-01, before the file's 2026-10-01" in out
+    assert "file untouched" in out and "REFRESHED" not in out
+    assert path.read_text() == "on file"
+
+
+@pytest.mark.parametrize("fetched_through, on_file", [
+    ("2026-10-01", date(2026, 10, 1)),      # the same end: a revision
+    ("2026-11-01", date(2026, 10, 1)),      # a later one
+    ("2023-09-01", None),                   # nothing on file to take away
+])
+def test_tool_takes_data_that_ends_no_earlier(tmp_path, monkeypatch, capsys,
+                                              fetched_through, on_file):
+    import tools.refresh_market_data as tool
+
+    path, target = _target_on_file(tmp_path, fetched_through, on_file)
+    monkeypatch.setattr(tool, "_TARGETS", {"fake": target})
+    assert tool.refresh(["fake"]) == 0
+    assert path.read_text() == "written" and "REFUSED" not in capsys.readouterr().out
+
+
+def test_every_targets_end_is_a_date_the_tool_can_compare():
+    """The refusal reads a fetched frame's end off the frame. Each committed file, read
+    back as its fetch would give it, has the end its frontier reports."""
+    import src.factors as factors
+    import src.shiller as shiller
+    import src.trailing_pe as trailing_pe
+    import tools.refresh_market_data as tool
+    frames = {
+        "ff_us": factors.load_factors("us"),
+        "ff_developed_exus": factors.load_factors("developed_exus"),
+        "ff_umd": factors.load_umd_factor(),
+        "beme": factors.load_beme_breakpoints(),
+        "cape": shiller.get_cape_readings().reset_index(names="date"),
+        "pe": trailing_pe.get_trailing_pe(),
+    }
+    assert set(frames) == set(tool._TARGETS)
+    for key, frame in frames.items():
+        end, frontier = tool._frontier_of(frame), tool._TARGETS[key][3]()
+        assert end == frontier.isoformat(), key
+        assert not tool._ends_before(end, frontier)
+        assert tool._ends_before(end, frontier + timedelta(days=1)), key

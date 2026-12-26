@@ -139,8 +139,7 @@ def test_the_hy_caption_and_the_backtest_read_their_first_month(page):
 
 
 def _pe_caption(texts) -> str:
-    [caption] = [t for t in texts if "· Source: multpl.com, S&P 500 trailing-twelve-month"
-                 in t]
+    [caption] = [t for t in texts if "· data as of " in t and "Earnings are the S&P 500's" in t]
     return caption
 
 

@@ -7,9 +7,9 @@ Fetches and rewrites the six tracked market-data files:
     data/cache/ff_umd_us.csv                 Ken French daily momentum (UMD)
     data/cache/ff_beme_breakpoints.csv       Ken French NYSE book-to-market breakpoints
                                              (one row a year, formed each June)
-    data/shiller_cape.csv                    Shiller CAPE (multpl, Yale fallback), each
-                                             reading with its read date and source
-    data/trailing_pe.csv                     S&P 500 trailing P/E (multpl)
+    data/shiller_cape.csv                    CAPE from Robert Shiller's data file, each
+                                             reading with the file's date and its source
+    data/trailing_pe.csv                     S&P 500 trailing P/E, from the same file
 
 The runtime loaders never fetch or write (see data/cache/README.md): a refresh
 is a deliberate step whose diff is reviewed and COMMITTED, giving the repo a
@@ -21,6 +21,9 @@ refresh put ``to_csv`` in the same except as the download, so a blocked write
 reported "refresh failed … using cached data" and silently discarded a
 successfully fetched frame. Here a write failure reports exactly what was
 fetched and lost, and exits nonzero.
+
+A fetch that ends before the file it would replace is refused: a source that has gone
+back to an older copy, or answered with part of its history, takes nothing away.
 
 Usage:
     python tools/refresh_market_data.py                # all six
@@ -36,6 +39,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import pandas as pd  # noqa: E402
+
 from src import factors, shiller, trailing_pe  # noqa: E402
 
 
@@ -47,19 +52,18 @@ def _write_csv_factory(path: Path, **to_csv_kwargs):
 
 
 def _write_cape(df) -> None:
-    """CAPE's write: each reading goes in with the date it was read, New York's today,
-    and the source that answered (#478 I06). A month already read after it ended, with
-    the same value from the same source, keeps its row (shiller.stamp_readings)."""
-    from src.asof import today_et
-    path, today = shiller._CACHE_CSV, today_et()
+    """CAPE's write: each reading goes in with the date of the file it came from, and its
+    source (#478 I06). A month already read after it ended, with the same value from the
+    same source, keeps its row (shiller.stamp_readings)."""
+    path, published = shiller._CACHE_CSV, df["read_on"].iloc[0]
     stored = shiller._committed_readings() if path.exists() else None
-    out = shiller.stamp_readings(df, stored, today)
+    out = shiller.stamp_readings(df, stored, published)
     path.parent.mkdir(parents=True, exist_ok=True)
     out.to_csv(path, index=False)
     sources = ", ".join(sorted(set(out["source"])))
-    dated = int((out["read_on"] == today.isoformat()).sum())
+    dated = int((out["read_on"] == published.isoformat()).sum())
     print(f"  {'cape':<18} source: {sources}; {dated} of {len(out)} readings dated "
-          f"{today.isoformat()} (new, revised, or first read after their month ended)")
+          f"{published.isoformat()} (new, revised, or first read after their month ended)")
 
 
 # key -> (target path, fetch() -> frame/series, write(frame), frontier() -> date|None)
@@ -113,12 +117,20 @@ def _frontier_of(frame) -> str:
         return "?"
 
 
+def _ends_before(fetched_through: str, old) -> bool:
+    """Whether a fetched frame ends before the file it would replace. An end that is not a
+    date cannot be shown to be earlier."""
+    end = pd.to_datetime(fetched_through, errors="coerce")
+    return old is not None and not pd.isna(end) and end.date() < old
+
+
 def refresh(keys: list[str]) -> int:
     """Refresh each target; returns the number of FAILED targets.
 
-    Three distinct per-file outcomes, never conflated:
+    Four distinct per-file outcomes, never conflated:
       REFRESHED    fetch ok, write ok — old frontier -> new frontier
       FETCH FAILED network/parse failed — file untouched
+      REFUSED      fetch ok, but it ends before the file does — file untouched
       WRITE FAILED fetch SUCCEEDED (frontier reported) but the write was
                    blocked — file untouched, fetched frame discarded. This is
                    a local problem (permissions/locks), not a network one.
@@ -134,6 +146,11 @@ def refresh(keys: list[str]) -> int:
             print(f"  {key:<18} FETCH FAILED — {type(exc).__name__}: {exc}  (file untouched)")
             continue
         fetched_through = _frontier_of(frame)
+        if _ends_before(fetched_through, old):
+            failures += 1
+            print(f"  {key:<18} REFUSED — the source's data ends {fetched_through}, before "
+                  f"the file's {old}  (file untouched)")
+            continue
         try:
             write(frame)
         except Exception as exc:

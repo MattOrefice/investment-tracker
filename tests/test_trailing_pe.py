@@ -1,84 +1,68 @@
-"""Tests for src/trailing_pe.py — parser correctness, estimate-dagger handling."""
-import pytest
+"""Tests for src/trailing_pe.py: the S&P 500's trailing P/E from Shiller's data file."""
+from datetime import date
+from pathlib import Path
+
 import pandas as pd
+import pytest
 
-from src.trailing_pe import _parse_multpl_pe, _parse_pe_value
+from src.shiller import parse_data_file
+from src.trailing_pe import get_trailing_pe, trailing_pe_of
 
-# ── value parsing — the estimate dagger is the load-bearing case ──────────────
-# multpl marks recent months with a leading dagger ("† 28.89") while the
-# underlying earnings are preliminary. src/shiller.py's strict float() would
-# drop those rows silently; the CAPE table carries no daggers so it never
-# mattered there. Here the dagger rows ARE the current readings.
-
-
-def test_parse_pe_value_plain():
-    assert _parse_pe_value("28.89") == pytest.approx(28.89)
+LAST = (Path(__file__).resolve().parent / "fixtures" / "ie_data_2025_2026.xls").read_bytes()
+PUBLISHED = date(2026, 12, 4)
 
 
-def test_parse_pe_value_estimate_dagger():
-    assert _parse_pe_value("† 28.89") == pytest.approx(28.89)
-    assert _parse_pe_value("†\xa028.89") == pytest.approx(28.89)
+def test_a_settled_month_divides_by_its_own_earnings():
+    row = trailing_pe_of(parse_data_file(LAST), PUBLISHED).set_index("date").loc["2026-09-01"]
+    assert row["pe"] == 25.95                                   # 7,669.41 over 295.52
+    assert row["obs_date"] == row["earnings_through"] == pd.Timestamp("2026-09-01")
 
 
-def test_parse_pe_value_thousands_comma():
-    assert _parse_pe_value("1,028.89") == pytest.approx(1028.89)
+def test_a_month_after_the_last_reported_quarter_divides_by_that_quarters_earnings():
+    """The file has no earnings for October to December 2026. Each is priced over the four
+    quarters through September, and says so."""
+    df = trailing_pe_of(parse_data_file(LAST), PUBLISHED).set_index("date")
+    assert df.loc["2026-10-01":, "pe"].tolist() == [26.15, 25.01, 25.06]
+    assert set(df.loc["2026-10-01":, "earnings_through"]) == {pd.Timestamp("2026-09-01")}
 
 
-def test_parse_pe_value_garbage_and_nonpositive():
-    assert _parse_pe_value("n/a") is None
-    assert _parse_pe_value("") is None
-    assert _parse_pe_value("0") is None
+def test_only_the_newest_month_is_dated_by_the_file():
+    df = trailing_pe_of(parse_data_file(LAST), PUBLISHED)
+    assert df["obs_date"].iloc[-1] == pd.Timestamp(PUBLISHED)
+    assert (df["obs_date"].iloc[:-1] == df["date"].iloc[:-1]).all()
 
 
-# ── multpl.com HTML parser — 2026 format fixture ──────────────────────────────
-# Mirrors the table structure as of Jul 2026: newest-first, a current
-# partial-month top row, and dagger-marked recent months. Locks the parser
-# against format drift — fails at CI time, not silently at render time.
-
-_MULTPL_PE_FIXTURE_HTML = """
-<html><body>
-<table>
-  <thead><tr><th>Date</th><th>Value</th></tr></thead>
-  <tbody>
-    <tr><td>Jul 21, 2026</td><td>† 28.89</td></tr>
-    <tr><td>Jul 1, 2026</td><td>† 28.71</td></tr>
-    <tr><td>Jun 1, 2026</td><td>† 28.47</td></tr>
-    <tr><td>Jun 1, 2022</td><td>20.28</td></tr>
-    <tr><td>Jan 1, 1871</td><td>11.10</td></tr>
-  </tbody>
-</table>
-</body></html>
-"""
+def _rows(earnings) -> pd.DataFrame:
+    months = pd.date_range("2008-10-01", periods=len(earnings), freq="MS")
+    return pd.DataFrame({"date": months, "price": 900.0, "earnings": earnings})
 
 
-def test_parse_pe_keeps_dagger_rows():
-    """Estimate-marked rows must be parsed, not dropped — they are the
-    current readings the Valuation page displays."""
-    df = _parse_multpl_pe(_MULTPL_PE_FIXTURE_HTML)
-    assert pd.Timestamp("2026-07-01") in set(df["date"])
-    assert pd.Timestamp("2026-06-01") in set(df["date"])
+def test_a_month_with_no_earnings_yet_is_left_out():
+    df = trailing_pe_of(_rows([None, 45.0, None]), date(2008, 12, 4))
+    assert df["date"].tolist() == [pd.Timestamp("2008-11-01"), pd.Timestamp("2008-12-01")]
+    assert df["pe"].tolist() == [20.0, 20.0]
 
 
-def test_parse_pe_current_month_wins_collision():
-    """'Jul 21, 2026' and 'Jul 1, 2026' both normalise to Jul-01; the fresher
-    reading (the top row) must win, and its true observation date is kept."""
-    df = _parse_multpl_pe(_MULTPL_PE_FIXTURE_HTML)
-    jul = df[df["date"] == pd.Timestamp("2026-07-01")]
-    assert len(jul) == 1
-    assert jul.iloc[0]["pe"] == pytest.approx(28.89)
-    assert jul.iloc[0]["obs_date"] == pd.Timestamp("2026-07-21")
+def test_a_loss_gives_no_negative_multiple():
+    """Trailing earnings came close to zero in 2009 and have never been below it in this
+    record. If they were, the month would keep the last positive year's and say which."""
+    df = trailing_pe_of(_rows([45.0, -3.0]), date(2008, 11, 4))
+    assert df["pe"].tolist() == [20.0, 20.0]
+    assert df["earnings_through"].iloc[-1] == pd.Timestamp("2008-10-01")
 
 
-def test_parse_pe_sorted_ascending_and_full_span():
-    df = _parse_multpl_pe(_MULTPL_PE_FIXTURE_HTML)
-    assert list(df["date"]) == sorted(df["date"])
-    assert df.iloc[0]["date"] == pd.Timestamp("1871-01-01")
-    assert df.iloc[0]["pe"] == pytest.approx(11.10)
+def test_a_file_with_no_earnings_at_all_is_refused():
+    with pytest.raises(RuntimeError, match="no month with a price and earnings"):
+        trailing_pe_of(_rows([None, None]), date(2008, 11, 4))
 
 
-def test_parse_pe_raises_on_tableless_html():
-    with pytest.raises(RuntimeError):
-        _parse_multpl_pe("<html><body><p>no table here</p></body></html>")
+def test_the_committed_series_is_whole_and_says_what_it_divides_by():
+    df = get_trailing_pe()
+    assert list(df.columns) == ["date", "pe", "obs_date", "earnings_through"]
+    assert list(df["date"]) == list(pd.date_range("1871-01-01", periods=len(df), freq="MS"))
+    assert (df["earnings_through"] <= df["date"]).all()
+    lag = df["date"].iloc[-1].to_period("M") - df["earnings_through"].iloc[-1].to_period("M")
+    assert lag.n <= 8, "the newest earnings are two reported quarters old at most"
 
 
 # ── live fetch (excluded from the default suite via pytest.ini) ───────────────

@@ -1,31 +1,40 @@
-"""CAPE as multpl.com computes it from Robert Shiller's data.
+"""Robert Shiller's CAPE, from the data file he publishes.
 
-Primary source: https://www.multpl.com/shiller-pe/table/by-month
-  - Full history 1871-present, updated monthly.
-  - Yale's ie_data.xls has been stale at Sep 2023 since at least May 2026
-    (no further updates to that file); multpl.com is the live replacement.
+Source: https://shillerdata.com/, where the data he kept at Yale moved. The page links
+ie_data.xls, which he updates about once a month: a row a month since January 1871 with
+the S&P 500's price (the month's average close), its trailing four quarters' earnings and
+the CPI, and CAPE from January 1881, the first month with ten years of earnings behind it.
+src/trailing_pe.py takes the trailing P/E from the same file.
 
-Fallback: http://www.econ.yale.edu/~shiller/data/ie_data.xls
-  - Used only if multpl.com is unreachable; last reliable through Sep 2023.
+There is no fallback. multpl.com's monthly table of the same series was the source until
+December 2026, when it had stopped answering, and Yale's copy of the file, which ends in
+September 2023, was its fallback. A copy that can only take the committed file backwards
+is no fallback: a fetch that fails leaves the file as it is.
 
 data/shiller_cape.csv is a COMMITTED INPUT: get_cape_series() reads it and
 never fetches or writes; tools/refresh_market_data.py is the only writer
 (fetch_cape_dataframe() below is its fetch half). Staleness is surfaced via
 cape_frontier() + asof.staleness_note, never silently repaired at read time.
 
-EVERY READING IS DATED (#478 I06). A row holds the month it describes, the value,
-the date it was read from its source (read_on) and which source answered. multpl's
-top row is the current month's reading so far, and it is filed under that month:
-without a read date nothing told it from the month's own figure. The 2026-09-25
-refresh's September row was 41.48; multpl's September row read 40.90 on 2026-10-04.
-A quarter lock takes its last month only from a reading made after that month's
-last NYSE session (read_after_month_end, used by cache._capture_inputs), and every
-printed CAPE figure states its read date (read_clause).
+EVERY READING IS DATED (#478 I06). A row holds the month it describes, the value, a date
+(read_on) and the source it came from. For Shiller's file that date is the file's own, the
+day he published it, whenever it was fetched: until a month ends he prices it at one close
+("Dec price is Dec 3rd close", in the file of December 4, 2026), and that file still holds
+December's reading so far when it is fetched in January. A reading from multpl.com holds
+the day it was read there; the quarters locked before the change hold those. A quarter
+lock takes its last month only from a reading dated after that month's last NYSE session
+(read_after_month_end, used by cache._capture_inputs), and every printed CAPE figure
+states its date (read_clause).
 """
+import functools
+import html
 import io
+import re
 from datetime import date
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NamedTuple, Optional
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
@@ -33,27 +42,32 @@ import requests
 _ROOT      = Path(__file__).resolve().parent.parent
 _CACHE_CSV = _ROOT / "data" / "shiller_cape.csv"
 
-_MULTPL_URL = "https://www.multpl.com/shiller-pe/table/by-month"
-_YALE_URL   = "http://www.econ.yale.edu/~shiller/data/ie_data.xls"
+SITE = "shillerdata.com"
+_PAGE_URL = f"https://{SITE}/"
+# The file's address on that page. Its path and its version change with an upload, so the
+# address is read off the page each time.
+_FILE_LINK = re.compile(r"""(?:https?:)?//[^\s"'<>\\]+/ie_data\.xls(?:\?[^\s"'<>\\]*)?""")
+_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; investment-tracker/1.0)"}
 
-# Which source a reading came from, as the file's ``source`` column stores it.
-MULTPL, YALE = "multpl", "yale"
-# How a printed figure names its source. Yale is the fallback, and a figure read from
-# it says so.
+# Which source a reading came from, as the file's ``source`` column stores it. multpl.com
+# is the source of the readings the quarters locked before December 2026 hold.
+SHILLER, MULTPL = "shiller", "multpl"
+# How a printed figure names its source.
 SOURCE_NAMES = {
+    SHILLER: "Robert Shiller's data file",
     MULTPL: "multpl.com",
-    YALE: "Robert Shiller's Yale data file, the fallback source",
 }
 # The credit wherever CAPE's source is named, on the pages and in the PDF.
-CREDIT = "multpl.com's computation of Robert Shiller's CAPE"
+CREDIT = f"{SOURCE_NAMES[SHILLER]} ({SITE})"
 # The file's columns, in order.
 COLUMNS = ["date", "cape", "read_on", "source"]
 
 
 class CapeReading(NamedTuple):
-    """One CAPE reading: the month it describes, its value, the date it was read and
-    the source it was read from. ``read_on`` and ``source`` are None where neither was
-    recorded: a quarter lock taken before readings were dated holds the series alone."""
+    """One CAPE reading: the month it describes, its value, its date and the source it
+    came from. ``read_on`` is the date of Shiller's file, or the day a reading was taken
+    from multpl.com. ``read_on`` and ``source`` are None where neither was recorded: a
+    quarter lock taken before readings were dated holds the series alone."""
 
     month: date
     value: float
@@ -61,10 +75,18 @@ class CapeReading(NamedTuple):
     source: "str | None"
 
 
+class DataFile(NamedTuple):
+    """Shiller's ie_data.xls as fetched: its bytes, and the day he published it."""
+
+    content: bytes
+    published: date
+
+
 # ── date parsing (Shiller fractional-year format) ─────────────────────────────
 
 def _parse_shiller_date(val) -> Optional[pd.Timestamp]:
-    """Convert Shiller fractional-year date (e.g. 1881.01) to Timestamp."""
+    """Convert Shiller fractional-year date (e.g. 1881.01) to Timestamp. October reads
+    1881.1, a tenth of a year in the file and month ten here."""
     try:
         val_f = round(float(val), 2)
         year  = int(val_f)
@@ -75,157 +97,90 @@ def _parse_shiller_date(val) -> Optional[pd.Timestamp]:
         return None
 
 
-# ── multpl.com parser (primary source) ───────────────────────────────────────
+# ── the data file ─────────────────────────────────────────────────────────────
 
-def _parse_multpl(html_content: str) -> pd.DataFrame:
-    """
-    Parse the multpl.com Shiller P/E monthly table.
-    Returns DataFrame with columns: date (Timestamp), cape (float), sorted ascending.
-    Dates are normalised to the 1st of each month.
-    """
-    try:
-        tables = pd.read_html(io.StringIO(html_content))
-    except ValueError as exc:
-        raise RuntimeError(f"No tables found in multpl.com response: {exc}") from exc
-    if not tables:
-        raise RuntimeError("No tables found in multpl.com response.")
-
-    t = tables[0]
-    if "Date" not in t.columns or "Value" not in t.columns:
-        raise RuntimeError(f"Unexpected multpl.com columns: {list(t.columns)}")
-
-    rows = []
-    for _, row in t.iterrows():
-        try:
-            dt = pd.to_datetime(row["Date"], format="%b %d, %Y", errors="coerce")
-            if pd.isna(dt):
-                dt = pd.to_datetime(row["Date"], errors="coerce")
-            if pd.isna(dt):
-                continue
-            dt = dt.replace(day=1)   # normalise to month start
-            cape_val = float(row["Value"])
-            if cape_val <= 0:
-                continue
-            rows.append({"date": dt, "cape": cape_val})
-        except Exception:
-            continue
-
-    if not rows:
-        raise RuntimeError("No usable rows parsed from multpl.com response.")
-
-    df = pd.DataFrame(rows)
-    df["date"] = pd.to_datetime(df["date"])
-    # The table is newest-first, and its top row is today's intra-month reading
-    # (e.g. 'Sep 25, 2026') beside the month's own row ('Sep 1, 2026'). Both
-    # normalise to the same month; keep the fresher, as trailing_pe does. Without
-    # this the 2026-09-25 refresh wrote two 2026-09-01 rows.
-    df = df.drop_duplicates(subset="date", keep="first")
-    return df.sort_values("date").reset_index(drop=True)
+def _file_url(page: str) -> str:
+    """The address of ie_data.xls on shillerdata.com's page."""
+    m = _FILE_LINK.search(html.unescape(page))
+    if m is None:
+        raise RuntimeError(f"{SITE} does not link ie_data.xls.")
+    url = m.group()
+    return f"https:{url}" if url.startswith("//") else url
 
 
-# ── Yale Excel parser (fallback) ──────────────────────────────────────────────
+def _published_on(last_modified: "str | None") -> date:
+    """The day the file was published, in Eastern time: its Last-Modified header."""
+    if not last_modified:
+        raise RuntimeError("ie_data.xls came with no Last-Modified date, so its readings "
+                           "cannot be dated.")
+    stamp = parsedate_to_datetime(last_modified)
+    return stamp.astimezone(ZoneInfo("America/New_York")).date()
 
-def _parse_excel_bytes(content: bytes) -> pd.DataFrame:
-    """Parse Shiller's ie_data.xls bytes into (date, cape) DataFrame."""
-    raw = None
-    for engine in ("xlrd", "openpyxl"):
-        try:
-            raw = pd.read_excel(
-                io.BytesIO(content), sheet_name="Data", engine=engine, header=7
-            )
-            break
-        except Exception:
-            continue
 
-    if raw is None:
-        raise RuntimeError("Could not parse Shiller Excel with xlrd or openpyxl.")
+@functools.lru_cache(maxsize=1)
+def fetch_data_file() -> DataFile:
+    """Fetch ie_data.xls. TOOL-ONLY. Fetched once a run, so CAPE and the trailing P/E
+    refreshed together come from one file."""
+    page = requests.get(_PAGE_URL, timeout=20, headers=_HEADERS)
+    page.raise_for_status()
+    resp = requests.get(_file_url(page.text), timeout=60, headers=_HEADERS)
+    resp.raise_for_status()
+    return DataFile(resp.content, _published_on(resp.headers.get("Last-Modified")))
 
-    raw = raw.loc[:, ~raw.columns.astype(str).str.startswith("Unnamed")]
-    raw = raw.dropna(how="all")
 
-    cols_lower = {str(c).lower(): c for c in raw.columns}
+def parse_data_file(content: bytes) -> pd.DataFrame:
+    """ie_data.xls's monthly rows, oldest first: date (the month's first day), price,
+    earnings and cape, NaN where the file gives none. The file's notes, and its earnings
+    for months after the last reported quarter, are such cells.
 
-    date_col = next(
-        (cols_lower[k] for k in cols_lower if "date" in k),
-        raw.columns[0],
-    )
-    cape_col = next(
-        (cols_lower[k] for k in cols_lower if "cape" in k or "p/e10" in k),
-        None,
-    )
-    if cape_col is None:
-        raise RuntimeError(
-            f"CAPE column not found. Available columns: {list(raw.columns)}"
-        )
-
-    real_price_col = next(
-        (cols_lower[k] for k in cols_lower if "real" in k and "price" in k), None
-    )
-    real_earn_col = next(
-        (cols_lower[k] for k in cols_lower if "real" in k and "earn" in k), None
-    )
-
-    rows = []
-    for _, row in raw.iterrows():
-        dt = _parse_shiller_date(row[date_col])
-        if dt is None:
-            continue
-        cape_raw = row[cape_col]
-        if pd.isna(cape_raw):
-            continue
-        try:
-            cape_f = float(cape_raw)
-        except (TypeError, ValueError):
-            continue
-        if cape_f <= 0:
-            continue
-        rows.append({
-            "date":          dt,
-            "cape":          cape_f,
-            "sp500_real":    float(row[real_price_col]) if real_price_col and pd.notna(row[real_price_col]) else None,
-            "earnings_real": float(row[real_earn_col])  if real_earn_col  and pd.notna(row[real_earn_col])  else None,
-        })
-
-    if not rows:
-        raise RuntimeError("No usable rows found after parsing the Shiller Excel file.")
-
-    df = pd.DataFrame(rows)
-    df["date"] = pd.to_datetime(df["date"])
-    return df.sort_values("date").reset_index(drop=True)
+    Raises when the sheet is not laid out as it was, or when its months are not one after
+    another: a misread date would shift the whole series and still look like one."""
+    raw = pd.read_excel(io.BytesIO(content), sheet_name="Data", header=None, engine="calamine")
+    first = raw.iloc[:, 0].astype(str).str.strip()
+    head = next((i for i, v in enumerate(first) if v == "Date"), None)
+    if head is None:
+        raise RuntimeError("ie_data.xls's Data sheet has no Date column.")
+    names = [str(v).strip() for v in raw.iloc[head]]
+    wanted = {"Date": "date", "P": "price", "E": "earnings", "CAPE": "cape"}
+    missing = [n for n in wanted if n not in names]
+    if missing:
+        raise RuntimeError(f"ie_data.xls's Data sheet has no column {', '.join(missing)}.")
+    body = raw.iloc[head + 1:]
+    out = pd.DataFrame({key: body.iloc[:, names.index(n)] for n, key in wanted.items()})
+    out["date"] = [_parse_shiller_date(v) for v in out["date"]]
+    out = out.dropna(subset=["date"]).reset_index(drop=True)
+    out["date"] = pd.to_datetime(out["date"])
+    for col in ("price", "earnings", "cape"):
+        out[col] = pd.to_numeric(out[col], errors="coerce")
+    months = pd.date_range(out["date"].iloc[0], periods=len(out), freq="MS") if len(out) else []
+    if len(out) == 0 or list(out["date"]) != list(months):
+        raise RuntimeError("ie_data.xls's months do not follow one another.")
+    return out
 
 
 # ── public API ────────────────────────────────────────────────────────────────
 
 def fetch_cape_dataframe() -> pd.DataFrame:
-    """Fetch and parse the CAPE series. TOOL-ONLY — never writes.
+    """Shiller's CAPE series from his file, January 1881 on. TOOL-ONLY — never writes.
 
-    Primary:  multpl.com HTML table (full history 1871-present, monthly updates).
-    Fallback: Yale ie_data.xls (known stale at Sep 2023 as of May 2026).
-    Columns date, cape and source: which of the two answered, so a figure read from
-    the fallback can say so. Raises when both fail; tools/refresh_market_data.py owns
-    the write and reports fetch and write outcomes separately, so a blocked write can
+    Columns date, cape (two decimals, as the committed file stores it), read_on (the day
+    the file was published) and source. Raises on failure; tools/refresh_market_data.py
+    owns the write and reports fetch and write outcomes separately, so a blocked write can
     never masquerade as a network failure (the old combined path did exactly that).
     """
-    try:
-        resp = requests.get(
-            _MULTPL_URL,
-            timeout=20,
-            headers={"User-Agent": "Mozilla/5.0 (compatible; investment-tracker/1.0)"},
-        )
-        resp.raise_for_status()
-        return _parse_multpl(resp.text).assign(source=MULTPL)
-    except Exception:
-        pass
-
-    resp = requests.get(_YALE_URL, timeout=30)
-    resp.raise_for_status()
-    return _parse_excel_bytes(resp.content)[["date", "cape"]].assign(source=YALE)
+    file = fetch_data_file()
+    df = parse_data_file(file.content).dropna(subset=["cape"]).reset_index(drop=True)
+    if df.empty:
+        raise RuntimeError("ie_data.xls holds no CAPE reading.")
+    return pd.DataFrame({"date": df["date"], "cape": df["cape"].round(2),
+                         "read_on": file.published, "source": SHILLER})
 
 
 def read_after_month_end(month, read_on: "date | None") -> bool:
-    """Whether a reading was made after the last NYSE session of the month it
-    describes. Until then multpl's figure for the month is its reading so far, which
-    moves with every close. A reading with no read date cannot be shown to be one."""
+    """Whether a reading is dated after the last NYSE session of the month it
+    describes. Until then the figure for the month is its reading so far: Shiller prices
+    the month at one close, and multpl's moved with every close. A reading with no date
+    cannot be shown to be one."""
     if read_on is None:
         return False
     from src.cache import last_session_on_or_before
@@ -235,10 +190,10 @@ def read_after_month_end(month, read_on: "date | None") -> bool:
 
 def stamp_readings(fetched: pd.DataFrame, stored: "pd.DataFrame | None",
                    read_on: date) -> pd.DataFrame:
-    """The frame the refresh writes: every fetched reading with the date it was read.
+    """The frame the refresh writes: every fetched reading with its date, ``read_on``.
 
     A reading takes ``read_on``, unless the file already holds the same value from the
-    same source, read after its month's last NYSE session: that row is kept as it is.
+    same source, dated after its month's last NYSE session: that row is kept as it is.
     So a refresh's diff shows the months that are new, revised, or read again now that
     they have ended, and nothing else. Months the source no longer returns are dropped,
     as they were before readings were dated."""
@@ -299,7 +254,7 @@ def get_cape_readings() -> pd.DataFrame:
 
 def latest_reading() -> CapeReading:
     """The most recent reading, the one current_cape() returns, with the month it
-    describes, the date it was read and its source."""
+    describes, its date and its source."""
     df = get_cape_readings().dropna(subset=["cape"])
     row = df.iloc[-1]
     return CapeReading(month=df.index[-1].date(), value=float(row["cape"]),
@@ -311,17 +266,20 @@ def _long_date(d: date) -> str:
 
 
 def read_clause(reading: CapeReading) -> str:
-    """When and where a printed CAPE figure was read: "read October 4, 2026 from
-    multpl.com". A reading with no recorded read date says that, and claims none."""
+    """Where a printed CAPE figure came from, and its date: "from Robert Shiller's data
+    file of December 4, 2026", or "read October 4, 2026 from multpl.com". A reading with
+    no recorded date says that, and claims none."""
     if reading.read_on is None:
         return "its read date and source were not recorded"
+    if reading.source == SHILLER:
+        return f"from {SOURCE_NAMES[SHILLER]} of {_long_date(reading.read_on)}"
     return (f"read {_long_date(reading.read_on)} from "
             f"{SOURCE_NAMES.get(reading.source, 'a source that was not recorded')}")
 
 
 def reading_label(reading: CapeReading, note: str = "") -> str:
-    """A printed figure's month and read date: "October 2026, read October 4, 2026
-    from multpl.com", or "June 2026; its read date and source were not recorded".
+    """A printed figure's month and date: "December 2026, from Robert Shiller's data file
+    of December 4, 2026", or "June 2026; its read date and source were not recorded".
     ``note`` sits between the two ("the quarter's last monthly reading")."""
     month = f"{reading.month.strftime('%B')} {reading.month.year}"
     head = f"{month}, {note}" if note else month
@@ -329,19 +287,20 @@ def reading_label(reading: CapeReading, note: str = "") -> str:
 
 
 def read_short(reading: CapeReading) -> str:
-    """read_clause for a label or a chart annotation: "read Oct 4, 2026", naming the
-    fallback source when the reading came from it."""
+    """read_clause for a label or a chart annotation: "as of Dec 4, 2026" for Shiller's
+    file of that day, "read Oct 4, 2026" for a reading taken from multpl.com then."""
     if reading.read_on is None:
         return "read date not recorded"
     d = reading.read_on
-    text = f"read {d.strftime('%b')} {d.day}, {d.year}"
-    return text + (" from Yale, the fallback" if reading.source == YALE else "")
+    return (f"{'as of' if reading.source == SHILLER else 'read'} "
+            f"{d.strftime('%b')} {d.day}, {d.year}")
 
 
 def get_cape_series() -> pd.Series:
     """
-    Date-indexed Series of CAPE values from the committed file's first month (1871)
-    through its frontier. (This line said "from 1881" until #401.)
+    Date-indexed Series of CAPE values from the committed file's first month through its
+    frontier. The file begins in January 1881, as Shiller's CAPE does; multpl.com's table
+    ran from February 1871, on fewer than ten years of earnings before 1881.
 
     Reads the COMMITTED CSV only — never fetches, never writes. The tracked
     file is an input, refreshed exclusively by tools/refresh_market_data.py;

@@ -3,9 +3,9 @@
 Three statements had outlived the code they described:
 
   * README.md, docs/architecture.md and docs/operational_checks.md credited CAPE to
-    Yale and gave data/shiller_cape.csv a 30-day TTL. src/shiller.py reads multpl.com
-    first, Yale's file is the fallback and has been stale since September 2023, and the
-    CSV is a committed input that only tools/refresh_market_data.py writes;
+    Yale and gave data/shiller_cape.csv a 30-day TTL. The source was multpl.com's table
+    then, and has been Shiller's own file on shillerdata.com since December 2026. The CSV
+    is a committed input that only tools/refresh_market_data.py writes;
   * data/cache/README.md called data/etf_metadata.json fact-sheet figures for the style
     box. Since #477 it holds fund durations only;
   * the PDF's Price Data entry said a later price update cannot shift the report's
@@ -42,19 +42,12 @@ def _read(rel: str) -> str:
 # ── where CAPE comes from ─────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("doc", CAPE_DOCS)
-def test_the_doc_credits_cape_to_multpl_with_yale_as_the_stale_fallback(doc):
+def test_the_doc_credits_cape_and_trailing_pe_to_shillers_file(doc):
     text = _read(doc)
-    assert "multpl.com" in text, f"{doc} does not name multpl.com"
-    # By sentence, not by line: a sentence wraps where its file wraps it.
-    yale = [s for s in re.split(r"(?<=\.)\s", " ".join(text.split())) if "Yale" in s]
-    assert yale, f"premise: {doc} still says what Yale's file is"
-    for sentence in yale:
-        assert "fallback" in sentence, (
-            f"{doc} names Yale without calling it the fallback: {sentence!r}")
-    assert "stale since September 2023" in text, doc
-    for gone in ("Shiller / Yale", "Yale/Shiller", "CAPE from Yale", "dataset at Yale",
-                 "Robert Shiller / Yale"):
-        assert gone not in text, f"{doc} still credits CAPE to Yale: {gone!r}"
+    assert "shillerdata.com" in text, f"{doc} does not name shillerdata.com"
+    assert "shiller_cape.csv" in text and "trailing_pe.csv" in text, doc
+    for gone in ("multpl", "Yale"):
+        assert gone not in text, f"{doc} still names an earlier source: {gone!r}"
 
 
 @pytest.mark.parametrize("doc", CAPE_DOCS)
@@ -68,18 +61,18 @@ def test_the_doc_calls_the_cape_file_a_committed_input_with_no_ttl(doc):
 
 
 def test_the_docs_claims_are_the_loaders_own():
-    """What the three docs now say, read from src/shiller.py: multpl is asked first,
-    Yale only when it fails, and the reader of the committed file never fetches."""
-    from src import shiller
-    assert "multpl.com" in shiller._MULTPL_URL and "yale.edu" in shiller._YALE_URL
-    fetch = inspect.getsource(shiller.fetch_cape_dataframe)
-    assert 0 <= fetch.index("_MULTPL_URL") < fetch.index("_YALE_URL"), (
-        "the fetch no longer asks multpl.com before Yale")
-    assert "fallback" in shiller.SOURCE_NAMES[shiller.YALE]
-    assert "stale at Sep 2023" in shiller.__doc__
-    reader = inspect.getsource(shiller.get_cape_series)
-    assert "requests" not in reader and "_URL" not in reader, (
-        "the reader of the committed file fetches")
+    """What the three docs now say, read from the code: both series come from Shiller's
+    file, a failed fetch has no fallback, and the readers of the committed files never
+    fetch."""
+    from src import shiller, trailing_pe
+    assert shiller._PAGE_URL == "https://shillerdata.com/"
+    fetch = inspect.getsource(shiller.fetch_data_file)
+    assert fetch.count("requests.get(") == 2 and "except" not in fetch, (
+        "the page, then the file it links, and nothing in their place")
+    for reader in (shiller.get_cape_series, trailing_pe.get_trailing_pe):
+        source = inspect.getsource(reader)
+        assert "requests" not in source and "fetch_data_file" not in source, (
+            f"{reader.__name__}, the reader of a committed file, fetches")
 
 
 def test_the_operational_check_names_the_refresh_that_exists():

@@ -22,7 +22,8 @@ ET = ZoneInfo("America/New_York")
 # tuned as a REFETCH trigger, not a staleness alarm. These are sized so that
 # firing means a refresh CYCLE was missed, not merely that the source lags:
 #   factors:   ~4-6 week Ken French publication lag + a monthly cadence ≈ 70d
-#   valuation: multpl carries current-month rows (fresh ≈ ≤31d) + a month ≈ 45d
+#   valuation: Shiller's file carries a row for the current month (fresh ≈ ≤31d) + a
+#              month ≈ 45d
 #   breakpoints: one row a year, formed each June + a quarter to publish ≈ 455d
 MARKET_DATA_STALE_DAYS_FACTORS = 70
 MARKET_DATA_STALE_DAYS_VALUATION = 45

@@ -74,7 +74,7 @@ Three layers: (1) math identities that must hold by construction (Brinson-Fachle
 |--------|--------|---------|
 | Yahoo Finance | Daily closes, dividends, and splits for every holding and benchmark | SQLite; a locked quarter keeps the prices it was computed from |
 | FRED | Yields, spreads, inflation, growth, labor, financial conditions, and the NBER recession indicator | SQLite, 24-hour TTL |
-| multpl.com | Robert Shiller's CAPE (monthly). Shiller's own Yale file is the fallback, stale since September 2023 | Committed CSV (`data/shiller_cape.csv`), no TTL: only `tools/refresh_market_data.py` writes it |
+| Robert Shiller's data file (shillerdata.com) | CAPE and the S&P 500's trailing P/E (monthly) | Committed CSVs (`data/shiller_cape.csv`, `data/trailing_pe.csv`), no TTL: only `tools/refresh_market_data.py` writes them |
 | Ken French Data Library | Five factors (US, Developed ex-US), UMD momentum, NYSE book-to-market breakpoints | Committed CSVs under `data/cache/` (`ff_factors_us.csv`, `ff_factors_developed_exus.csv`, `ff_umd_us.csv`, `ff_beme_breakpoints.csv`), no TTL: only `tools/refresh_market_data.py` writes them |
 
 **Commodities.** The portfolio holds PDBC and measures it against DBC, which tracks the same index. PDBC is a regulated investment company that reports on Form 1099; DBC is a commodity pool that issues a K-1. The gap between their returns appears as selection in the Real Assets sleeve, whose benchmark is 60% VNQ and 40% DBC.
