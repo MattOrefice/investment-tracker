@@ -6,7 +6,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from src.prices import get_prices, total_return_series
+from src.prices import get_prices, read_once, total_return_series
 from src.sleeve_config import sleeve_benchmarks as _derive_benchmarks
 
 # Coverage tolerance for benchmark components, mirroring the portfolio side's 5-day
@@ -267,18 +267,20 @@ def _quarterly_reset(build, start_date: str, end_date: str | None) -> pd.Series:
     gaps: list = []
     parts: list[pd.Series] = []
     level = 1.0
-    for a, b in zip(bounds, bounds[1:]):
-        seg = build(a.isoformat(), b.isoformat())
-        gaps.extend(g for g in seg.attrs.get("benchmark_gaps", []) if g not in gaps)
-        first = seg.first_valid_index()
-        if first is None or not seg[first] > 0:
-            out = pd.Series(float("nan"), index=date_range)
-            out.attrs["benchmark_gaps"] = gaps
-            return out
-        rel = seg / seg[first] * level
-        rel[rel.index < first] = level     # a non-trading quarter start holds the level
-        parts.append(rel if not parts else rel.iloc[1:])
-        level = float(rel.iloc[-1])
+    # Every segment buys the same basket, so each of its funds is read once for them all.
+    with read_once((bounds[0] - timedelta(days=_COVERAGE_WINDOW_DAYS)).isoformat(), end):
+        for a, b in zip(bounds, bounds[1:]):
+            seg = build(a.isoformat(), b.isoformat())
+            gaps.extend(g for g in seg.attrs.get("benchmark_gaps", []) if g not in gaps)
+            first = seg.first_valid_index()
+            if first is None or not seg[first] > 0:
+                out = pd.Series(float("nan"), index=date_range)
+                out.attrs["benchmark_gaps"] = gaps
+                return out
+            rel = seg / seg[first] * level
+            rel[rel.index < first] = level     # a non-trading quarter start holds the level
+            parts.append(rel if not parts else rel.iloc[1:])
+            level = float(rel.iloc[-1])
     chain = pd.concat(parts)
     window = chain[chain.index >= pd.Timestamp(s_d)]
     out = window / window.iloc[0]

@@ -9,6 +9,8 @@ import re
 import sqlite3
 import threading
 import time
+from bisect import bisect_left, bisect_right
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Iterable, NamedTuple, Optional
@@ -1005,6 +1007,51 @@ def dividend_adjusted(ticker: str, frame: pd.DataFrame, *,
 _PRICE_LOCK: ContextVar[Optional[Callable]] = ContextVar("price_lock", default=None)
 
 
+class _ReadOnce(NamedTuple):
+    """The block's span and the frames read in it, by ticker, each with its ISO dates."""
+    start: str
+    end: str
+    frames: "dict[str, tuple[pd.DataFrame, list[str]]]"
+
+
+_READ_ONCE: ContextVar[Optional[_ReadOnce]] = ContextVar("read_once", default=None)
+
+
+@contextmanager
+def read_once(start: str, end: str):
+    """Inside the block, read each ticker once, from ``start`` to ``end``, and answer every
+    get_prices inside those dates from that frame.
+
+    The blended benchmark is rebuilt every quarter, so five years of it asked for the same
+    fourteen funds twenty-one times. A level is anchored on every stored dividend and not on
+    the window asked for (dividend_adjusted), so a slice of one read holds the figures the
+    narrower read would have. A window with no row in the frame is read as usual, because
+    there get_prices fetches. A quarter lock's prices come before these."""
+    token = _READ_ONCE.set(_ReadOnce(start, end, {}))
+    try:
+        yield
+    finally:
+        _READ_ONCE.reset(token)
+
+
+def _from_read_once(ticker: str, start_date: str, end: str) -> Optional[pd.DataFrame]:
+    """The rows the block's one read of ``ticker`` holds for the window, or None when no
+    block is open, the window reaches outside it, or the read holds no row there."""
+    block = _READ_ONCE.get()
+    if block is None or start_date < block.start or end > block.end:
+        return None
+    if ticker not in block.frames:
+        token = _READ_ONCE.set(None)
+        try:
+            frame = get_prices(ticker, block.start, block.end)
+        finally:
+            _READ_ONCE.reset(token)
+        block.frames[ticker] = (frame, [_to_iso(d) for d in frame.index])
+    frame, days = block.frames[ticker]
+    rows = frame.iloc[bisect_left(days, start_date):bisect_right(days, end)]
+    return None if rows.empty else rows.copy()
+
+
 def get_prices(
     ticker: str,
     start_date: str,
@@ -1032,6 +1079,9 @@ def get_prices(
             return locked
 
     end = end_date or date.today().isoformat()
+    already = _from_read_once(ticker, start_date, end)
+    if already is not None:
+        return already
 
     # Closes only. adj_close is NULL in storage since #339 and derived below from the
     # whole frame, so reading it only carried an all-NULL column into the gap-fill
