@@ -14,7 +14,7 @@ Built by [Matt Orefice, CFA](https://www.linkedin.com/in/matthew-orefice-cfa-835
 
 ## What it answers
 
-The demo runs a paper portfolio of ETFs, simulated from May 2025. Its current return, its gap to each benchmark, and its Sharpe ratio are on the demo's [landing page](https://mattorefice-investment.streamlit.app/), updated daily.
+The demo runs a paper portfolio of ETFs from May 2025, with its policy simulated back to October 2021, so its returns, attribution, and risk are measured over five years. Its annualized return and its gap to each benchmark are on the demo's [landing page](https://mattorefice-investment.streamlit.app/), updated daily.
 
 | Question | Page |
 |----------|------|
@@ -38,9 +38,13 @@ The primary benchmark is the portfolio's own policy: each sleeve's benchmark ETF
 
 Daily-linked TWR chains sub-period returns as `TWR = ∏(1 + r_t) − 1`, where `r_t = (V_t − V_{t−1} − CF_t) / V_{t−1}`. Contributions and withdrawals are netted at the end of their day, so new cash is never counted as performance. Modified Dietz weights each flow by the fraction of the period it was invested, under the same end-of-day convention. Risk metrics use the same flow-adjusted daily returns. For a single deposit the two methods agree within 1 basis point, and an identity test holds them to it.
 
+### The simulated years
+
+Before May 2025 the demo's portfolio is today's policy, run on the daily returns of its own funds from the first day all of them are priced. Every sleeve starts at its target and goes back to it at a month-end when one is outside its band. There are no contributions, costs, or taxes. The two records are joined on the paper portfolio's first day, so no return is made at the join. The policy took its present form in July 2026, so every return before then has the benefit of hindsight, and the pages say so where they show one. Trades, tax lots, and the quarterly reports start in May 2025.
+
 ### Attribution
 
-Active return is split per sleeve into an allocation effect, `(w_p − w_b)(r_b − r_b,total)`, and a selection effect, `w_p(r_p − r_b)`, after Brinson and Fachler. Allocation is what weighting a sleeve away from its target did; selection is what the fund did against the sleeve's benchmark. The effects sum to total active return within 1 basis point, and a test enforces it. Performance puts a stage in front of this one: what the policy itself added over a 60/40 portfolio.
+Active return is split per sleeve into an allocation effect, `(w_p − w_b)(r_b − r_b,total)`, and a selection effect, `w_p(r_p − r_b)`, after Brinson and Fachler. Allocation is what weighting a sleeve away from its target did; selection is what the fund did against the sleeve's benchmark. The effects sum to total active return within 1 basis point, and a test enforces it. Over more than a year they are computed for each stretch in which neither side trades and linked by Carino's method, so five years of them sum to the annualized active return. Performance puts a stage in front of this one: what the policy itself added over a 60/40 portfolio.
 
 ### Factor regressions
 

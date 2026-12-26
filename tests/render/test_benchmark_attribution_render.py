@@ -33,13 +33,19 @@ def test_subhead_no_ascii_formula(ba_app: AppTest) -> None:
 
 
 def test_cross_page_window_disclosure_present(ba_app: AppTest) -> None:
-    """Interpretation section must include the since-inception vs Q1 window disclosure. Pinned: Phase 40."""
+    """The Interpretation says why the intercept and the Performance page's Stage 2 differ.
+    Pinned: Phase 40, when the two pages covered different windows. MIGRATED December 25,
+    2026: the demo's open on one, the years since October 2021, so its note says what
+    separates the two figures over it. The personal book's still names two windows."""
     if not ba_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
+    from src.simulated_history import start_month
     all_text = " ".join(str(w.value) for w in ba_app.markdown)
-    assert "since-inception window" in all_text.lower() or "since inception" in all_text.lower(), (
-        "Cross-page window disclosure not found — Phase 40 regression (Item 3). "
-        "The Interpretation section must note that BF on Performance page uses a different window."
+    one_window = "the two differ over the same window" in all_text
+    two_windows = "this regression covers the since-inception window" in all_text
+    assert (one_window, two_windows) == ((True, False) if start_month() else (False, True)), (
+        "Cross-page disclosure not found — Phase 40 regression (Item 3). The Interpretation "
+        "section must say why its intercept is not the Performance page's Stage 2."
     )
 
 

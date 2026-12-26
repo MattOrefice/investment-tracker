@@ -399,8 +399,8 @@ def em_disclosure() -> str:
         "with no per-sleeve factor regression, by design. The developed "
         "book tilts toward quality, value, and small value because those exposures can "
         "be verified against Ken French's daily developed ex-US factor series. No "
-        "equivalent daily series exists for emerging markets, and the monthly history "
-        "is too short against this portfolio's inception for stable inference. A tilt "
+        "equivalent daily series exists for emerging markets, where his factors are "
+        "monthly, and these regressions are daily. A tilt "
         "here could be asserted but not shown, so the sleeve stays passive: IEMG "
         "provides cap-weighted broad EM exposure. The full cap-weight-exception "
         "argument is in the SAA sleeve rationale."
@@ -1675,7 +1675,7 @@ def build_factor_prose(
         # Each loading's sentence states the sign and significance the regression
         # found and draws its reading only from a loading that supports it (#526).
         lines.append(
-            f"The US equity sleeve ({T_us} trading days, {s_start} to {s_end}) "
+            f"The US equity sleeve ({T_us:,} trading days, {s_start} to {s_end}) "
             f"loads on Mkt-RF at {b_mkt:.2f} (t = {t_mkt:.2f}), "
             f"{_market_reading(b_mkt, t_mkt)} "
             f"{_tilt_reading('HML', b_hml, t_hml, 'the value tilts in VTV and AVUV')} "
@@ -1707,7 +1707,7 @@ def build_factor_prose(
         # Korea's weight in VEA and its 2025 return are not stated: both were typed,
         # and neither is an input this module holds (I02, I03).
         lines.append(
-            f"The {_intl_core_label()} sleeve (VEA, {T_dev} trading days, "
+            f"The {_intl_core_label()} sleeve (VEA, {T_dev:,} trading days, "
             f"{s_start_d} to {s_end_d}) "
             f"loads on Mkt-RF_dev at {b_mkt_d:.2f} (t = {t_mkt_d:.2f}), "
             f"a {_sign_word(b_mkt_d)} loading that is {significance_label(t_mkt_d)}. "
@@ -1736,7 +1736,7 @@ def build_factor_prose(
         fi_mix = " / ".join(f"{t} {round(w * 100):.0f}%" for t, w in fi_weights().items())
 
         lines.append(
-            f"The FI sleeve ({fi_mix}, {T_fi} trading days) loads on the "
+            f"The FI sleeve ({fi_mix}, {T_fi:,} trading days) loads on the "
             f"TERM factor (IEF − BIL duration premium) at {b_term:.3f} (t = {t_term:.2f}). "
             f"Its CREDIT factor (HYG − IEF spread premium) loading is {b_credit:.3f} "
             f"(t = {t_credit:.2f}). "
@@ -1768,7 +1768,7 @@ def intl_residual_reading_order() -> str:
     return (
         "**A residual is weighed in this order, skill last and least.**\n"
         "1. **Sampling noise.** At this sample length the 95% confidence interval spans "
-        "hundreds of basis points, so most of any single residual estimate is noise.\n"
+        "hundreds of basis points, so much of any single residual estimate is noise.\n"
         "2. **Universe.** The fund's index and the Ken French factors class countries "
         f"differently. South Korea is developed to S&P {_S_SP} and to FTSE, which provides "
         f"VEA's index {_S_FTSE}, but emerging to Ken French {_S_FF_EM}. Canada is in the "
@@ -1799,11 +1799,16 @@ def intl_controls_note() -> str:
     )
 
 
-def build_intl_tilt_disclosure(entry: dict, same_as: "str | None" = None) -> list[str]:
+def build_intl_tilt_disclosure(entry: dict, same_as: "str | None" = None,
+                               ledger_from: "str | None" = None) -> list[str]:
     """Per-fund disclosure paragraphs for one international tilt sleeve.
 
     ``same_as`` names an Avantis fund whose paragraphs the page has just printed: AVIV's
     and AVDV's differ by one figure, so the second says what is the same and gives its own.
+
+    ``ledger_from`` is the month the ledger starts ('May 2025'), given when the regressions
+    reach further back: the sector bet Avantis describes was read against the ledger's own
+    span, and is claimed of nothing before it.
 
     ASYMMETRIC by design (`entry['disclosure']`):
       - IDHQ ('idhq') guards against reading the residual as skill — part of its
@@ -1860,8 +1865,11 @@ def build_intl_tilt_disclosure(entry: dict, same_as: "str | None" = None) -> lis
         "read here, it held **no South Korea position**. That is *observed*, not promised: the "
         f"fund is actively managed, and its mandate does not prohibit Korea. The {control} "
         f"control ({cidx}) leaves Korea out as well.",
-        "**What remains is mostly construction, and it is not a persistent edge.** A material "
-        "part of the gap to the control in this window is a sector bet, an overweight to "
+        "**What remains is mostly construction, and it is not a persistent edge.** "
+        + (f"From {ledger_from} a material part of the gap to the control was a sector bet"
+           if ledger_from else
+           "A material part of the gap to the control in this window is a sector bet")
+        + ", an overweight to "
         "materials and gold miners that Avantis characterizes as cyclical and **not "
         "repeatable**. Fees, unrecovered foreign dividend withholding, and the deeper microcap "
         f"tail add to it. So does Israel, roughly {israel}% of the fund: FTSE classes it as "
@@ -1896,9 +1904,9 @@ def build_factor_methodology_notes(results: dict, fi_result: Optional[dict] = No
     us  = computed_result(results.get("us"))
     dev = computed_result(results.get("developed_exus"))
 
-    T_us  = us["T"]  if us  else "N/A"
+    T_us  = f"{us['T']:,}"  if us  else "N/A"
     L_us  = us["nw_lags"]  if us  else "N/A"
-    T_dev = dev["T"] if dev else "N/A"
+    T_dev = f"{dev['T']:,}" if dev else "N/A"
     L_dev = dev["nw_lags"] if dev else "N/A"
 
     us_window  = (
@@ -1966,10 +1974,8 @@ def build_factor_methodology_notes(results: dict, fi_result: Optional[dict] = No
         "by reweighting VEA's holdings to match Ken French's universe before regressing, "
         "or by using a custom factor set aligned to FTSE Developed All Cap ex US.",
 
-        "EM sleeve exclusion: Ken French does not publish daily EM factor data, and the "
-        "monthly history since this portfolio's inception is too short for stable "
-        "inference. EM factor decomposition will be added when the portfolio has "
-        "accumulated enough monthly history.",
+        "EM sleeve exclusion: Ken French publishes emerging-market factors monthly and "
+        "not daily, and these regressions are daily, so the sleeve has none.",
 
         "Carhart Momentum supplement (FF5+MOM): Ken French daily UMD factor "
         "(F-F_Momentum_Factor_daily_CSV.zip) added as a sixth regressor alongside FF5 "
@@ -2009,7 +2015,7 @@ def build_factor_methodology_notes(results: dict, fi_result: Optional[dict] = No
             f"{_fmt_date(fi_result['sample_start'])} to {_fmt_date(fi_result['sample_end'])}"
         )
         notes += [
-            f"FI sleeve model: (R_fi − RF) ~ TERM + CREDIT, {T_fi} observations "
+            f"FI sleeve model: (R_fi − RF) ~ TERM + CREDIT, {T_fi:,} observations "
             f"({fi_window}), Newey-West HAC L = {L_fi}. "
             "TERM = IEF daily return − BIL daily return (duration premium proxy). "
             "CREDIT = HYG daily return − IEF daily return (credit spread premium proxy). "
@@ -2083,6 +2089,9 @@ def _ols_benchmark(R_p_excess: pd.Series, factors: pd.DataFrame) -> dict:
 def run_benchmark_attribution_regression(
     inception: str,
     end_date: str,
+    *,
+    pv: Optional[pd.Series] = None,
+    cashflows: Optional[pd.Series] = None,
 ) -> Optional[dict]:
     """
     Benchmark-relative attribution regression (portfolio vs custom blended SAA).
@@ -2103,17 +2112,23 @@ def run_benchmark_attribution_regression(
     The intercept is active return after controlling for benchmark beta and style
     tilts. Standard errors: Newey-West HAC, L = floor(4*(T/100)^(2/9)).
 
+    ``pv`` and ``cashflows`` are the portfolio's daily values and external flows when the
+    caller has them, as the public demo's page does with its simulated years in front
+    (simulated_history.portfolio_history). Without them they are the ledger's, as in the
+    quarterly report.
+
     Returns None when fewer than 30 aligned observations are available.
     """
     date_range = pd.date_range(start=inception, end=end_date, freq="D")
 
-    account_id = get_portfolio_account_id()
-    pv = get_portfolio_value_series(inception, end_date, account_id=account_id)
+    if pv is None:
+        account_id = get_portfolio_account_id()
+        pv = get_portfolio_value_series(inception, end_date, account_id=account_id)
+        cashflows = get_external_cashflow_series(inception, end_date, account_id=account_id)
     if pv.empty or float(pv.max()) == 0.0:
         return None
     pv = pv.reindex(date_range).ffill()
-    cf = get_external_cashflow_series(inception, end_date, account_id=account_id)
-    R_p = flow_netted_daily_returns(pv, cf)
+    R_p = flow_netted_daily_returns(pv, cashflows)
 
     bl = get_custom_blended_series(inception, end_date)
     bl = bl.reindex(date_range).ffill()
@@ -2262,12 +2277,12 @@ def build_benchmark_prose(
         )
 
     second_para += (
-        f"With {T} observations, the confidence interval around the alpha estimate is wide, "
+        f"With {T:,} observations, the confidence interval around the alpha estimate is wide, "
         f"and persistence of the active return cannot be established without a longer history."
     )
 
     out = [
-        f"Portfolio benchmark-relative regression ({T} trading days, {s_start} to {s_end}): "
+        f"Portfolio benchmark-relative regression ({T:,} trading days, {s_start} to {s_end}): "
         f"the portfolio loads on the custom blended benchmark at β = {b_bench:.3f} "
         f"(t = {t_bench:.2f}), {bench_note}. "
         f"Residual style exposures: HML β = {b_hml:.3f} (t = {t_hml:.2f}), "

@@ -415,3 +415,48 @@ def test_alpha_ci_str_no_hac_bse():
     s = alpha_ci_str(mock_result)
     assert "bps/yr" in s
     assert "[" not in s   # no CI when SE is unavailable
+
+
+# ── the deepest fall, dated, and the 3-year window (December 2026) ───────────
+
+def _falling():
+    """Up to 110, down to 88, back at 110 three days later, then a smaller fall."""
+    days = pd.bdate_range("2025-01-01", periods=24)
+    level = [100, 104, 107, 110, 105, 96, 88, 93, 101, 108, 111, 113] + [
+        112, 109, 114, 116, 115, 117, 118, 116, 119, 120, 121, 119]
+    pv = pd.Series([float(v) for v in level], index=days)
+    return pv, pd.Series([100 + 0.1 * i for i in range(len(days))], index=days)
+
+
+def test_the_deepest_fall_is_the_drawdown_and_says_when():
+    from src.performance import deepest_fall
+    pv, bl = _falling()
+    fall = deepest_fall(pv, bl)
+    assert fall.depth * 100 == pytest.approx(compute_risk_metrics(pv, bl)["max_drawdown_pct"])
+    assert fall.depth == pytest.approx(88 / 110 - 1)
+    assert (fall.high, fall.low, fall.back) == (pv.index[3], pv.index[6], pv.index[10])
+
+
+def test_a_fall_not_recovered_has_no_day_back_and_no_fall_is_none():
+    from src.performance import deepest_fall
+    pv, bl = _falling()
+    assert deepest_fall(pv.iloc[:9], bl.iloc[:9]).back is None
+    assert deepest_fall(bl, bl) is None and deepest_fall(pv.iloc[:0], bl.iloc[:0]) is None
+
+
+def test_a_fall_from_the_windows_first_day_counts():
+    """The window's starting value is a high, as in compute_risk_metrics."""
+    from src.performance import deepest_fall
+    pv, bl = _falling()
+    fall = deepest_fall(pv.iloc[3:], bl.iloc[3:])
+    assert fall.high == pv.index[3] and fall.depth == pytest.approx(88 / 110 - 1)
+
+
+def test_the_three_year_window_is_1095_days_in_both_modules():
+    from src.performance import window_bounds
+    from src.returns import annualize, period_bounds
+    index = pd.date_range("2021-09-30", "2026-09-30", freq="D")
+    assert window_bounds("3Y", index)[0] == pd.Timestamp("2023-10-01")
+    start, end = period_bounds("3Y", "2026-09-30", "2021-09-30")
+    assert (start, end) == ("2023-10-01", "2026-09-30")
+    assert annualize(0.331, (pd.Timestamp(end) - pd.Timestamp(start)).days) == pytest.approx(0.1)

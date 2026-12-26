@@ -37,6 +37,8 @@ from src.risk import (
     scenario_insufficient_history_message,
     scenario_methodology_notes,
 )
+from src.simulated_history import (disclosure, portfolio_history, unavailable_note,
+                                   years_or_reason)
 from src.ui_helpers import (demo_portfolio_phrase, figures_right, render_footer,
                             render_page_header, require_portfolio_account)
 
@@ -59,6 +61,19 @@ _FACTOR_LABEL = {
 }
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _load_years(inception_date: str):
+    return years_or_reason(inception_date)
+
+
+# The public demo's history starts with its simulated years, the personal book's with its
+# first trade (src/simulated_history.py).
+_acct_id  = get_portfolio_account_id()
+inception = get_inception_date(account_id=_acct_id)
+_years, _why_no_years = _load_years(inception)
+_start    = _years.base if _years else inception
+_from     = _years.since if _years else "inception"
+
 if IS_DEMO:
     st.info(get_demo_banner_text())
 
@@ -67,10 +82,10 @@ with col:
     st.title("Risk")
     st.caption(
         "Portfolio factor-risk decomposition · five-factor simultaneous "
-        "regression, daily excess returns since inception."
+        f"regression, daily excess returns since {_from}."
     )
     st.caption(
-        f"Scope: {demo_portfolio_phrase()}." if IS_DEMO else
+        f"Scope: {demo_portfolio_phrase(_years.since if _years else None)}." if IS_DEMO else
         f"Scope: **{get_portfolio_account()['display_name']}**, the self-directed "
         "taxable book (traded ledger); retirement and externally-managed accounts "
         "are excluded and appear on the Household View."
@@ -79,6 +94,10 @@ with col:
     # during market hours that read can serve today's unsettled bar (#160, item 4i).
     _asof_slot = st.empty()
     _asof_slot.caption(as_of_banner())
+    if _years:
+        st.caption(disclosure(_years))
+    elif _why_no_years:
+        st.warning(unavailable_note(inception, _why_no_years))
     st.divider()
 
     st.subheader("Factor Decomposition")
@@ -106,16 +125,21 @@ with col:
             "window are shown so the estimates can be judged in context."
         )
 
-    inception = get_inception_date(account_id=get_portfolio_account_id())
     end_date  = today_et().isoformat()
 
     @st.cache_data(ttl=3600, show_spinner=False)
-    def _get_decomposition(inception_date: str, end: str) -> dict:
-        return run_portfolio_factor_regression(inception_date, end)
+    def _get_decomposition(account_id: int, end: str) -> dict:
+        history = portfolio_history(end, account_id=account_id)
+        return run_portfolio_factor_regression(history.start, end, pv=history.values,
+                                               cashflows=history.flows)
+
+    @st.cache_data(ttl=3600, show_spinner=False)
+    def _get_risk_contribution(start: str, end: str) -> dict:
+        return run_risk_contribution(start, end)
 
     _unpriced = None
     try:
-        result = _get_decomposition(inception, end_date)
+        result = _get_decomposition(_acct_id, end_date)
     except UnpricedHoldingError as exc:
         # A holding with no price on a date it was held: nothing is computed from the
         # portfolio's value, and the sentence says why (#639, #643).
@@ -158,7 +182,7 @@ with col:
                 "downside risk, using realized **sample covariance** over the window."
             )
 
-        rc = run_risk_contribution()
+        rc = _get_risk_contribution(_start, end_date)
 
         if rc["status"] == "insufficient_history":
             st.info(risk_contribution_insufficient_history_message(rc["n"], rc["min_obs"]))
@@ -244,14 +268,14 @@ with col:
                 "negative one means it diversifies."
             )
             st.caption(
-                f"Sample covariance over {rc['n']} trading days since inception, "
+                f"Sample covariance over {rc['n']:,} trading days since {_from}, "
                 "annualized (√252). Sample (realized) covariance is an estimate, the "
                 "off-diagonal correlation terms especially, so the shares carry the "
                 "uncertainty of a window this length."
             )
 
         with st.expander("Risk-contribution methodology & disclosure", expanded=False):
-            for note in risk_contribution_methodology_notes():
+            for note in risk_contribution_methodology_notes(_from):
                 st.markdown(f"- {note}")
 
     if _unpriced is not None:
@@ -329,7 +353,7 @@ with col:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("R² (explained)",      f"{result['r_squared'] * 100:.1f}%")
     c2.metric("Residual (unexplained)", f"{result['residual_share'] * 100:.1f}%")
-    c3.metric("Observations (n)",    str(result["n"]))
+    c3.metric("Observations (n)",    f"{result['n']:,}")
     c4.metric("NW Lags (L)",         str(result["nw_lags"]))
     st.caption(f"Sample window: {window_str}")
     st.caption(

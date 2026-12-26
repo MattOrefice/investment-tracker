@@ -94,6 +94,7 @@ def january(tmp_path_factory):
             at = AppTest.from_file("pages/2_Performance.py", default_timeout=300)
             at.run()
             first = {"exception": list(at.exception), "window": _window(at).value,
+                     "longest": list(_window(at).options)[-1],
                      "tiles": {m.label for m in at.metric} & RISK_TILES}
             _window(at).set_value("YTD")
             at.run()
@@ -106,11 +107,11 @@ def january(tmp_path_factory):
 @pytest.mark.parametrize("day", list(SESSIONS))
 def test_the_premise_the_year_holds_that_many_sessions(january, day):
     """The book's newest close is the day rendered, the year holds the sessions the test
-    names, and Since Inception, the window the page opens on, has every tile."""
+    names, and the longest window, the one the page opens on, has every tile."""
     first, at, (newest, in_year) = january[day]
     assert (newest, in_year) == (day.isoformat(), SESSIONS[day])
     assert not first["exception"], first["exception"]
-    assert first["window"] == "Since Inception" and first["tiles"] == RISK_TILES
+    assert first["window"] == first["longest"] and first["tiles"] == RISK_TILES
     assert not at.exception, at.exception
     assert _window(at).value == "YTD"
 

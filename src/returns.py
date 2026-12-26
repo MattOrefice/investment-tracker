@@ -4,6 +4,10 @@ from typing import Literal
 
 import pandas as pd
 
+# The trailing windows counted in years, each year 365 calendar days, so a 3-year return
+# annualizes to its exact cube root (annualize).
+_TRAILING_YEARS = {"1Y": 365, "3Y": 3 * 365}
+
 
 def period_bounds(
     period: str, anchor_end: "date | str", inception: "date | str"
@@ -23,8 +27,8 @@ def period_bounds(
     end_iso = anchor_end.isoformat()
     if period == "SI":
         start_iso = inception if isinstance(inception, str) else inception.isoformat()
-    elif period == "1Y":
-        start_iso = (anchor_end - timedelta(days=365)).isoformat()
+    elif period in _TRAILING_YEARS:
+        start_iso = (anchor_end - timedelta(days=_TRAILING_YEARS[period])).isoformat()
     elif period == "YTD":
         start_iso = f"{anchor_end.year}-01-01"
     elif period == "3M":
@@ -130,6 +134,18 @@ def twr_index(values: pd.Series, cashflows: pd.Series) -> pd.Series:
     return (1.0 + r).cumprod()
 
 
+def calendar_years(growth: pd.Series) -> pd.Series:
+    """Each calendar year's return, by year, from a daily growth series (twr_index, or a
+    benchmark's). A year is measured from the last value of the year before it, and the
+    first from the series' first value, so the first and last years are partial unless the
+    series covers them. A first year holding nothing but that value has no return."""
+    last = growth.groupby(growth.index.year).last()
+    base = last.shift(1)
+    base.iloc[0] = growth.iloc[0]
+    years = last / base - 1.0
+    return years if growth.index[0] < growth.index[growth.index.year == last.index[0]][-1] else years.iloc[1:]
+
+
 def flow_netted_daily_returns(values: pd.Series, cashflows: "pd.Series | None") -> pd.Series:
     """Each observation's return with that day's external flow taken out, one value per
     observation, the first NaN (#686).
@@ -212,7 +228,7 @@ def period_return(
     method: Literal["daily", "modified_dietz"],
     values: pd.Series,
     cashflows: pd.Series,
-    period: Literal["1M", "3M", "YTD", "1Y", "SI"],
+    period: Literal["1M", "3M", "YTD", "1Y", "3Y", "SI"],
 ) -> float:
     """
     Compute TWR for the given period by slicing the full inception-to-date series.
@@ -220,6 +236,7 @@ def period_return(
     period:
       'SI'  — since inception (full series)
       '1Y'  — trailing 365 calendar days
+      '3Y'  — trailing 1,095 calendar days (cumulative: annualize() makes it yearly)
       'YTD' — Jan 1 of the last date's year through last date
       '3M'  — trailing 90 calendar days
       '1M'  — trailing 30 calendar days
@@ -232,8 +249,8 @@ def period_return(
 
     if period == "SI":
         start_ts = pd.Timestamp(values.index[0])
-    elif period == "1Y":
-        start_ts = pd.Timestamp(last_date - timedelta(days=365))
+    elif period in _TRAILING_YEARS:
+        start_ts = pd.Timestamp(last_date - timedelta(days=_TRAILING_YEARS[period]))
     elif period == "YTD":
         start_ts = pd.Timestamp(date(last_date.year, 1, 1))
     elif period == "3M":

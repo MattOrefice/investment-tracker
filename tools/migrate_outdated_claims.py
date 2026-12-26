@@ -1,4 +1,4 @@
-"""Ten claims in the sleeve and fund prose that had gone out of date, or that nothing
+"""Eleven claims in the sleeve and fund prose that had gone out of date, or that nothing
 cited (December 2026).
 
     VOO, relief     "no competitor has launched under the structure because no relief has
@@ -21,6 +21,10 @@ cited (December 2026).
     TIPS, share     "heavier than typical institutional allocations (usually 20-30%)": a
                     range with no source.
     Cash, age       "At 27 with a 30+ year horizon".
+    Emerging Markets  "the monthly history is too short to regress against this portfolio's
+                    inception". The demo's history is five years since December 25, 2026
+                    (src/simulated_history.py). What keeps the sleeve out of the regressions
+                    is that Ken French's emerging-market factors are monthly.
 
 THE CELLS. Every prose column the seeds write: securities.holding_rationale,
 asset_classes.rationale, and a thesis's macro_view, vehicle_rationale and view_summary,
@@ -100,6 +104,13 @@ SWAPS: tuple[Swap, ...] = (
     Swap("Cash age",
          ("At 27 with a 30+ year horizon, holding meaningful cash",),
          "With a 30+ year horizon, holding meaningful cash"),
+    Swap("Emerging Markets",
+         ("No equivalent daily series exists for emerging markets, and the monthly history is "
+          "too short to regress against this portfolio's inception. A tilt here could be "
+          "asserted but not shown: with no factor series to price it,",),
+         "No equivalent daily series exists for emerging markets, where his factors are "
+         "monthly, and every regression on this site is daily. A tilt here could be asserted "
+         "but not shown: with no daily factor series to price it,"),
 )
 
 # (table, key column, prose columns)

@@ -219,15 +219,19 @@ def require_portfolio_account(title: str) -> dict:
         st.stop()
 
 
-def demo_portfolio_phrase() -> str:
+def demo_portfolio_phrase(simulated_from: "str | None" = None) -> str:
     """What a page that reads the portfolio ledger is describing, in demo mode: the
     paper-trade book, one simulated taxable account. Personal mode keeps each page's
     own scope line (the self-directed book, and where the household's other accounts
-    are); the demo has no other accounts and no Household View, so it names neither."""
+    are); the demo has no other accounts and no Household View, so it names neither.
+    ``simulated_from`` is the month its simulated years start, given by a page that
+    measures it over them ('October 2021', src/simulated_history.py)."""
     from src.config import demo_inception_month
     from src.holdings import get_portfolio_account
     return (f"**{get_portfolio_account()['display_name']}**, a simulated taxable account "
-            f"traded from {demo_inception_month()}")
+            f"traded from {demo_inception_month()}"
+            + (f", with today's policy simulated from {simulated_from} to its first day"
+               if simulated_from else ""))
 
 
 def write_guard_toast() -> None:

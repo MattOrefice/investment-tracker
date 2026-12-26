@@ -129,8 +129,12 @@ def demo_inception_month() -> str:
 
 
 def get_demo_banner_text() -> str:
-    """Return the demo-mode info banner, with inception month sourced from the DB."""
-    return (
-        f"**Demo mode**: analytics computed on a paper-trade portfolio simulated from {demo_inception_month()}. "
-        "Methodology and inference are real; positions are illustrative."
-    )
+    """Return the demo-mode info banner, with both start months sourced from the DB: the
+    ledger's, and the one its simulated years go back to (src/simulated_history.py)."""
+    from src.simulated_history import start_month
+    simulated = start_month()
+    what = (f"a paper-trade portfolio from {demo_inception_month()}, with its policy simulated "
+            f"back to {simulated}" if simulated else
+            f"analytics computed on a paper-trade portfolio simulated from {demo_inception_month()}")
+    return (f"**Demo mode**: {what}. "
+            "Methodology and inference are real; positions are illustrative.")

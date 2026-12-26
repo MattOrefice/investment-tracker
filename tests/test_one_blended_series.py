@@ -255,12 +255,16 @@ def test_the_rule_and_its_date_are_stated_where_the_blend_is_described(book):
 def test_the_stages_state_the_two_benchmarks_apart(book, window):
     """SI spans quarters; YTD also starts on a non-trading day (January 1), where the
     held basket skipped the year's first trading day until #391. The page states the
-    difference between the two benchmarks without naming its cause."""
+    difference between the two benchmarks without naming its cause. SI is the ledger's
+    own window here: over the demo's simulated years the effects are linked quarter by
+    quarter, against the blend itself, and there is no second benchmark to tell apart
+    (tests/render/test_five_year_pages.py)."""
     import streamlit as st
     from streamlit.testing.v1 import AppTest
-    st.cache_data.clear()
-    at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
-    [r for r in at.radio if r.key == "bf_period"][0].set_value(window).run()
+    from tests.conftest import ledger_alone
+    with ledger_alone():
+        at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
+        [r for r in at.radio if r.key == "bf_period"][0].set_value(window).run()
     assert not at.exception, [str(e.value) for e in at.exception]
     caps = [str(c.value) for c in at.caption]
     assert any("against one basket held from the window’s start. Stage 1 reads the SAA "

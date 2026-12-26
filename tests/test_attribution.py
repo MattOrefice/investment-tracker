@@ -732,6 +732,10 @@ def test_identity_bf_sum_reconciles_to_stage2(deposit, pytestconfig, tmp_path):
     both checks read the independent book on it. Under #369's PR 2 the bridge read the book
     on adjusted levels, Brinson-Fachler's basis then.
 
+    THE LEDGER'S WINDOWS. The reference values the ledger, so the page is rendered without
+    the demo's simulated years; tests/test_linked_attribution.py and
+    tests/render/test_five_year_pages.py hold the windows that reach into them.
+
     Run on the frozen book twice: as built (no flow after inception, so every window
     checks the bridge) and with one deposit planted mid-window (so a value ratio and
     the TWR differ by thousands of bps, and a page that confused them fails here).
@@ -745,7 +749,7 @@ def test_identity_bf_sum_reconciles_to_stage2(deposit, pytestconfig, tmp_path):
     conftest = _frozen_conftest(pytestconfig)
     seen = {}
     try:
-        with pytest.MonkeyPatch.context() as mp:
+        with pytest.MonkeyPatch.context() as mp, conftest.ledger_alone():
             conftest.pin_today(mp)
             book_path = conftest.point_at_frozen_book(mp, tmp_path)
             if deposit:

@@ -212,3 +212,14 @@ def test_flow_netted_returns_take_a_first_day_flow_as_the_starting_nav():
     assert pd.isna(r.iloc[0])
     assert r.iloc[1] == 0.0
     assert r.iloc[3] == v.pct_change().iloc[3]
+
+
+def test_a_three_year_return_reads_only_its_last_1095_days():
+    days = pd.date_range("2021-01-01", "2026-09-30", freq="D")
+    level = pd.Series(1.0, index=days)
+    level[days >= "2023-10-02"] = 1.331
+    level[days < "2022-06-01"] = 5.0
+    flat = pd.Series(0.0, index=days)
+    assert period_return("daily", level, flat, "3Y") == pytest.approx(0.331)
+    level[days >= "2023-10-01"] = 1.331
+    assert period_return("daily", level, flat, "3Y") == pytest.approx(0.0), "a day later"

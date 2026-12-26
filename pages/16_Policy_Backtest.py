@@ -23,6 +23,7 @@ from src import policy_backtest as pb
 from src.benchmarks import naive_60_40_label, naive_60_40_legs
 from src.config import IS_DEMO
 from src.prose_helpers import and_list, escape_md
+from src.simulated_history import start_month
 from src.ui_helpers import figures_right, jump_links, render_footer, render_page_header
 render_page_header()
 
@@ -183,6 +184,11 @@ with col:
     st.title("Policy Backtest (hypothetical)")
     st.caption(f"This book's SAA policy beside the {_SERIES_LABEL[pb.SP500]} and the "
                f"{_SERIES_LABEL[pb.SIXTY_FORTY]}, {WINDOW}; the tiles are the policy's.")
+    if IS_DEMO and (_since := start_month()):
+        st.caption(f"The other pages' history starts in {_since}, once every fund in the policy "
+                   "was trading, and is the paper portfolio's own from its first trade. This page "
+                   "goes back further with proxies standing in, so the two differ a little over "
+                   "the years they share.")
     jump_links("Return and Risk", "Against Each Comparison", "Growth", "Drawdowns",
                f"Rolling {pb.rolling_label().title()} Returns", "Calendar Years",
                "Sleeve Weights Over Time", "Sleeves on Their Own",

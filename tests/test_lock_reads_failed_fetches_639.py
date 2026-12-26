@@ -8,7 +8,7 @@ only failures since #644: a window with no NYSE session is never fetched, and Ya
 On copies of the frozen book on July 21, 2026, with Q2 2026's lock removed and the
 lock's reads as personal mode makes them: the gap fetch on, so a ticker whose stored
 history starts after the lock's 2020-01-01 is fetched back to it. The frozen book's
-histories start in 2024, so every ticker the lock reads is asked for that stretch.
+histories start in 2021, so every ticker the lock reads is asked for that stretch.
 Yahoo is stubbed at the HTTP session, so fetch_prices' own reading of the answer runs:
 it answers "Data doesn't exist" for every ticker but VTV, whose answer each test sets.
 Every other frozen-book test takes its locks with the gap fetch off
@@ -102,7 +102,11 @@ def test_a_data_doesnt_exist_answer_does_not_refuse_it(book, monkeypatch):
     assert "VTV" in asked
     assert _recorded() == []
     assert "2026Q2" in _locked(book)
-    assert str(min(snap.adj_close["VTV"].dropna().index)) == "2024-01-02"
+    con = sqlite3.connect(book)
+    stored = con.execute("SELECT MIN(price_date) FROM prices WHERE ticker = 'VTV'").fetchone()[0]
+    con.close()
+    assert stored > LOCK_START, "premise: the lock reads from before the stored history"
+    assert str(min(snap.adj_close["VTV"].dropna().index)) == stored
 
 
 def test_a_holiday_only_window_does_not_refuse_it(book, monkeypatch):

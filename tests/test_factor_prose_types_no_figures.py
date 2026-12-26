@@ -191,9 +191,9 @@ REMOVED = {
         "\"Real assets remain excluded: no liquid",
         "\"Real assets (VNQ 60%, DBC 40%) remain excluded: no liquid", ["60%", "40%"]),
     "the notes' EM counts": (
-        "\"inference. EM factor decomposition will be added when the portfolio has \"",
-        "\"inference: approximately 12 observations. EM factor decomposition will be \"\n"
-        "        \"added at 3+ years of history, when the portfolio has \"",
+        "\"not daily, and these regressions are daily, so the sleeve has none.\"",
+        "\"not daily: approximately 12 observations. EM factor decomposition will be \"\n"
+        "        \"added at 3+ years of history.\"",
         ["12observations", "3+years"]),
     # #526: the momentum note's worked example.
     "the momentum note's revised share": (
@@ -415,10 +415,8 @@ def test_the_classification_note_cites_the_two_pages_as_they_were_read():
 def test_the_em_note_keeps_its_reason_and_prints_no_count():
     note = _note("EM sleeve exclusion:")
     assert note == (
-        "EM sleeve exclusion: Ken French does not publish daily EM factor data, and the "
-        "monthly history since this portfolio's inception is too short for stable "
-        "inference. EM factor decomposition will be added when the portfolio has "
-        "accumulated enough monthly history.")
+        "EM sleeve exclusion: Ken French publishes emerging-market factors monthly and "
+        "not daily, and these regressions are daily, so the sleeve has none.")
     assert not re.search(r"\d", note)
 
 

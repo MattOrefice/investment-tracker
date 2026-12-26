@@ -7,7 +7,7 @@ st.set_page_config(page_title="SAA", layout="wide")
 import pandas as pd
 import plotly.graph_objects as go
 from src.asof import as_of_banner, today_et
-from src.config import get_demo_banner_text, IS_DEMO
+from src.config import demo_inception_month, get_demo_banner_text, IS_DEMO
 from src.db import get_connection
 from src.endowment_benchmarks import (CATEGORIES, PRINCETON, YALE, alternatives_share,
                                       entities, source_line)
@@ -20,6 +20,7 @@ from src.rebalance import compute_drift, interpret_rebalance_status
 from src.sleeve_config import international_sleeves, parent_display as _dn, sleeve_holdings
 from src.shiller import (earlier_years_at_or_above, get_cape_series, latest_reading,
                          read_clause)
+from src.simulated_history import start_month
 from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
                             require_portfolio_account)
 render_page_header()
@@ -411,7 +412,9 @@ with col:
         )
     with st.expander("Implementation note", expanded=False):
         st.caption(
-            "The SAA is applied to a paper-trade portfolio simulated from May 2025 inception. The "
+            f"The SAA is applied to a paper-trade portfolio from {demo_inception_month()}"
+            + (f", and simulated by its own rules from {start_month()} to then" if start_month()
+               else "") + ". The "
             "author's brokerage account holds a partial implementation; this site treats the SAA as "
             "fully implemented at target weights, with the listed ETFs and blended benchmarks. The "
             "methodology (Brinson-Fachler attribution, factor regressions, macro regime monitoring) is "

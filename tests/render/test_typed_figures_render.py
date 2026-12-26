@@ -95,8 +95,8 @@ def test_stage_1_names_the_naive_benchmark_that_is_selected():
 
 
 def test_the_2022_paragraph_states_each_series_calendar_year_return(tmp_path, monkeypatch):
-    """On a copy of demo.db, offline: the frozen test book starts in 2024 and has no
-    2022. MIGRATED at #425 (decided by the owner on October 15, 2026): the page states
+    """On a copy of demo.db, offline.
+    MIGRATED at #425 (decided by the owner on October 15, 2026): the page states
     2022 once, as each series' calendar-year return. The figures are the book's own, as
     read off it on 2026-10-15: SPY returned -18.2%, AGG -13.0% and bitcoin -64.3%. The
     peak-to-trough falls it printed before (66.9%, 24.5% and 16.0%) are gone, and so is

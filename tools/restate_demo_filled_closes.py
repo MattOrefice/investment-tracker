@@ -25,7 +25,7 @@ One guarded step, rolled back in both books unless it changes exactly what is na
   * every other key of the payload is unchanged, and the UPDATE is keyed on the quarter
     and the payload's current text, so the frozen book's lock must be demo.db's own.
 A lock already restated is left alone, so a second run changes nothing. The frames are
-computed from demo.db for both books: the frozen book keeps prices from 2024 only, and
+computed from demo.db for both books: the frozen book kept prices from 2024 only, and
 the lock's frames start in 2020. Targets the two books explicitly and runs from main()
 only. The personal book holds no committed locks.
 

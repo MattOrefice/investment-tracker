@@ -1,4 +1,4 @@
-"""tools/migrate_outdated_claims.py: ten claims in the sleeve and fund prose that had gone
+"""tools/migrate_outdated_claims.py: eleven claims in the sleeve and fund prose that had gone
 out of date, or that nothing cited (December 2026).
 
 The demo's Research page said no fund company but Vanguard had relief to offer ETF share

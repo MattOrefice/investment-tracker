@@ -27,8 +27,8 @@ def test_saa_runs_without_exception(saa_app: AppTest) -> None:
 def test_implementation_note_paper_trade(saa_app: AppTest) -> None:
     """Implementation note must use paper-trade framing. Pinned: Phase 37."""
     all_text = " ".join(c.value for c in saa_app.caption)
-    assert "paper-trade portfolio simulated from May 2025" in all_text, (
-        "Implementation note missing 'paper-trade portfolio simulated from May 2025' — "
+    assert "applied to a paper-trade portfolio from May 2025" in all_text, (
+        "Implementation note missing 'applied to a paper-trade portfolio from May 2025' — "
         "old 'exercise the analytical framework' framing may have been restored"
     )
 

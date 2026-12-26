@@ -64,7 +64,7 @@ def test_the_pdf_note_reads_its_figures_from_return_in_year(tmp_path, monkeypatc
 
 
 def test_the_note_states_no_returns_without_all_three():
-    """A missing figure (the frozen book has no 2022) drops the sentence, and the note
+    """A missing figure (a book with no 2022) drops the sentence, and the note
     goes straight to what the allocation did."""
     for returns in (None, {}, {"SPY": -0.18, "AGG": float("nan"), "BTC": -0.64}):
         note = ae.drawdown_2022_note(returns, PORT)

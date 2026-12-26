@@ -48,6 +48,7 @@ The analytics in `src/` import no Streamlit, so each function can be tested with
 | `config.py` | `DB_PATH`, `IS_DEMO`, API key resolution |
 | `prices.py` | Yahoo Finance fetch + SQLite cache; `get_prices()`, `bulk_refresh()` |
 | `holdings.py` | Net shares, `get_portfolio_value_series()`, sleeve weights, inception date |
+| `simulated_history.py` | The demo's years before its ledger: today's policy simulated from October 2021 and joined to the paper portfolio's record. Computed on read; no report reads it |
 | `returns.py` | Daily-linked TWR, Modified Dietz, `annualize()`, `period_return()` |
 | `headline.py` | The landing page's four figures, from the same functions as the Performance page's |
 | `cache.py` | Quarter locks: a completed quarter's inputs, held so its report cannot move |
@@ -57,6 +58,7 @@ The analytics in `src/` import no Streamlit, so each function can be tested with
 | Module | Responsibility |
 |--------|---------------|
 | `attribution.py` | Brinson-Fachler decomposition; algebra check assert (allocation + selection = active) |
+| `linked_attribution.py` | The same over years: run on each stretch in which nothing trades, and linked by Carino's method |
 | `benchmarks.py` | SAA-target-weighted blended benchmark; per-sleeve benchmark series |
 | `factors.py` | FF5 per-sleeve regressions (US and Developed ex-US); benchmark-relative regression; dynamic interpretations |
 | `risk.py` | Five-factor risk model, scenario shocks, risk contribution by sleeve |

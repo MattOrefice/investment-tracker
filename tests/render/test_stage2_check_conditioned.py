@@ -87,14 +87,16 @@ def _frozen_conftest(config):
 
 def _render(pytestconfig, tmp_path, deposit: bool):
     """Page 2 on the frozen book (anchor 2026-07-20), optionally with one deposit on
-    2026-06-01: inside the default 3M window and SI, outside 1M. SI starts ON the
-    inception seed buys, which are the starting value, never a deposit. Returns
+    2026-06-01: inside the 3M window and SI, outside 1M. SI starts ON the
+    inception seed buys, which are the starting value, never a deposit: the page is
+    rendered without the demo's simulated years, under which SI is cut at every deposit
+    and has nothing to disclose (tests/render/test_five_year_pages.py). Returns
     {window: (the 'vs. Stage 2' fragment, [disclosure captions])}."""
     import streamlit as st
     conftest = _frozen_conftest(pytestconfig)
     out = {}
     try:
-        with pytest.MonkeyPatch.context() as mp:
+        with pytest.MonkeyPatch.context() as mp, conftest.ledger_alone():
             conftest.pin_today(mp)
             book = conftest.point_at_frozen_book(mp, tmp_path)
             if deposit:

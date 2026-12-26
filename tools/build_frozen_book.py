@@ -20,10 +20,15 @@ where tracker.db does not exist. This book replaces it for them:
     in every offline render, so that row does not depend on the day either. Without
     it the book's Sharpe and Sortino would have no risk-free rate (audit item 15a).
 
-Trimmed to what the pages read: every ticker's prices and dividends from 2024-01-01
-(the book's inception is 2025-05-01; the margin covers trailing windows before it).
+Trimmed to what the pages read: every ticker's prices and dividends from FROM. The
+demo's simulated years start on the first day every fund in the policy has a close
+(src/simulated_history.py), and the benchmark looks five days back from there. It was
+2024-01-01 until the simulated years came in (December 25, 2026), and the rows since then
+were added by ``--extend``: a rebuild copies the whole of demo.db, so it would have moved
+the frozen book's trades, locks and last close as well.
 
 Usage:  python tools/build_frozen_book.py            # writes tests/fixtures/frozen_book.db
+        python tools/build_frozen_book.py --extend   # adds only the rows from FROM to its first
 """
 from __future__ import annotations
 
@@ -35,7 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "data" / "demo.db"
 TARGET = ROOT / "tests" / "fixtures" / "frozen_book.db"
-FROM = "2024-01-01"
+FROM = "2021-09-20"
 
 
 def build(source: Path = SOURCE, target: Path = TARGET) -> Path:
@@ -65,7 +70,47 @@ def build(source: Path = SOURCE, target: Path = TARGET) -> Path:
     return target
 
 
+def extend(source: Path = SOURCE, target: Path = TARGET) -> "tuple[int, int]":
+    """Add each ticker's closes and dividends from FROM up to its first close in the frozen
+    book, and change nothing else. Refuses, and writes nothing, when the two books differ on
+    a close they share: the older rows would then be on another basis. (closes, dividends)
+    added."""
+    if source.resolve() != SOURCE.resolve():
+        raise SystemExit(f"refusing to extend the frozen book from {source}: only the public "
+                         "demo.db may seed a committed fixture")
+    con = sqlite3.connect(target)
+    try:
+        con.execute("ATTACH DATABASE ? AS demo", (str(source),))
+        differ = con.execute(
+            "SELECT p.ticker, p.price_date FROM main.prices p LEFT JOIN demo.prices d "
+            "ON d.ticker = p.ticker AND d.price_date = p.price_date "
+            "WHERE d.close IS NULL OR ABS(d.close - p.close) > 1e-9 LIMIT 5").fetchall()
+        if differ:
+            raise SystemExit(f"{target.name}: refused, nothing written. It differs from "
+                             f"{source.name} on {differ}")
+        first = dict(con.execute("SELECT ticker, MIN(price_date) FROM main.prices GROUP BY ticker"))
+        prices, dividends = [], []
+        for ticker, day in first.items():
+            prices += con.execute("SELECT ticker, price_date, close FROM demo.prices WHERE "
+                                  "ticker = ? AND price_date >= ? AND price_date < ?",
+                                  (ticker, FROM, day)).fetchall()
+            dividends += con.execute("SELECT ticker, ex_date, amount FROM demo.dividends WHERE "
+                                     "ticker = ? AND ex_date >= ? AND ex_date < ?",
+                                     (ticker, FROM, day)).fetchall()
+        with con:
+            con.executemany("INSERT INTO main.prices (ticker, price_date, close, adj_close) "
+                            "VALUES (?, ?, ?, NULL)", prices)
+            con.executemany("INSERT INTO main.dividends (ticker, ex_date, amount) "
+                            "VALUES (?, ?, ?)", dividends)
+        return len(prices), len(dividends)
+    finally:
+        con.close()
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--extend"]:
+        print(f"{TARGET.name}: %d closes and %d dividends added" % extend())
+        sys.exit(0)
     out = build()
     c = sqlite3.connect(f"file:{out.as_posix()}?mode=ro", uri=True)
     print(out, f"{out.stat().st_size:,} bytes;",

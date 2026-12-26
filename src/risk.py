@@ -782,8 +782,9 @@ def risk_contribution_low_confidence_caveat(n: int) -> str:
     )
 
 
-def risk_contribution_methodology_notes() -> list[str]:
-    """Methodology / disclosure bullets for the risk-contribution section."""
+def risk_contribution_methodology_notes(since: str = "inception") -> list[str]:
+    """Methodology / disclosure bullets for the risk-contribution section. ``since`` names
+    the window's start: 'inception', or 'October 2021'."""
     return [
         "Mechanic: the Euler decomposition of volatility. Portfolio variance is "
         "σ²_p = wᵀΣw; each sleeve's marginal contribution to risk is MCR_i = "
@@ -803,8 +804,8 @@ def risk_contribution_methodology_notes() -> list[str]:
         "The weights are the SAA targets, ex-cash, scaled to 100%. The Performance page "
         "shows how far the portfolio has drifted from them.",
 
-        "Covariance: the realized sample covariance over the since-inception "
-        "window, an estimate with estimation error concentrated in the "
+        f"Covariance: the realized sample covariance since {since}, "
+        "an estimate with estimation error concentrated in the "
         "off-diagonal (correlation) terms. The window and observation count are "
         "shown so the contributions can be judged in context; covariance is "
         "annualized with the √252 convention used elsewhere in the app.",

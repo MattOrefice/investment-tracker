@@ -266,7 +266,8 @@ def test_the_demo_names_the_paper_trade_portfolio_and_nothing_personal(render, p
 
 def test_the_demo_labels_follow_the_account(render):
     perf = render("2_Performance.py")
-    assert "Paper-trade portfolio value" in [m.label for m in perf.metric]
+    scope = next(c.value for c in perf.caption if c.value.startswith("Scope: "))
+    assert scope.startswith("Scope: **Paper-trade portfolio**, a simulated taxable account")
     cap = render("11_Capital_Deployment.py")
     assert [s.value for s in cap.selectbox if s.label == "Deploy into account"] == [
         "Paper-trade portfolio"]

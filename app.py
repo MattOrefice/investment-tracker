@@ -2,6 +2,7 @@
 import html
 import logging
 import pathlib
+from datetime import date
 
 import streamlit as st
 
@@ -125,6 +126,11 @@ def _inject_global_styles():
             [data-testid="stElementToolbar"] { display: none !important; }
             [data-testid="stMetricValue"] { font-size: 1.4rem !important; }
             [data-testid="stMetricLabel"] { font-size: 0.8rem !important; }
+            /* a long label takes a second line, where it was cut off */
+            [data-testid="stMetricLabel"] :is(div, p) {
+                white-space: normal !important;
+                overflow: visible !important;
+            }
             /* dataframes: slightly denser so more columns fit before scroll */
             [data-testid="stDataFrame"] { font-size: 0.85rem; }
             /* Plotly modebar: hover-only on desktop, but persistently visible on
@@ -161,8 +167,8 @@ _CARDS = {
          "{sleeves} SAA policy with target weights and tolerance bands; the bands set when "
          "rebalancing is warranted, and positions follow the targets."),
         ("pages/2_Performance.py", "Performance",
-         "Time-weighted return against the blended SAA benchmark: summary, cumulative return "
-         "chart, and Brinson-Fachler attribution by period."),
+         "Time-weighted return{since} against the blended SAA benchmark: summary, cumulative "
+         "return chart, and Brinson-Fachler attribution by period."),
         ("pages/6_Benchmark_Attribution.py", "Benchmark Attribution",
          "Portfolio excess return regressed on the blended benchmark and three style factors, "
          "with Newey-West HAC standard errors. Alpha is what is left."),
@@ -228,19 +234,35 @@ def _render_headline(tiles) -> None:
         tiles.empty()
         return
 
+    annual = h.joins is not None
+    first = date.fromisoformat(h.since)
+
     def bps(v: float) -> str:
         return f"{round(v * 10_000) + 0:+,d} bps"
 
+    # Each label fits its column on a laptop, where a longer one was cut off.
+    a_year = ", a year" if annual else ""
     with tiles.container():
         columns = st.columns(4)
-        columns[0].metric(f"Return since {format_long_date(h.since)}",
+        columns[0].metric(f"Annualized since {first.strftime('%B %Y')}" if annual else
+                          f"Return since {format_long_date(first)}",
                           f"{h.total_return * 100:+.1f}%")
-        columns[1].metric("vs. blended benchmark", bps(h.vs_blended))
-        columns[2].metric("vs. S&P 500", bps(h.vs_sp500))
+        columns[1].metric(f"vs. blended benchmark{a_year}", bps(h.vs_blended))
+        columns[2].metric(f"vs. S&P 500{a_year}", bps(h.vs_sp500))
         columns[3].metric("Sleeves within band", f"{h.in_band} of {h.sleeves}")
-        st.caption(("A simulated paper-trade portfolio" if IS_DEMO else "The self-directed book")
-                   + f", time-weighted, through {format_long_date(h.through)}. Performance "
-                   "shows how each figure is built.")
+        if annual:
+            from src.simulated_history import POLICY_SET
+            st.caption(
+                f"The return of today's policy, simulated to {format_long_date(h.joins)}, and of "
+                "the paper-trade portfolio after it: time-weighted, through "
+                f"{format_long_date(h.through)}. The policy "
+                f"took its present form in {POLICY_SET.strftime('%B %Y')}, so returns before "
+                "that have the benefit of hindsight. Performance shows how each figure is built.")
+        else:
+            st.caption(("A simulated paper-trade portfolio" if IS_DEMO else
+                        "The self-directed book")
+                       + f", time-weighted, through {format_long_date(h.through)}. Performance "
+                       "shows how each figure is built.")
 
 
 def _landing_page_render():
@@ -345,12 +367,15 @@ def _landing_page_render():
     tiles = st.empty()
     with tiles.container():
         for column, label in zip(st.columns(4), (
-                "Return since inception", "vs. blended benchmark", "vs. S&P 500",
-                "Sleeves within band")):
+                "Annualized" if IS_DEMO else "Return since inception",
+                "vs. blended benchmark", "vs. S&P 500", "Sleeves within band")):
             column.metric(label, "…")
         st.caption("Pricing the portfolio.")
 
     _sleeves = _sleeve_phrase()
+    from src.simulated_history import start_month
+    _month = start_month()                    # the demo's; the personal book has none
+    _since = f" since {_month}" if _month else ""
     st.markdown(
         f"""
         <p class="endow-intro">A {_sleeves} strategic asset allocation is the policy; the site
@@ -377,7 +402,7 @@ def _landing_page_render():
                                       height="stretch"):
                     st.page_link(script, label=name)
                     st.markdown('<p class="endow-card-body">'
-                                f'{html.escape(text.format(sleeves=_sleeves))}</p>',
+                                f'{html.escape(text.format(sleeves=_sleeves, since=_since))}</p>',
                                 unsafe_allow_html=True)
 
     _render_headline(tiles)

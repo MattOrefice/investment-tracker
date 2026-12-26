@@ -9,6 +9,9 @@ The demo and frozen books have no deposit after inception, where a value ratio a
 TWR agree exactly, so no render test could see it. This module plants one: a buy with
 no matching sell inside the default 3M window, the shape a real deployment has in the
 ledger. Then the tile must agree with the TWR the page itself renders for that window.
+
+Rendered without the demo's simulated years, whose page opens on a longer window: that one
+is held under the same deposit in tests/render/test_five_year_pages.py.
 """
 from __future__ import annotations
 
@@ -19,7 +22,7 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
-pytestmark = pytest.mark.usefixtures("frozen_book_module")
+pytestmark = pytest.mark.usefixtures("frozen_book_module", "ledger_alone_module")
 
 # Inside the default 3M window, which on the frozen book (frontier 2026-07-20) runs
 # 2026-04-21 to 2026-07-20. ~$300 into a ~$1.4k book: a value ratio would read the
@@ -62,7 +65,7 @@ def book_with_deposit(frozen_book_module):
 
 
 @pytest.fixture(scope="module")
-def page(book_with_deposit):
+def page(book_with_deposit, ledger_alone_module):
     """Page 2 rendered on the deposit book. st.cache_data is cleared on both sides:
     _load_portfolio is keyed on its arguments, not on the DB behind them, so a render
     from another module would otherwise serve a deposit-free series here, and this
