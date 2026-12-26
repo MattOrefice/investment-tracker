@@ -26,7 +26,7 @@ from src.market_snapshot import (
     SECTOR_ETFS, WINDOWS, missing_sectors_note, rank_sectors, trailing_returns,
 )
 from src.prices import get_prices
-from src.prose_helpers import cape_forty_sentence, cape_record_span, percentile_label
+from src.prose_helpers import and_list, cape_forty_sentence, cape_record_span, percentile_label
 from src.prose_helpers import percentile_ordinal as _ordinal
 from src.ui_helpers import figures_right, jump_links, render_footer, render_page_header
 render_page_header()
@@ -485,12 +485,9 @@ with col:
         rate_vol_21 = (_dgs10_ch.rolling(21).std() * (252 ** 0.5)).dropna()
 
     # ── Pre-compute cross-panel reference values ──────────────────────────────
-    _shared_cpi_pct = None
-    if core_cpi is not None:
-        _cpi_yoy_shared = core_cpi.dropna().pct_change(12) * 100
-        _cpi_yoy_shared = _cpi_yoy_shared.dropna()
-        if not _cpi_yoy_shared.empty:
-            _shared_cpi_pct = float(_cpi_yoy_shared.iloc[-1])
+    cpi_yoy = (macro.twelve_month_change(core_cpi) if core_cpi is not None
+               else pd.Series(dtype=float))
+    _shared_cpi_pct = float(cpi_yoy.iloc[-1]) if not cpi_yoy.empty else None
 
     _shared_t10yie_pct = None
     if t10yie is not None and not t10yie.dropna().empty:
@@ -980,11 +977,8 @@ with col:
     # ── Core CPI ─────────────────────────────────────────────────────────────
 
     st.markdown("#### Core CPI (ex Food & Energy): Year-over-Year")
-    if core_cpi is not None:
+    if not cpi_yoy.empty:
 
-        cpi_clean    = core_cpi.dropna()
-        cpi_yoy      = cpi_clean.pct_change(12) * 100
-        cpi_yoy      = cpi_yoy.dropna()
         current_cpi  = float(cpi_yoy.iloc[-1])
         cpi_as_of    = cpi_yoy.index[-1].strftime("%b %Y")
 
@@ -1024,7 +1018,7 @@ with col:
         st.plotly_chart(fig_cpi, width='stretch')
         st.metric("Core CPI YoY", f"{current_cpi:.1f}%")
         _reading("Core CPI, 12-month", f"{current_cpi:.1f}%", cpi_pctile_w, cpi_scope,
-                 core_cpi.dropna().index[-1])
+                 cpi_yoy.index[-1])
         st.caption(
             f"As of {cpi_as_of} · "
             f"{_ordinal(cpi_pctile_w)} percentile of {cpi_scope}"
@@ -1043,7 +1037,8 @@ with col:
         )
         st.divider()
     else:
-        _panel_error("Core CPI YoY", _cpi_err, "retry_cpi")
+        _panel_error("Core CPI YoY", _cpi_err or ValueError(
+            "no month has a level a year before it"), "retry_cpi")
         st.divider()
 
     # ── 10Y Breakeven Inflation (T10YIE) ─────────────────────────────────────
@@ -2685,6 +2680,13 @@ with col:
                 return f"**{label}**: first observation **{first}**, last observation **{last}**{copy}"
             return f"**{label}**: unavailable"
 
+        def _change_note(series: "pd.Series | None") -> str:
+            # A 12-month change is by month, so a month FRED has no level for leaves two
+            # without one: itself, and the same month a year on.
+            gaps = macro.missing_months(series) if series is not None else []
+            blank = and_list([f"{m:%B %Y}" for m in gaps])
+            return " · YoY change computed" + (f"; FRED has no value for {blank}" if gaps else "")
+
         _daily = [
             _fred_src("FRED DGS3MO (3-Month Treasury Rate)",                   dgs3mo),
             _fred_src("FRED DGS1 (1-Year Treasury Rate)",                      dgs1),
@@ -2708,7 +2710,7 @@ with col:
         ]
         _monthly = [
             _fred_src("FRED UNRATE (Unemployment Rate)",                        unrate),
-            _fred_src("FRED CPILFESL (Core CPI, level)",                       core_cpi) + " · YoY change computed",
+            _fred_src("FRED CPILFESL (Core CPI, level)",                       core_cpi) + _change_note(core_cpi),
             _fred_src("FRED CFNAIDIFF (Chicago Fed Activity Diffusion Index)", cfnai_diff) + " · ISM PMI proxy",
             "**FRED USREC** (NBER recession indicator): lags recession end by ~12 months"
             + ("" if rec_periods is not None else " · unavailable"),

@@ -1002,6 +1002,31 @@ def cfnai_sentence(value: float) -> str:
     )
 
 
+def twelve_month_change(levels: pd.Series) -> pd.Series:
+    """A monthly series' percent change from the same month a year before.
+
+    The year-ago level is found by its month, never by counting twelve rows back. October
+    2025's CPI was never published, FRED leaves it blank, and across that gap twelve rows
+    are thirteen months: the core CPI panel's changes for November 2025 to October 2026
+    read high, January's by 0.4 of a point. A month with no level of its own, or none a
+    year before, has no change."""
+    s = levels.dropna()
+    month = pd.DatetimeIndex(s.index).to_period("M")
+    year_ago = pd.Series(s.values, index=month + 12)
+    year_ago = year_ago[~year_ago.index.duplicated(keep="last")]    # one level a month
+    return ((s / year_ago.reindex(month).values - 1) * 100).dropna()
+
+
+def missing_months(levels: pd.Series) -> "list[pd.Timestamp]":
+    """The months between a monthly series' first and last value that have none."""
+    s = levels.dropna()
+    if s.empty:
+        return []
+    have = set(pd.DatetimeIndex(s.index).to_period("M"))
+    return [m.to_timestamp() for m in pd.period_range(s.index[0], s.index[-1], freq="M")
+            if m not in have]
+
+
 def interpret_core_cpi(value: float) -> str:
     """The Core CPI panel's reading of the year-over-year rate against 2% (#424). It
     measured core CPI against "the Fed's 2% target", which the FOMC sets for PCE
