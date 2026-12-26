@@ -1,10 +1,11 @@
-"""tools/migrate_outdated_claims.py: eleven claims in the sleeve and fund prose that had gone
-out of date, or that nothing cited (December 2026).
+"""tools/migrate_outdated_claims.py: thirteen claims in the sleeve and fund prose that had
+gone out of date, that nothing cited, or that the book did not bear out (December 2026).
 
 The demo's Research page said no fund company but Vanguard had relief to offer ETF share
 classes, a year after the SEC began granting it, and gave its reader's age as 27. The SAA
 page put the value spread at its widest since 2000, beside a Macro page whose own series
-has 2021 wider.
+has 2021 wider. The Trade Log called AVUV the highest-conviction factor pick beside its three
+stars, and AVDV the highest-conviction position beside four that four other funds have.
 """
 from __future__ import annotations
 
@@ -67,6 +68,24 @@ def test_no_committed_book_carries_an_outdated_claim(name) -> None:
     voo = prose[("securities", "holding_rationale", "VOO")]
     assert "the SEC has granted other fund companies the same relief" in voo
     assert "91 FR 27475" in voo
+
+
+@pytest.mark.parametrize("name", list(BOOKS))
+def test_a_fund_called_the_highest_conviction_has_the_most_stars_of_any_fund(name) -> None:
+    """The Trade Log prints each fund's stars beside its text. Cash is no fund: its five
+    stars are for never holding none."""
+    with closing(sqlite3.connect(f"file:{BOOKS[name].as_posix()}?mode=ro", uri=True)) as c:
+        theses = {i: (title.split(" — ")[-1], stars) for i, title, stars in c.execute(
+            "SELECT thesis_id, title, conviction FROM theses WHERE level = 'position'")}
+    stars = {ticker: n for ticker, n in theses.values() if ticker != "SPAXX"}
+    assert len(stars) >= 13, "premise: every fund has a rated position thesis"
+    called = {theses[key][0] if table == "theses" else key
+              for (table, _column, key), text in _prose(BOOKS[name]).items()
+              if "highest-conviction" in text}
+    assert called == {"AVDV"}
+    assert stars["AVDV"] == max(stars.values())
+    assert sorted(t for t, n in stars.items() if n == max(stars.values())) == [
+        "AVDV", "AVIV", "IDHQ", "VEA", "VOO"], "so the text says 'ones'"
 
 
 def test_the_seeds_and_the_sweeps_carry_no_outdated_claim() -> None:
@@ -132,6 +151,30 @@ def test_the_runner_runs_and_documents_it_last() -> None:
     assert runner._MIGRATIONS[-1] == "migrate_outdated_claims"
     assert "migrate_outdated_claims" in runner._TAKES_THE_BOOK
     assert "7. migrate_outdated_claims" in (runner.__doc__ or "")
+
+
+@pytest.mark.parametrize("ticker, entry", [(t, e) for t in ("AVUV", "AVDV") for e in HISTORY[t]],
+                         ids=lambda x: x if isinstance(x, str) else x["commit"])
+def test_steps_2_and_7_settle_from_every_text_the_two_titles_had(tmp_path, monkeypatch, capsys,
+                                                                 ticker, entry) -> None:
+    """Step 2 writes these two texts and step 7 rewords them. Run again, step 2 must read
+    step 7's words as past it, or the sync stops there."""
+    monkeypatch.setattr(runner, "_MIGRATIONS",
+                        ["migrate_personal_intl_rationales", "migrate_outdated_claims"])
+    book = tmp_path / "tracker.db"
+    shutil.copyfile(BOOKS["frozen book"], book)
+    book.chmod(0o644)
+    with closing(sqlite3.connect(book)) as c:
+        c.execute("UPDATE securities SET holding_rationale = ? WHERE ticker = ?",
+                  (entry["text"], ticker))
+        c.commit()
+    assert runner.run(book) == 0, capsys.readouterr().out
+    text = _prose(book)[("securities", "holding_rationale", ticker)]
+    assert not [old for old in OLD if old in text]
+    assert ("small-cap value pick" if ticker == "AVUV" else "highest-conviction ones;") in text
+    once = book.read_bytes()
+    assert runner.run(book) == 0, capsys.readouterr().out
+    assert book.read_bytes() == once
 
 
 def test_the_runner_leaves_the_personal_book_without_a_stale_claim(tmp_path, capsys) -> None:

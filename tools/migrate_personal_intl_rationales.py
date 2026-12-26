@@ -59,11 +59,13 @@ LATER = {
         'a993aa9d54eea478f0f5025a7b77ee0da729826d72249efef320713289cafb1a',  # seed at fc0a9ca, 2026-09-27
         'd31b59bd152b79fe208c98f5751603ef846731bfa7a96eac859bfcb81a2b6fb8',  # seed at e1674e5, 2026-09-28
         'ec2e0863bfeb19234145eb5df2d590310819da3929d61effa1c675d552d9226c',  # seed at 4513c47, 2026-10-15
+        '5673820085ceaf5df09ba086936546311ea65300fcb6545bb373e58d994a9f5f',  # step 7's text, 2026-12-25
     },
     'AVUV': {
         '81c4501a9cb514d880bfdea948d3be4cfb071aca5ac5607b4bfdd8ea39e9fef2',  # seed at 06dd929, 2026-07-26
         '501e1ec1fe54e28ed0f512c6bad23ccdb85e27bde0d35012b4c5563d22c18ee8',  # seed at fc0a9ca, 2026-09-27
         '3f4b113e065db43fe811c2dfff92b67488a09f17bb16c16a717533259df22cef',  # seed at e1674e5, 2026-09-28
+        '8af68ec8d2d419ed8e09307de1b07565430e980ccb28fc8f738003a6eaf80ac7',  # step 7's text, 2026-12-25
     },
     'IEMG': {
         'b3b7575223cbde4cc3ff8e9d1e41bfc1aef4e6e97c32cc5f6d7fce2f36a1d713',  # seed at 06dd929, 2026-07-26
@@ -71,6 +73,13 @@ LATER = {
         '1f3e3bbdb44fc6103408ab426b63b9ed08b82fb35d2e3913ddeec96867aa1c9a',  # seed at fc0a9ca, 2026-09-27
         '52560b364c60e6564ce69a1733394922d5520cdcb1e6abfc8d950f69fe62b33e',  # seed at e1674e5, 2026-09-28
     },
+}
+
+# Step 7 (tools/migrate_outdated_claims.py) rewords one sentence in two of these texts,
+# whichever of them the book held. A text with its words is past this step.
+REWORDED = {
+    "AVUV": "AVUV is the US book's small-cap value pick.",
+    "AVDV": "costliest positions and its highest-conviction ones;",
 }
 
 # In-place substring swaps (OLD must be present verbatim, else abort).
@@ -93,8 +102,12 @@ def _sha(text: str) -> str:
 
 
 def _superseded(ticker: str, text) -> bool:
-    """A text the seed held for ``ticker`` after this step: the book has moved past it."""
-    return text is not None and _sha(text) in LATER.get(ticker, ())
+    """A text the seed held for ``ticker`` after this step, or one step 7 has reworded: the
+    book has moved past it."""
+    if text is None:
+        return False
+    return _sha(text) in LATER.get(ticker, ()) or (
+        ticker in REWORDED and REWORDED[ticker] in text)
 
 
 def _current(conn, ticker):

@@ -16,7 +16,7 @@ and SHA-256, and the personal-mode sweep reads it from git. Pinned:
     old falsifier beside the new one; a text the step cannot reason about still aborts;
     the held data is the history's;
   * in personal mode, on scratch copies of the personal book: from each of those texts
-    the runner completes end to end, and the book itself is untouched. One of the 52,
+    the runner completes end to end, and the book itself is untouched. One of the 54,
     AVUV's first seed text, passes steps 2 and 4's part and stops at step 3 (#747).
 """
 from __future__ import annotations
