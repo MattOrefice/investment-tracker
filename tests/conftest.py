@@ -1051,7 +1051,7 @@ def lock_with_the_gap_fetch_off(mp: "pytest.MonkeyPatch") -> None:
     """For the rest of this test, a fresh quarter lock is taken with the gap fetch off,
     as tools/lock_demo_quarters.py takes the committed book's (#639, decided by the
     owner on October 18, 2026). The frozen book's stored history is its whole record:
-    its histories start in 2024, a lock reads from 2020, and offline every fetch of the
+    its histories start in 2021, a lock reads from 2020, and offline every fetch of the
     earlier stretch would fail and, by the lock's rule, refuse it. Stubbing an earlier
     history instead would change the book's locks.
 

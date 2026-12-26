@@ -111,7 +111,7 @@ def test_the_table_reaches_every_start_a_price_read_passes():
 def test_the_committed_books_spy_closes_agree_with_every_year_of_the_table(book):
     """SPY, the session reference, holds a close on every weekday the table calls a
     session and on none it calls a closure, on every day of every year it holds: demo.db
-    from SPY's first close, January 29, 1993, and the frozen book from 2024."""
+    from SPY's first close, January 29, 1993, and the frozen book from September 20, 2021."""
     conn = sqlite3.connect(f"file:{ROOT / book}?mode=ro", uri=True)
     try:
         closes = {date.fromisoformat(d) for (d,) in conn.execute(
@@ -125,7 +125,7 @@ def test_the_committed_books_spy_closes_agree_with_every_year_of_the_table(book)
             wrong.append(day)
         day += timedelta(days=1)
     assert wrong == []
-    assert first <= (date(1993, 1, 29) if "demo" in book else date(2024, 1, 2))
+    assert first <= (date(1993, 1, 29) if "demo" in book else date(2021, 9, 20))
 
 
 @pytest.mark.parametrize("book", ["data/demo.db", "tests/fixtures/frozen_book.db"])

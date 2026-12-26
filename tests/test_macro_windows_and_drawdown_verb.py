@@ -16,6 +16,7 @@ locked-figures golden.
 from __future__ import annotations
 
 import re
+import sqlite3
 from datetime import date
 
 import numpy as np
@@ -315,12 +316,15 @@ def test_with_the_tables_figures_reversed_the_section_says_cushioned(tmp_path, m
 
 
 def test_a_book_with_no_2022_closes_states_no_direction(tmp_path, monkeypatch):
-    """The third state, through the real builder. The frozen book's prices start in 2024,
-    so its table has no 2022 figure: neither text says what the allocation did."""
+    """The third state, through the real builder. This book's prices start in 2024, so its
+    table has no 2022 figure: neither text says what the allocation did."""
     from tests.conftest import pin_today, point_at_frozen_book, unpin_leftovers
     monkeypatch.setattr(reports, "_render_chart_to_png", lambda *a, **k: None)
     pin_today(monkeypatch)
-    point_at_frozen_book(monkeypatch, tmp_path)
+    con = sqlite3.connect(point_at_frozen_book(monkeypatch, tmp_path))
+    with con:
+        assert con.execute("DELETE FROM prices WHERE price_date < '2024-01-01'").rowcount
+    con.close()
     try:
         section = reports._build_asset_eval_section()
     finally:

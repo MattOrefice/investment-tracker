@@ -243,3 +243,21 @@ def test_restating_a_lock_whose_hyg_covered_changes_nothing(book):
     assert restate_short_hyg("2026Q2", date(2026, 9, 26)) is None
     assert con.execute("SELECT * FROM quarter_snapshots").fetchall() == before
     con.close()
+
+
+def test_the_demo_holds_hyg_as_far_back_as_the_funds_it_is_read_beside():
+    """The Factor Profile and Risk regressions start with the simulated years (October 2021),
+    and the book held HYG from the ledger's first day (tools/backfill_demo_hyg_history.py)."""
+    con = sqlite3.connect(f"file:{(ROOT / 'data' / 'demo.db').as_posix()}?mode=ro", uri=True)
+    try:
+        span = ("SELECT MIN(price_date), COUNT(*) FROM prices WHERE ticker = ? "
+                "AND price_date < '2025-05-01'")
+        assert con.execute(span, ("HYG",)).fetchone() == con.execute(span, ("VGIT",)).fetchone()
+        paid = [d for (d,) in con.execute("SELECT ex_date FROM dividends WHERE ticker = 'HYG' "
+                                          "AND ex_date < '2025-05-01' ORDER BY ex_date")]
+    finally:
+        con.close()
+    months = {d[:7] for d in paid}
+    assert len(paid) == len(set(paid)) == 63 and paid[0] == "2020-02-03"
+    assert {f"{y}-{m:02d}" for y in (2022, 2023, 2024) for m in range(2, 13)} <= months, (
+        "it pays every month but January, whose dividend goes ex in December")

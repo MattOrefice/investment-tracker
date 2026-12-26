@@ -81,6 +81,45 @@ def test_the_book_is_frozen_and_the_pinned_today_is_its_next_day(pytestconfig):
     assert conftest.FROZEN_TODAY == datetime.date.fromisoformat(frontier) + datetime.timedelta(days=1)
 
 
+def test_its_prices_are_demos_from_the_first_day_the_pages_read():
+    """The simulated years start in October 2021, and the pages are rendered over them."""
+    from tools import build_frozen_book as builder
+    f, d = _ro(FROZEN), _ro(DEMO)
+    for table, day in (("prices", "price_date"), ("dividends", "ex_date")):
+        value = {"prices": "close", "dividends": "amount"}[table]
+        rows = set(f.execute(f"SELECT ticker, {day}, {value} FROM {table}"))
+        assert rows <= set(d.execute(f"SELECT ticker, {day}, {value} FROM {table}"))
+        assert min(r[1] for r in rows) >= builder.FROM
+    first = dict(f.execute("SELECT ticker, MIN(price_date) FROM prices GROUP BY ticker"))
+    assert first["VOO"] == builder.FROM == "2021-09-20" and first["AVIV"] == "2021-09-30"
+
+
+def test_extending_it_adds_older_rows_alone_and_refuses_another_basis(tmp_path):
+    import shutil
+
+    from tools import build_frozen_book as builder
+    short = tmp_path / "short.db"
+    shutil.copyfile(FROZEN, short)
+    con = sqlite3.connect(short)
+    with con:
+        con.execute("DELETE FROM prices WHERE price_date < '2024-01-01'")
+        con.execute("DELETE FROM dividends WHERE ex_date < '2024-01-01'")
+    con.close()
+    assert builder.extend(target=short)[0] > 10_000 and builder.extend(target=short) == (0, 0)
+    a, b = _ro(FROZEN), _ro(short)
+    for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
+        assert set(a.execute(f"SELECT * FROM {table}")) == set(b.execute(f"SELECT * FROM {table}")), table
+    b.close()
+    con = sqlite3.connect(short)
+    with con:
+        con.execute("DELETE FROM prices WHERE price_date < '2024-01-01'")
+        con.execute("UPDATE prices SET close = close / 2 WHERE ticker = 'VOO'")
+    con.close()
+    with pytest.raises(SystemExit, match="nothing written"):
+        builder.extend(target=short)
+    assert _ro(short).execute("SELECT MIN(price_date) FROM prices").fetchone() == ("2024-01-01",)
+
+
 def test_the_pin_holds_while_active_and_is_gone_after(pytestconfig):
     """Under the pin, today is the book's next day, a real date (as pandas or sqlite
     hand back) still counts as a date, and no loaded app module escapes the sweep.
