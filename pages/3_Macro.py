@@ -37,6 +37,7 @@ ONE_YR_AGO = (date.fromisoformat(TODAY) - timedelta(days=365)).isoformat()
 
 _C = {
     "primary":   "#2E4057",
+    "second":    "#5B8DB8",
     "ref":       "#9E9E9E",
     "recession": "#9E9E9E",
     "current":   "#C0392B",
@@ -332,7 +333,8 @@ def _load_value_spread_series() -> pd.Series:
 # The panels the table at the top lists, by the section each sits in.
 _GLANCE = {
     "Growth": ("Real GDP growth", "Unemployment rate", "CFNAI diffusion index"),
-    "Inflation & Real Rates": ("Core CPI, 12-month", "10-year breakeven inflation",
+    "Inflation & Real Rates": ("Headline PCE, 12-month", "Core PCE, 12-month",
+                               "Core CPI, 12-month", "10-year breakeven inflation",
                                "10-year real yield (TIPS)"),
     "Monetary Policy & Rate Volatility": ("10-year less 2-year yield", "Fed funds rate",
                                           "10-year rate volatility"),
@@ -457,6 +459,8 @@ with col:
         dfii10,      _dfii10_err = _try_fred("DFII10",            "2003-01-01")
         unrate,      _unrate_err = _try_fred("UNRATE",            "1948-01-01")
         gdp_gr,      _gdp_err    = _try_fred("A191RL1Q225SBEA",   "1947-01-01")
+        pce,         _pce_err    = _try_fred("PCEPI",             "1959-01-01")
+        core_pce,    _cpce_err   = _try_fred("PCEPILFE",          "1959-01-01")
         core_cpi,    _cpi_err    = _try_fred("CPILFESL",          "1957-01-01")
         cfnai_diff,  _cfnai_err  = _try_fred("CFNAIDIFF",         "1967-01-01")
         dtwexbgs,    _dtwex_err  = _try_fred("DTWEXBGS",          "2006-01-01")
@@ -973,6 +977,94 @@ with col:
     # ═══════════════════════════════════════════════════════════════════════════
 
     st.markdown("### Inflation & Real Rates")
+
+    # ── PCE, headline and core ───────────────────────────────────────────────
+
+    st.markdown("#### PCE Inflation, Headline and Core: Year-over-Year")
+    _pce_all, _cpce_all = (macro.twelve_month_change(s) if s is not None
+                           else pd.Series(dtype=float) for s in (pce, core_pce))
+    # One month for both: the last that both have. They are published together, so this
+    # only matters when FRED has taken in one and not yet the other.
+    _both = _pce_all.index.intersection(_cpce_all.index)
+    if len(_both):
+
+        pce_month    = _both[-1]
+        pce_yoy      = _pce_all.loc[:pce_month]
+        cpce_yoy     = _cpce_all.loc[:pce_month]
+        current_pce  = float(pce_yoy.iloc[-1])
+        current_cpce = float(cpce_yoy.iloc[-1])
+
+        pce_window = st.radio(
+            "Window", ["5Y", "10Y", "20Y", "Max"],
+            index=1, key="pce_window", horizontal=True,
+        )
+        pce_start    = _window_start(pce_window)
+        _pce_pct     = _window_pctile(pce_yoy, current_pce, pce_start)
+        _cpce_pct    = _window_pctile(cpce_yoy, current_cpce, pce_start)
+        # The percentile's scope IN PROSE. On a fallback the label the reader
+        # selected is not the basis of the number, so the caption says what is.
+        pce_scope = (f"the {pce_window} window" if not _cpce_pct.fell_back
+                     else "the full series")
+        pce_scope_short = (pce_window if not _cpce_pct.fell_back
+                           else "full series")
+        _pctile_scope_note(_cpce_pct, pce_window, cpce_yoy)
+
+        fig_pce = go.Figure()
+        _add_recession_shading(fig_pce, rec_periods or [], pce_start)
+        for _yoy, _name, _color in ((pce_yoy, "Headline PCE", _C["second"]),
+                                    (cpce_yoy, "Core PCE", _C["primary"])):
+            _shown = _yoy.loc[pce_start:]
+            fig_pce.add_trace(go.Scatter(
+                x=_shown.index, y=_shown.values, mode="lines", name=_name,
+                line=dict(color=_color, width=2),
+            ))
+        _add_reference_line(fig_pce, 2.0, macro.PCE_TARGET_LINE, away_from=current_cpce)
+        _add_current_annotation(
+            fig_pce, current_cpce,
+            f"Current core {current_cpce:.1f}% ({_ordinal(_cpce_pct.value)} pct, "
+            f"{pce_scope_short})",
+            clear_of=2.0,
+        )
+        _apply_style(fig_pce)
+        fig_pce.update_layout(
+            showlegend=True,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02,
+                        xanchor="left", x=0, font_size=11),
+        )
+        fig_pce.update_yaxes(title_text="YoY Change (%)")
+        _yr = _tight_yrange(pd.concat([pce_yoy.loc[pce_start:], cpce_yoy.loc[pce_start:]]),
+                            [current_pce, current_cpce, 2.0])
+        if _yr:
+            fig_pce.update_yaxes(range=_yr)
+        st.plotly_chart(fig_pce, width='stretch')
+        _pc1, _pc2 = st.columns(2)
+        _pc1.metric("Headline PCE YoY", f"{current_pce:.1f}%")
+        _pc2.metric("Core PCE YoY", f"{current_cpce:.1f}%")
+        _reading("Headline PCE, 12-month", f"{current_pce:.1f}%", _pce_pct.value, pce_scope,
+                 pce_month)
+        _reading("Core PCE, 12-month", f"{current_cpce:.1f}%", _cpce_pct.value, pce_scope,
+                 pce_month)
+        st.caption(
+            f"As of {pce_month:%b %Y} · headline: {_ordinal(_pce_pct.value)} percentile, core: "
+            f"{_ordinal(_cpce_pct.value)} percentile of {pce_scope}"
+        )
+
+        def _at(yoy: pd.Series, month: pd.Timestamp) -> "float | None":
+            return float(yoy[month]) if month in yoy.index else None
+
+        st.caption(
+            macro.interpret_pce(
+                current_pce, current_cpce,
+                core_before=_at(cpce_yoy, pce_month - pd.DateOffset(months=3)),
+                core_cpi=_at(cpi_yoy, pce_month))
+            + " FRED PCEPI and PCEPILFE: chain-type price indexes of personal consumption "
+            "expenditures, in full and less food and energy, 12-month percent change."
+        )
+        st.divider()
+    else:
+        _panel_error("PCE Inflation", _pce_err or _cpce_err or ValueError(
+            "no month has a level a year before it"), "retry_pce")
+        st.divider()
 
     # ── Core CPI ─────────────────────────────────────────────────────────────
 
@@ -2710,6 +2802,8 @@ with col:
         ]
         _monthly = [
             _fred_src("FRED UNRATE (Unemployment Rate)",                        unrate),
+            _fred_src("FRED PCEPI (PCE price index, level)",                   pce) + _change_note(pce),
+            _fred_src("FRED PCEPILFE (Core PCE price index, level)",           core_pce) + _change_note(core_pce),
             _fred_src("FRED CPILFESL (Core CPI, level)",                       core_cpi) + _change_note(core_cpi),
             _fred_src("FRED CFNAIDIFF (Chicago Fed Activity Diffusion Index)", cfnai_diff) + " · ISM PMI proxy",
             "**FRED USREC** (NBER recession indicator): lags recession end by ~12 months"

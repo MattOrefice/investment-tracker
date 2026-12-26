@@ -184,8 +184,8 @@ _CARDS = {
     ],
     "Markets & Macro": [
         ("pages/3_Macro.py", "Macro",
-         "Regime classification, with CAPE, ECY, the yield curve, credit spreads, labor, and "
-         "growth read against their historical percentiles."),
+         "Regime classification, with inflation, CAPE, ECY, the yield curve, credit spreads, "
+         "labor, and growth read against their historical percentiles."),
         ("pages/9_Correlations.py", "Correlations",
          "How closely the sleeves have moved together, over the past six weeks to a year, and "
          "which pairs diversify."),

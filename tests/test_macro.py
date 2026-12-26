@@ -757,9 +757,9 @@ def test_every_wired_panel_derives_both_scope_phrases():
     src = _page_src()
     n_scope = src.count('_scope = (f"the ')
     n_short = src.count("_scope_short = (")
-    assert n_scope == 13, f"{n_scope} panels derive a scope phrase, expected 13"
+    assert n_scope == 14, f"{n_scope} panels derive a scope phrase, expected 14"
     # GDP is drawn as bars with no label on the current reading, so it needs none.
-    assert n_short == 12, f"{n_short} panels derive a short scope phrase, expected 12"
+    assert n_short == 13, f"{n_short} panels derive a short scope phrase, expected 13"
     assert 'else "the full series")' in src and 'else "full series")' in src
 
 

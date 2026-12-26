@@ -48,7 +48,7 @@ def _series(series_id: str, start: str) -> pd.Series:
         idx = pd.bdate_range("2023-09-01", END)
         base = {"BAMLH0A0HYM2": 3.2, "BAMLC0A0CM": 0.95, "BAMLH0A3HYC": 7.5}[series_id]
         s = pd.Series(base + rng.normal(0, 0.1, len(idx)).cumsum() * 0.05, index=idx)
-    elif series_id in ("CPILFESL",):
+    elif series_id in ("CPILFESL", "PCEPI", "PCEPILFE"):
         s = pd.Series(np.linspace(20, 330, len(monthly)), index=monthly)
     elif series_id in ("CFNAIDIFF",):
         s = pd.Series(rng.normal(0, 0.2, len(monthly)), index=monthly)
@@ -242,7 +242,7 @@ def test_each_reading_in_the_table_is_the_one_its_panel_prints(macro_page):
     """The rows come from the panels, so a row and its panel cannot disagree."""
     at, _ = macro_page
     table = _glance(at)
-    assert len(table) == 21 and not (table == "…").any().any(), table
+    assert len(table) == 23 and not (table == "…").any().any(), table
     loaded = table[table["Latest"] != "Unavailable"]
     assert len(loaded) >= 17, f"premise: most panels read on the stubbed series\n{table}"
     printed = {m.value for m in at.metric}
