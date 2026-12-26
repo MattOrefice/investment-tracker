@@ -1,5 +1,6 @@
 """Risk-adjusted performance metrics."""
 import math
+from typing import NamedTuple, Optional
 
 import numpy as np
 import pandas as pd
@@ -17,6 +18,8 @@ def _window_cutoff(window: str, anchor_end: "pd.Timestamp") -> "pd.Timestamp | N
     wall-clock-independent, so a short (1M) risk stat no longer drifts day-to-day
     with the calendar.
     """
+    if window == "3Y":
+        return anchor_end - pd.Timedelta(days=3 * 365)
     if window == "1Y":
         return anchor_end - pd.Timedelta(days=365)
     if window == "3M":
@@ -134,6 +137,42 @@ def trading_days_in_window(
     return len(_trading_day_returns(pv, bl, window, cashflows)[0])
 
 
+class Fall(NamedTuple):
+    """The deepest fall from a previous high: its depth (negative), the close of the high,
+    of the low, and of the first day back at the high (None while there is none)."""
+    depth: float
+    high: pd.Timestamp
+    low: pd.Timestamp
+    back: Optional[pd.Timestamp]
+
+
+def deepest_fall(
+    pv: pd.Series,
+    bl: pd.Series,
+    window: str = "SI",
+    cashflows: "pd.Series | None" = None,
+) -> Optional[Fall]:
+    """When the window's maximum drawdown happened: the fall compute_risk_metrics reports,
+    from the same returns. None for a window that never closed below a previous high."""
+    if pv.empty:
+        return None
+    returns = _trading_day_returns(pv, bl, window, cashflows)[0]
+    if returns.empty:
+        return None
+    # The window's first value is a high too, on the last day before its first return.
+    before = pv.index[pv.index < returns.index[0]]
+    start = before[-1] if len(before) else returns.index[0]
+    wealth = pd.concat([pd.Series([1.0], index=[start]), (1 + returns).cumprod()])
+    fall = wealth / wealth.cummax() - 1
+    if not fall.min() < 0:
+        return None
+    low = fall.idxmin()
+    high = wealth.loc[:low].idxmax()
+    after = wealth.loc[low:]
+    back = after[after >= wealth.loc[high]]
+    return Fall(float(fall.min()), high, low, back.index[0] if len(back) else None)
+
+
 def compute_risk_metrics(
     pv: pd.Series,
     bl: pd.Series,
@@ -151,7 +190,7 @@ def compute_risk_metrics(
                     Performance page passes each window's average 3-month Treasury bill
                     rate (src.risk_free, audit item 15a). The default, 4.5%, is the
                     fixed rate the page used before, kept for callers that pass none.
-        window:     "SI" = full inception history; "1Y" / "3M" / "1M" = trailing
+        window:     "SI" = the full history; "3Y" / "1Y" / "3M" / "1M" = trailing
                     calendar-day windows; "YTD" = year-to-date from Jan 1.
         cashflows:  Optional daily net external-flow series (signed, in the value
                     series' units, DatetimeIndex; see
