@@ -1,4 +1,6 @@
 """SAA page — Strategic Asset Allocation."""
+import logging
+
 import streamlit as st
 
 st.set_page_config(page_title="SAA", layout="wide")
@@ -14,8 +16,9 @@ from src.endowment_benchmarks import (CATEGORIES, PRINCETON, YALE, alternatives_
 from src.holdings import blend_split, get_portfolio_account, sleeve_weights_with_coverage
 from src.coverage import cash_at_nav, unresolved_in_weights, unresolved_marker
 from src.macro import percentile as macro_percentile
+from src.macro import series_without_waiting
 from src.prose_helpers import (and_list, blend_split_sentence, cape_valuation_sentence,
-                               escape_md)
+                               escape_md, real_yield_condition_note)
 from src.rebalance import compute_drift, interpret_rebalance_status
 from src.sleeve_config import international_sleeves, parent_display as _dn, sleeve_holdings
 from src.shiller import (earlier_years_at_or_above, get_cape_series, latest_reading,
@@ -431,6 +434,16 @@ with col:
         bm  = sc["benchmark_ticker"] or "—"
         with st.expander(f"{sc['name']} — {pct}% (benchmark: {bm})"):
             _safe_md(sc["rationale"])
+            # A target that would rise with real yields: whether it is there yet. Left out
+            # when the series cannot be read.
+            try:
+                _met = real_yield_condition_note(
+                    sc["rationale"], lambda: series_without_waiting("DFII10", "2003-01-01"))
+            except Exception:
+                logging.exception("the real yield could not be read for %s's condition", sc["name"])
+                _met = None
+            if _met:
+                st.caption(_met)
             # A sleeve benchmarked to a blend: its holdings' split against the blend's
             # legs, derived from the trades and prices (audit item 15c).
             try:
