@@ -106,6 +106,37 @@ def test_fetch_fred_raises_after_all_retries(monkeypatch):
     assert "T10Y2Y" in str(exc_info.value)
 
 
+def test_fred_readings_are_the_librarys_with_their_dates_converted_together(monkeypatch):
+    """fredapi converts each reading's date on its own: 9.2 seconds over the Macro page's
+    24 series. The readings, dates and types must be what the library returns, and the
+    number of conversions must not grow with the number of readings."""
+    import xml.etree.ElementTree as ET
+    from fredapi import Fred
+    import src.macro as _m
+
+    def reply(n):
+        days = pd.date_range("1954-07-01", periods=n)
+        return ET.fromstring("<observations>" + "".join(
+            f'<observation date="{d.date()}" value="{"." if i % 7 == 3 else i / 100}"/>'
+            for i, d in enumerate(days)) + "</observations>")
+
+    monkeypatch.setattr(_m, "_FRED_KEY", "0" * 32)
+    conversions, real = [], pd.to_datetime
+    monkeypatch.setattr(pd, "to_datetime",
+                        lambda *a, **k: conversions.append(1) or real(*a, **k))
+    made = {}
+    for n in (10, 900):
+        monkeypatch.setattr(Fred, "_Fred__fetch_data", lambda self, url, n=n: reply(n))
+        conversions.clear()
+        ours = _m.fetch_fred_series("DFF", "1954-07-01", "2026-12-24")
+        made[n] = len(conversions)
+        library = Fred(api_key="0" * 32).get_series(
+            "DFF", observation_start="1954-07-01", observation_end="2026-12-24")
+        assert len(ours) == n and ours.isna().any(), "premise: a missing reading"
+        pd.testing.assert_series_equal(ours, library)
+    assert made[10] == made[900], made
+
+
 def test_fredetcherror_carries_series_id():
     """FREDFetchError.series_id attribute must equal the requested series."""
     from src.macro import FREDFetchError

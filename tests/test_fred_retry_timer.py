@@ -269,7 +269,9 @@ def _record_locked_reads(monkeypatch) -> "list[str]":
 def test_a_read_waits_out_a_warm_that_holds_the_cache_past_the_busy_timeout(fred,
                                                                             monkeypatch):
     """The warm's USREC commit holds the cache for HOLD seconds, past BUSY_TIMEOUT. The
-    read finds it locked, reads again, and returns the row once the commit lands."""
+    read finds it locked, reads again, and returns the row once the commit lands. So do the
+    warm's other threads, which are fetching the next series meanwhile: each one gave up on
+    its series, and the warm ended with most of the page's rows missing."""
     import json
     import sqlite3
     import time
@@ -309,7 +311,11 @@ def test_a_read_waits_out_a_warm_that_holds_the_cache_past_the_busy_timeout(fred
     assert held, "premise: the warm held the cache while it wrote USREC"
     assert errors and all(e.startswith("SQLITE_BUSY") for e in errors), (
         "premise: a read found the cache locked past the busy timeout", errors)
-    assert not series.empty and calls[0] == "USREC"
+    assert not series.empty and calls.count("USREC") == 1
+    today = macro._cache_day()
+    missing = [s for s, start in macro.MACRO_PAGE_SERIES
+               if macro._read_cached(s, start, today) is None]
+    assert not missing, missing
 
 
 def test_a_cache_locked_past_the_deadline_still_ends_the_wait(fred, monkeypatch):

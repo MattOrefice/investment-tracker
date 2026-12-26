@@ -2,6 +2,7 @@
 import json
 import math
 import os
+import queue
 import sqlite3
 import sys
 import threading
@@ -75,7 +76,15 @@ def _get_fred():
     from fredapi import Fred
     if not _FRED_KEY:
         raise RuntimeError("FRED_API_KEY not set. Add it to .env (local) or Streamlit secrets (cloud).")
-    return Fred(api_key=_FRED_KEY)
+
+    class _DatesAsSent(Fred):
+        """fredapi's client, returning each reading's date as FRED wrote it. The library
+        converts them one at a time, which took 9.2 seconds over the Macro page's 24
+        series before any network time; fetch_fred_series converts them together."""
+        def _parse(self, date_str, format="%Y-%m-%d"):
+            return date_str
+
+    return _DatesAsSent(api_key=_FRED_KEY)
 
 
 def fetch_fred_series(
@@ -90,7 +99,9 @@ def fetch_fred_series(
     delays = list(_FRED_RETRY_DELAYS)
     for attempt in range(len(delays) + 1):
         try:
-            return fred.get_series(series_id, observation_start=start_date, observation_end=end)
+            s = fred.get_series(series_id, observation_start=start_date, observation_end=end)
+            s.index = pd.to_datetime(s.index, format="%Y-%m-%d")
+            return s
         except Exception as exc:
             last_exc = exc
             print(
@@ -223,6 +234,9 @@ def _read_cached(series_id: str, start_date: str, today: str) -> "pd.Series | No
 
 _SERIES_LOCKS: "dict[str, threading.Lock]" = {}
 _SERIES_LOCKS_GUARD = threading.Lock()
+# The warm fetches several series at once and stores them one at a time, as the price
+# refresh does (prices._STORE_LOCK, #580), so no store waits on another's write lock.
+_STORE_LOCK = threading.Lock()
 
 
 def _series_lock(series_id: str) -> threading.Lock:
@@ -267,10 +281,11 @@ def _fetch_and_store(series_id: str, start_date: str, today: str) -> pd.Series:
         "values": [float(v) if pd.notna(v) else None for v in raw.values],
         "requested_start": start_date,
     }
-    with get_connection() as conn:
+    data = json.dumps(payload)
+    with _STORE_LOCK, get_connection() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO macro_cache (series_id, fetch_date, data) VALUES (?, ?, ?)",
-            (series_id, today, json.dumps(payload)),
+            (series_id, today, data),
         )
     return raw
 
@@ -317,6 +332,13 @@ ROLLING_WINDOW_SERIES: "frozenset[str]" = frozenset(
 # copies with the date each was fetched. One visit in #429's measurements took 184 s,
 # cause unrecorded; past this wait the page renders and the warm carries on.
 PAGE_WAIT_SECONDS = 15.0
+
+# How many series the warm asks FRED for at a time. One after another, the page's wait
+# ran out first: on a container started December 26, 2026, 9 of the 24 had arrived, 12
+# were shown as stored in May and July, and the 3 never stored were missing. FRED serves
+# up to 120 requests a minute (fred.stlouisfed.org/docs/api/fred/errors.html).
+WARM_AT_ONCE = 6
+CACHE_LOCK_PATIENCE = 60.0
 
 _WARM_GUARD = threading.Lock()
 _WARM_THREAD: "threading.Thread | None" = None
@@ -367,16 +389,49 @@ def _warm_running() -> bool:
 
 
 def _warm() -> None:
-    for series_id, start in MACRO_PAGE_SERIES:
-        try:
-            _get_series_now(series_id, start)
-        except Exception as exc:                          # noqa: BLE001
-            # The page reports its own failures when it reads the series.
-            print(f"[INFO] FRED warm: {series_id} not cached ({type(exc).__name__})",
-                  file=sys.stderr)
-        finally:
-            with _WARM_PROGRESS:
-                _WARM_PROGRESS.notify_all()
+    """Fetch the page's series in its order, WARM_AT_ONCE at a time, and return when each
+    has been fetched or has failed. The threads are daemons, not a ThreadPoolExecutor's,
+    which Python waits for at exit: a request FRED never answers would hold the process."""
+    waiting: "queue.SimpleQueue[tuple[str, str]]" = queue.SimpleQueue()
+    for item in MACRO_PAGE_SERIES:
+        waiting.put(item)
+
+    def fetch_until_none_wait() -> None:
+        while True:
+            try:
+                series_id, start = waiting.get_nowait()
+            except queue.Empty:
+                return
+            _warm_one(series_id, start)
+
+    threads = [threading.Thread(target=fetch_until_none_wait, name="fred-warm", daemon=True)
+               for _ in range(WARM_AT_ONCE)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+
+def _warm_one(series_id: str, start: str) -> None:
+    """Fetch one series into today's cache. A cache found locked past SQLite's busy timeout
+    is tried again for up to CACHE_LOCK_PATIENCE seconds, as a page's read of it is (#580):
+    another of the warm's own threads may be the one storing."""
+    patience = time.monotonic() + CACHE_LOCK_PATIENCE
+    try:
+        while True:
+            try:
+                _get_series_now(series_id, start)
+                break
+            except sqlite3.OperationalError as exc:
+                if not _cache_locked(exc) or time.monotonic() >= patience:
+                    raise
+    except Exception as exc:                              # noqa: BLE001
+        # The page reports its own failures when it reads the series.
+        print(f"[INFO] FRED warm: {series_id} not cached ({type(exc).__name__})",
+              file=sys.stderr)
+    finally:
+        with _WARM_PROGRESS:
+            _WARM_PROGRESS.notify_all()
 
 
 class FREDStillFetching(Exception):
