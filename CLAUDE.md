@@ -96,6 +96,19 @@
   it says none are on file. Their namesakes in data/seed/ are made up and
   only show the format.
 
+## Simulated years (demo only)
+- The demo's history starts in October 2021 (decided by the owner on December 25,
+  2026, changing the rule of October 18, 2026 on #667 that kept simulated history on the
+  Policy Backtest page). `src/simulated_history.py` runs today's policy on the committed
+  prices up to the ledger's first day and joins the two. It is computed on every read
+  and stored nowhere. The landing page, Performance, Benchmark Attribution, Factor
+  Profile and Risk open on it.
+- No report section and no quarter lock reads it, and `tests/test_simulated_history.py`
+  fails on an import from one. Trade Log, Tax Lots and the quarterly report start with
+  the ledger.
+- A changed target, band or fund is a new policy: move `POLICY_SET` to its date, and the
+  hash beside it in that test. The pages call every return before that date hindsight.
+
 ## Tests
 - Live-data tests (FRED etc.) are marked @pytest.mark.live_data
   and excluded from the default suite via pytest.ini. Do not
