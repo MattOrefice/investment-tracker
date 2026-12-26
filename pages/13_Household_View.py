@@ -200,14 +200,13 @@ with col:
             "share of the equity exposure on auto-pilot."
         )
         st.markdown(
-            "This is a thoughtful diversifier — the kind of book a CFA managing a "
-            "young family member's money at no fee would build when optimizing for "
-            "'won't blow up, won't underperform by much, generates income, sleeps well "
-            "at night.' The SAA framework is a different philosophy: factor tilts "
-            "(Quality, Value, Small Value) rather than market-cap broad exposure; "
-            "Treasury and TIPS for duration ballast rather than credit risk for yield; "
-            "commodities and REITs at a strategic 10% rather than token positions; no "
-            "active hedging overlay; no thematic satellites. Neither approach is wrong; "
+            "This is a thoughtful diversifier, the kind of book a careful manager builds "
+            "when optimizing for 'won't blow up, won't underperform by much, generates "
+            "income, sleeps well at night.' The SAA framework is a different philosophy: "
+            "factor tilts (Quality, Value, Small Value) rather than market-cap broad "
+            "exposure; Treasury and TIPS for duration ballast rather than credit risk for "
+            "yield; commodities and REITs at a strategic 10% rather than token positions; "
+            "no active hedging overlay; no thematic satellites. Neither approach is wrong; "
             "they are different philosophies for different reasons. Understanding the "
             "gap is more useful than trying to eliminate it."
         )

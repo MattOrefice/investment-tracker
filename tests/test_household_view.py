@@ -270,6 +270,18 @@ def test_methodology_note_contains_real_ticker():
     assert "RFUTX" in note, "Expected RFUTX ticker in methodology note"
 
 
+def test_the_note_and_the_synthesis_name_roles_not_people():
+    """Who runs an account is said as the page's tables say it: self-directed, or the
+    advisor. Neither passage gives a relation or an age."""
+    import re
+    from src.household import MANAGED_BY_LABEL, methodology_note_markdown
+    note = methodology_note_markdown()
+    page = (ROOT / "pages" / "13_Household_View.py").read_text(encoding="utf-8")
+    people = re.compile(r"\b(mother|father|spouse|family|hers?)\b|-year-old", re.I)
+    assert people.findall(note) == [] and people.findall(page) == []
+    assert f"the {MANAGED_BY_LABEL['external'].lower()} runs" in note
+
+
 def test_methodology_note_figures_are_templated_not_hardcoded():
     """Every stale figure the audit flagged must be a placeholder, not a literal,
     and the note must resolve cleanly against live-shaped values (render_prose
