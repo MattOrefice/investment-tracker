@@ -298,6 +298,8 @@ MACRO_PAGE_SERIES: "tuple[tuple[str, str], ...]" = (
     ("DFII10", "2003-01-01"),
     ("UNRATE", "1948-01-01"),
     ("A191RL1Q225SBEA", "1947-01-01"),
+    ("PCEPI", "1959-01-01"),
+    ("PCEPILFE", "1959-01-01"),
     ("CPILFESL", "1957-01-01"),
     ("CFNAIDIFF", "1967-01-01"),
     ("DTWEXBGS", "2006-01-01"),
@@ -978,6 +980,9 @@ def treasury_series_id(tenor: str) -> str:
 # price index (Statement on Longer-Run Goals and Monetary Policy Strategy, adopted
 # January 25, 2012).
 INFLATION_TARGET_LINE = "2% (the Fed's target is set for PCE inflation)"
+# The same line on the PCE chart, where it is the goal itself: that statement sets it for
+# the whole price index, not for core.
+PCE_TARGET_LINE = "2%, the Fed's goal for headline PCE"
 
 
 def cfnai_sentence(value: float) -> str:
@@ -1025,6 +1030,33 @@ def missing_months(levels: pd.Series) -> "list[pd.Timestamp]":
     have = set(pd.DatetimeIndex(s.index).to_period("M"))
     return [m.to_timestamp() for m in pd.period_range(s.index[0], s.index[-1], freq="M")
             if m not in have]
+
+
+def interpret_pce(headline: float, core: float, core_before: "float | None" = None,
+                  core_cpi: "float | None" = None) -> str:
+    """The PCE panel's reading: headline against the Fed's 2% goal, which is set for it;
+    then core, beside where it stood three months earlier (``core_before``) and beside core
+    CPI for the same month. A comparison whose other figure is None is left out. Each gap
+    is between the two figures as printed, so a reader can check it."""
+    def against(gap: float, level: str) -> str:
+        if gap == 0:
+            return f"level with {level}"
+        points = "point" if abs(gap) == 1 else "points"
+        return f"{abs(gap):.1f} {points} {'above' if gap > 0 else 'below'} {level}"
+
+    head, c = round(headline, 1), round(core, 1)
+    beside = []
+    if core_before is not None:
+        b = round(core_before, 1)
+        beside.append("the same as three months earlier" if b == c else
+                      f"{'up' if c > b else 'down'} from {b:.1f}% three months earlier")
+    if core_cpi is not None:
+        x = round(core_cpi, 1)
+        beside.append(against(round(c - x, 1), f"core CPI's {x:.1f}% for the same month"))
+    goal = against(round(head - 2.0, 1), "the Fed's 2% goal")
+    return (f"Headline PCE inflation is {head:.1f}%, {goal}, which is set for this measure. "
+            f"Core PCE, which leaves out food and energy, is {c:.1f}%"
+            f"{', ' + ' and '.join(beside) if beside else ''}.")
 
 
 def interpret_core_cpi(value: float) -> str:

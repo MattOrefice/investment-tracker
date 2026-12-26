@@ -128,7 +128,7 @@ def render_env(monkeypatch):
 
 def test_the_warm_list_is_exactly_what_the_macro_page_requests():
     page = _page_requests()
-    assert len(page) == 22, "premise: the page's 22 series"
+    assert len(page) == 24, "premise: the page's 24 series"
     assert sorted(page) == sorted(macro.MACRO_PAGE_SERIES)
 
 
@@ -162,7 +162,7 @@ def test_the_router_warms_once_a_day(warm_db, monkeypatch):
     assert macro.warm_cache_in_background() is None, "once a day"
     for series_id, start in macro.MACRO_PAGE_SERIES:
         macro.get_series(series_id, start)
-    assert len(calls) == 22, "every page request is now a cache hit"
+    assert len(calls) == 24, "every page request is now a cache hit"
     monkeypatch.setattr(macro, "_WARM_DAY", "2026-01-01")          # the next day
     t = macro.warm_cache_in_background()
     assert t is not None, "a new day, a new warm"
@@ -310,17 +310,19 @@ def test_a_hanging_fred_holds_the_macro_page_for_its_wait_and_no_longer(fresh_co
         notice = notices[0]
         waited = f"{macro.PAGE_WAIT_SECONDS:.0f} seconds"
         assert notice.startswith(f"Today's FRED data did not arrive within {waited}, so "
-                                 "21 of 22 series are shown as stored, with the date each "
+                                 "21 of 24 series are shown as stored, with the date each "
                                  "was fetched: USREC (July 16, 2026), "), notice
         for series_id, when in [("T10Y2Y", "2026-07-16"), ("DFF", "2026-05-27"),
                                 ("UNRATE", "2026-07-16"), ("DGS10", "2026-05-27")]:
             assert f"{series_id} ({_long(when)})" in notice, series_id
-        assert "NFCI" not in notice, "nothing stored for NFCI"
-        nfci = [c.value for c in at.caption
+        bare = ("PCEPI", "PCEPILFE", "NFCI")        # the committed book stores no copy
+        assert not any(sid in notice for sid in bare), notice
+        said = [c.value for c in at.caption
                 if isinstance(c.value, str) and c.value.startswith("FREDStillFetching:")]
-        assert nfci == [f"FREDStillFetching: FRED has not returned 'NFCI' within {waited}; "
+        # One line a panel: the PCE panel needs both its series and names the first.
+        assert said == [f"FREDStillFetching: FRED has not returned '{sid}' within {waited}; "
                         "no earlier copy is stored. The fetch continues in the "
-                        "background."], nfci
+                        "background." for sid in ("PCEPI", "NFCI")], said
         sources = " ".join(c.value for c in at.caption if isinstance(c.value, str))
         assert "stored copy fetched July 16, 2026" in sources
     finally:
