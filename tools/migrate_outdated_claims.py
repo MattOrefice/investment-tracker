@@ -1,5 +1,5 @@
-"""Eleven claims in the sleeve and fund prose that had gone out of date, or that nothing
-cited (December 2026).
+"""Thirteen claims in the sleeve and fund prose that had gone out of date, that nothing
+cited, or that the book itself did not bear out (December 2026).
 
     VOO, relief     "no competitor has launched under the structure because no relief has
                     been granted". The SEC has granted ETF share-class relief to other fund
@@ -25,6 +25,11 @@ cited (December 2026).
                     inception". The demo's history is five years since December 25, 2026
                     (src/simulated_history.py). What keeps the sleeve out of the regressions
                     is that Ken French's emerging-market factors are monthly.
+    AVUV, title     "the highest-conviction factor pick" in the portfolio, or in the US book.
+                    The Trade Log gives it three stars, as it gives the other US factor
+                    funds, and AVDV's text claimed the same title.
+    AVDV, title     "its highest-conviction one". Four stars are the most any fund has, and
+                    VOO, VEA, IDHQ and AVIV have them too.
 
 THE CELLS. Every prose column the seeds write: securities.holding_rationale,
 asset_classes.rationale, and a thesis's macro_view, vehicle_rationale and view_summary,
@@ -111,6 +116,14 @@ SWAPS: tuple[Swap, ...] = (
          "No equivalent daily series exists for emerging markets, where his factors are "
          "monthly, and every regression on this site is daily. A tilt here could be asserted "
          "but not shown: with no daily factor series to price it,"),
+    Swap("AVUV title",
+         ("AVUV is the highest-conviction factor pick in the portfolio.",
+          "AVUV is the highest-conviction factor pick in the US book."),
+         "AVUV is the US book's small-cap value pick."),
+    Swap("AVDV title",
+         ("costliest positions and its highest-conviction one;",
+          "costliest positions, and its highest-conviction one —"),
+         "costliest positions and its highest-conviction ones;"),
 )
 
 # (table, key column, prose columns)

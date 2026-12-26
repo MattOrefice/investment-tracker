@@ -107,7 +107,7 @@ HOLDINGS = [
         "expense_ratio": 0.0025,
         "er_source": 'Avantis fund page', "er_as_of": _ER_AS_OF,
         "holding_rationale": (
-            "AVUV is the highest-conviction factor pick in the US book. Avantis, founded by former "
+            "AVUV is the US book's small-cap value pick. Avantis, founded by former "
             "DFA researchers, targets the size, value, and profitability factors simultaneously. "
             "Empirically, the size premium is concentrated almost entirely in profitable small-value "
             "firms; unprofitable small-caps drag index returns and explain why naive small-cap "
@@ -225,7 +225,7 @@ HOLDINGS = [
             "This is the same compromise the US sleeve already makes against IWM, with the same "
             "consequence: the factor exhibit, not attribution, shows whether the tilt is being paid.\n"
             "\n"
-            "At {{er:AVDV}} it is among the portfolio's costliest positions and its highest-conviction one;"
+            "At {{er:AVDV}} it is among the portfolio's costliest positions and its highest-conviction ones;"
             # The filing the Factor Profile page reads, by its date (#427): it said "verified
             # at the position level" and named no filing.
             " the fee buys factor exposure rather than index replication. As of the Avantis "

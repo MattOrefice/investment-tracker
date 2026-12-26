@@ -16,13 +16,15 @@ edits actually landed, which is deliberately NOT filename-sorted order:
     4. migrate_personal_missing_falsifiers   (add the five missing falsifiers; PDBC opening rewrite)
     5. migrate_personal_vgit_jurisdiction    (VGIT: the DC reference replaced, #283)
     6. migrate_vgit_state_exemption          (VGIT: the sentence names no state, #710)
-    7. migrate_outdated_claims               (VOO, SCHP and five sleeves: claims gone stale)
+    7. migrate_outdated_claims               (VOO, SCHP, AVUV, AVDV and six sleeves: claims
+                                             gone stale or not borne out)
 
 Step 6 rewrites the sentence step 5 wrote, so step 5 treats a book that already
 carries the #710 sentence as done (#720), and a book at any of VGIT's three texts
 (before #283, after it, after #710) ends at the #710 text. Steps 6 and 7 take the book on
 their command line, never defaulted; the runner passes tracker.db. Step 7 rewrites the
-VOO falsifier step 4 adds, so step 4 holds step 7's text as a later one.
+VOO falsifier step 4 adds, and a sentence in two of step 2's texts, so steps 2 and 4 hold
+step 7's texts as later ones.
 
 Today's per-ticker substring swaps happen to be order-independent, but that is
 coincidental, not guaranteed — the real order is encoded here so a future
