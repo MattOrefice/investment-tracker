@@ -231,6 +231,21 @@ def test_the_regressions_open_on_five_years(frozen_book_module, name, tiles) -> 
         assert int(n.replace(",", "")) > 1_100
 
 
+def test_the_attribution_page_says_what_separates_its_intercept_from_stage_2(frozen_book_module) -> None:
+    """Both pages open on one window with the simulated years, and on two without them.
+    test_benchmark_attribution_render.py reads the same note on the live book, where a
+    machine that cannot fetch prices skips it."""
+    from tests.conftest import ledger_alone
+    same, two = "so the two differ over the same window", "this regression covers the since-inception window"
+
+    def note() -> str:
+        return " ".join(str(m.value) for m in _page("6_Benchmark_Attribution.py").markdown)
+
+    assert same in note() and two not in note()
+    with ledger_alone():
+        assert two in note() and same not in note()
+
+
 def test_the_backtest_page_says_how_it_differs(frozen_book_module) -> None:
     at = _page("16_Policy_Backtest.py")
     assert any("The other pages' history starts in October 2021" in c for c in _captions(at))
