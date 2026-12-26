@@ -38,62 +38,53 @@ _SP_PCT   = pd.Series(np.linspace(0.0, 30.0, 60), index=_DATES)
 _BL_PCT   = pd.Series(np.linspace(0.0, 26.0, 60), index=_DATES)
 
 
-# ── _drift_status boundary cases ────────────────────────────────────────────
+# ── _drift_status: the band alone, and the earlier periods' second test ─────
 
-def test_drift_status_both_under_thresholds():
-    """190 bps drift on 1000 bps target (19% relative) → Within (both under)."""
-    assert _drift_status(190, 1000) == "Within"
-
-
-def test_drift_status_absolute_just_over():
-    """210 bps drift on 1600 bps target (13.1% relative) → Drift (absolute threshold breached)."""
-    assert _drift_status(210, 1600) == "Drift"
-
-
-def test_drift_status_relative_just_over():
-    """95 bps drift on 400 bps target (23.75% relative) → Drift (relative threshold breached)."""
-    assert _drift_status(95, 400) == "Drift"
-
-
-def test_drift_status_both_over():
-    """250 bps drift on 300 bps target (83% relative) → Drift (both thresholds breached)."""
-    assert _drift_status(250, 300) == "Drift"
-
-
-def test_drift_status_negative_drift():
-    """Negative drift uses abs() — -190 bps on 1000 bps target → Within."""
-    assert _drift_status(-190, 1000) == "Within"
+@pytest.mark.parametrize("drift, target, band, now, before", [
+    (190, 1000, 200, "Within", "Within"),       # 19% of its target
+    (210, 1600, 200, "Drift", "Drift"),         # outside the band, 13.1% of its target
+    (95, 400, 200, "Within", "Drift"),          # inside it, 23.75% of its target
+    (250, 300, 200, "Drift", "Drift"),
+    (-190, 1000, 200, "Within", "Within"),      # the sign does not matter
+    (-250, 300, 200, "Drift", "Drift"),
+    (291, 300, 200, "Drift", "Drift"),
+    (-58, 1600, 300, "Within", "Within"),
+    (10, 0, 200, "Drift", "Drift"),             # no target
+    (200, 2000, 200, "Within", "Within"),       # at the band's edge is inside it
+    (200, 1000, 200, "Within", "Within"),       # and so is 20% of the target
+    (201, 1000, 300, "Within", "Drift"),
+])
+def test_drift_status_by_the_band_alone_and_by_the_rule_before_it(drift, target, band, now,
+                                                                  before):
+    assert _drift_status(drift, target, band) == now
+    assert _drift_status(drift, target, band, band_alone=False) == before
 
 
-def test_drift_status_negative_drift_over():
-    """-250 bps on 300 bps target → Drift (both breached)."""
-    assert _drift_status(-250, 300) == "Drift"
+def test_the_rule_changes_with_the_fourth_quarter_of_2026(use_demo_db, monkeypatch):
+    """Decided by the owner on December 25, 2026: a report of an earlier period keeps the
+    statuses it was locked with. The same weights, read for the last day of each quarter."""
+    from src import reports
+    weights = reports.get_sleeve_weights_on_date("2026-09-30")
+    monkeypatch.setattr(reports, "get_sleeve_weights_on_date", lambda end: weights)
+    monkeypatch.setattr(reports, "_render_chart_to_png", lambda *a, **k: None)
+
+    def flagged(end: str) -> "set[str]":
+        return {r["sleeve"] for r in reports._build_holdings_section(end)["rows"]
+                if r["status"] == "Drift"}
+
+    assert flagged("2026-09-30") == {"Core Fixed Income", "TIPS"}
+    assert flagged("2026-10-01") == flagged("2026-12-31") == set(), "each is inside its band"
 
 
-def test_drift_status_cash_spaxx_scenario():
-    """Cash/SPAXX: +291 bps drift, 300 bps target → Drift (absolute AND relative breached)."""
-    assert _drift_status(291, 300) == "Drift"
-
-
-def test_drift_status_us_large_core_scenario():
-    """US Large Core: -58 bps drift, 1600 bps target (3.6% relative) → Within."""
-    assert _drift_status(-58, 1600) == "Within"
-
-
-def test_drift_status_zero_target_is_drift():
-    """Zero target weight is treated as Drift to avoid division by zero."""
-    assert _drift_status(10, 0) == "Drift"
-
-
-def test_drift_status_exactly_at_absolute_boundary():
-    """Exactly 200 bps drift is still Within (boundary is inclusive)."""
-    assert _drift_status(200, 2000) == "Within"
-
-
-def test_drift_status_exactly_at_relative_boundary():
-    """Exactly 20% relative drift is still Within (boundary is inclusive)."""
-    # 200 bps drift, 1000 bps target = 20.0% exactly
-    assert _drift_status(200, 1000) == "Within"
+@pytest.mark.parametrize("alone", [True, False])
+def test_the_report_defines_the_rule_its_table_was_read_by(alone):
+    import re
+    from jinja2 import ChainableUndefined, Environment, FileSystemLoader
+    env = Environment(loader=FileSystemLoader("templates"), undefined=ChainableUndefined)
+    page = env.get_template("quarterly_report.html").render(drift_band_alone=alone)
+    said = " ".join(re.search(r"<dt>Drift Status</dt>\s*<dd>(.*?)</dd>", page, re.S).group(1).split())
+    assert ("20% of target weight" in said) == (not alone)
+    assert ("the band alone decides" in said) == (not alone)
 
 
 # ── NaN-safe formatting sinks (PR A: reference-benchmark gaps) ──────────────

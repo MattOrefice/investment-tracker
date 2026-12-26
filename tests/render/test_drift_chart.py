@@ -57,16 +57,21 @@ def test_the_chart_draws_the_target_over_the_actual_weight(performance, targets)
     assert _values(target["x"]) == pytest.approx([targets[s] for s in target["y"]])
 
 
-def test_a_sleeve_only_the_report_flags_is_named(performance):
-    """The report flags a sleeve whose drift passes 20% of its target as well as one outside
-    its band; the page reads the band alone. Where the two disagree the page says so."""
+def test_the_page_and_the_report_read_one_drift_rule(performance):
+    """The tolerance band alone, in the page and in every report of a period ending on or
+    after October 1, 2026. MIGRATED December 25, 2026 (decided by the owner): the report
+    flagged a drift over 20% of a sleeve's own target too, and the page named the sleeves
+    only the report flagged."""
     from src.reports import _drift_status
     table = next(d.value for d in performance.dataframe if "Drift (bps)" in d.value.columns)
-    only = [r["Sleeve"] for _, r in table.iterrows()
-            if r["Status"] == "✓ Within"
-            and _drift_status(r["Drift (bps)"], r["Target"] * 100,
-                              float(r["Band (±bps)"][1:])) == "Drift"]
-    assert only, "premise: a sleeve inside its band drifts more than 20% of its target"
+    read = {r["Sleeve"]: [_drift_status(r["Drift (bps)"], r["Target"] * 100,
+                                        float(r["Band (±bps)"][1:]), band_alone=rule)
+                          for rule in (True, False)]
+            for _, r in table.iterrows()}
+    page = {r["Sleeve"]: "Within" if r["Status"] == "✓ Within" else "Drift"
+            for _, r in table.iterrows()}
+    assert {s: now for s, (now, _old) in read.items()} == page
+    assert [s for s, (now, old) in read.items() if now != old], (
+        "premise: a sleeve inside its band drifts more than 20% of its target")
     line = next(c.value for c in performance.caption if c.value.startswith("Rebalance candidates"))
-    assert "drift is more than 20% of its own target" in line
-    assert all(sleeve in line for sleeve in only), (only, line)
+    assert line.endswith("outside tolerance band."), line
