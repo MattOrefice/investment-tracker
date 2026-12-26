@@ -59,7 +59,7 @@ from src.performance import (
     window_bounds,
 )
 from src.cache import RAW_CLOSE_RULE_FROM, LockCoverageError
-from src.prose_helpers import and_list
+from src.prose_helpers import and_list, places_that_add
 from src.reports import _drift_status as report_drift_status
 from src.reports import generate_quarterly_report_bytes
 from src.sleeve_config import international_sleeves
@@ -1343,10 +1343,13 @@ with col:
                 "not be priced, as the benchmark data gap notice above states."
             )
         else:
+            # In whole basis points it could read "+100 + 109 = +208".
+            _dp = places_that_add([_ts1_bps, _ts2_bps], _tot_bps)
+            _one, _two, _all = (round(v, _dp) + 0.0 for v in (_ts1_bps, _ts2_bps, _tot_bps))
             st.caption(
-                f"Reconciliation: {round(_ts1_bps) + 0:+d} "
-                f"{'-' if round(_ts2_bps) < 0 else '+'} {abs(round(_ts2_bps))} = "
-                f"{round(_tot_bps) + 0:+d} {_bps_unit} "
+                f"Reconciliation: {_one:+.{_dp}f} "
+                f"{'-' if _two < 0 else '+'} {abs(_two):.{_dp}f} = "
+                f"{_all:+.{_dp}f} {_bps_unit} "
                 f"(price-series methodology; algebra residual: {_resid_bps:.2f} bps). "
                 f"✓ reconciled"
             )
@@ -1404,11 +1407,12 @@ with col:
             if abs(_rebal_bps) >= 0.5:
                 # The sleeve contributions hold one basket from the window's start;
                 # Stage 1 reads the blend rebalanced each quarter (#383).
+                _dp = places_that_add([_sleeve_sum_bps, _rebal_bps], _ts1_bps)
                 _sum_line = (
-                    f"Stage 1 sleeve contributions sum to {_sign(_sleeve_sum_bps)}{_sleeve_sum_bps:.0f} bps "
+                    f"Stage 1 sleeve contributions sum to {_sleeve_sum_bps:+.{_dp}f} bps "
                     f"against one basket held from the window\u2019s start. Stage 1 reads the SAA blend "
-                    f"rebalanced each calendar quarter, {_sign(_rebal_bps)}{_rebal_bps:.0f} bps apart over "
-                    f"this window (Stage 1 {_sign(_ts1_bps)}{_ts1_bps:.0f} bps). "
+                    f"rebalanced each calendar quarter, {_rebal_bps:+.{_dp}f} bps apart over "
+                    f"this window (Stage 1 {_ts1_bps:+.{_dp}f} bps). "
                 )
             else:
                 _sum_line = (
@@ -1529,11 +1533,12 @@ with col:
             _effects = float(bf_df["total_effect"].sum())
             _cash    = float(bf_df.attrs["cash_drag"])
             _s2_gap  = (_effects + _cash - _ts["stage2"]) * 10_000
+            _dp = places_that_add([_effects * 100, _cash * 100], (_effects + _cash) * 100, least=2)
             st.caption(
                 f"**BF decomposition:**  "
-                f"Strategic active (ex-cash): {_effects * 100:+.2f}%  &nbsp;·&nbsp;  "
-                f"Operational cash drag: {_cash * 100:+.2f}%  &nbsp;·&nbsp;  "
-                f"Total active vs SAA blend: {(_effects + _cash) * 100:+.2f}%"
+                f"Strategic active (ex-cash): {_effects * 100:+.{_dp}f}%  &nbsp;·&nbsp;  "
+                f"Operational cash drag: {_cash * 100:+.{_dp}f}%  &nbsp;·&nbsp;  "
+                f"Total active vs SAA blend: {(_effects + _cash) * 100:+.{_dp}f}%"
                 + (" a year" if bf_period in YEARLY else "") + "  &nbsp;·&nbsp;  "
                 + ("vs. Stage 2: withheld" if _SERIES_GAP else
                    f"vs. Stage 2: {'✓' if abs(_s2_gap) < 0.5 else '⚠'} "
@@ -1572,11 +1577,12 @@ with col:
                     _bf_s2_gap_bps, _bf_start,
                     {d.date().isoformat(): float(a) for d, a in _bf_window_cf.items()},
                 )
+            _dp = places_that_add([ex_cash_active, cash_drag_pct], total_active, least=2)
             st.caption(
                 f"**BF decomposition:**  "
-                f"Strategic active (ex-cash): {ex_cash_active:+.2f}%  &nbsp;·&nbsp;  "
-                f"Operational cash drag: {cash_drag_pct:+.2f}%  &nbsp;·&nbsp;  "
-                f"Total active vs SAA blend: {total_active:+.2f}%  &nbsp;·&nbsp;  "
+                f"Strategic active (ex-cash): {ex_cash_active:+.{_dp}f}%  &nbsp;·&nbsp;  "
+                f"Operational cash drag: {cash_drag_pct:+.{_dp}f}%  &nbsp;·&nbsp;  "
+                f"Total active vs SAA blend: {total_active:+.{_dp}f}%  &nbsp;·&nbsp;  "
                 f"Sum of effects: {sum_effects:+.1f} bps  &nbsp;·&nbsp;  "
                 f"Algebra check: {'✓' if reconciled else '⚠'}  &nbsp;·&nbsp;  "
                 f"{_s2_check}"

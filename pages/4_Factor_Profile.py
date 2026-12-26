@@ -41,6 +41,7 @@ from src.factors import (
     sig_marker,
 )
 from src.holdings import committed_price_frontier, get_inception_date, get_portfolio_account_id
+from src.prose_helpers import places_that_add
 from src.reports import not_computed_sentence
 from src.simulated_history import POLICY_SET, unavailable_note, years_or_reason
 
@@ -255,11 +256,12 @@ with col:
         st.caption(f"{SIG_LEGEND} &nbsp;|&nbsp; Standard errors: Newey-West HAC &nbsp;|&nbsp; "
                    f"{fits} &nbsp;|&nbsp; Sample window: {'; '.join(windows)}. "
                    f"{entry['control']} tracks the {entry['control_index']} index.")
-        gap = fund["alpha_annual_bps"] - control["alpha_annual_bps"]
+        ours, theirs = fund["alpha_annual_bps"], control["alpha_annual_bps"]
+        dp = places_that_add([ours, -theirs], ours - theirs)
         st.caption(
-            f"**Fund-minus-control residual: {gap:+.0f} bps/yr** "
-            f"({entry['fund']} {fund['alpha_annual_bps']:+.0f} − "
-            f"{entry['control']} {control['alpha_annual_bps']:+.0f}). Both residuals carry wide "
+            f"**Fund-minus-control residual: {ours - theirs:+.{dp}f} bps/yr** "
+            f"({entry['fund']} {ours:+.{dp}f} − "
+            f"{entry['control']} {theirs:+.{dp}f}). Both residuals carry wide "
             "confidence intervals at this sample length. The control's own non-zero residual "
             "shows what construction against the academic factors costs a passive, "
             "Canada-matched fund."

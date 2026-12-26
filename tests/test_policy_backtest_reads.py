@@ -353,8 +353,8 @@ def test_the_summary_read():
         "against 11.1%), with beta 0.89, correlation 0.96, and tracking error 4.3%. The "
         "policy had an up-capture of 84% over the 166 months the S&P 500 (SPY) returned at "
         "or above 0%, and a down-capture of 94% over the 81 months it returned below 0%. "
-        "Against the 60/40, the policy's active return was +0.3% a year (8.5% against "
-        "8.1%), with beta 1.39, correlation 0.95, and tracking error 5.7%. The policy had an "
+        "Against the 60/40, the policy's active return was +0.34% a year (8.46% against "
+        "8.12%), with beta 1.39, correlation 0.95, and tracking error 5.7%. The policy had an "
         "up-capture of 136% over the 165 months the 60/40 returned at or above 0%, and a "
         "down-capture of 142% over the 82 months it returned below 0%.")
 
@@ -422,11 +422,14 @@ def test_each_read_names_its_window_once_at_its_start(use_demo_db):
 
 
 def test_the_prose_rounds_returns_to_one_decimal_and_ratios_to_whole_percents(use_demo_db):
-    """No paragraph prints a two-decimal percent: the tables keep those."""
+    """No paragraph prints a two-decimal percent: the tables keep those. The exception is an
+    active return that one decimal leaves off the two returns beside it ("+0.3% a year (8.5%
+    against 8.1%)"): those three take a second (December 2026)."""
     bt = pb.run()
     for read in (pb.summary_read, pb.growth_read, pb.drawdown_read, pb.rolling_read,
                  pb.calendar_read, pb.rebalance_read):
-        assert re.findall(r"\d\.\d\d%", read(bt)) == [], read.__name__
+        said = re.sub(r"active return was \S+ a year \(\S+ against [^)]+\)", "", read(bt))
+        assert re.findall(r"\d\.\d\d%", said) == [], read.__name__
     summary = pb.summary_read(bt)
     c = bt.comparisons[pb.SP500]
     assert f"an up-capture of {round(c.up_capture * 100)}% over the {c.up_months} months" in summary

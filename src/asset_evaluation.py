@@ -13,7 +13,7 @@ import pandas as pd
 
 from src.macro import FREDStillFetching, get_series
 from src.prices import get_prices, total_return_series
-from src.prose_helpers import and_list, percentile_ordinal
+from src.prose_helpers import and_list, percentile_ordinal, places_that_add
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
@@ -211,9 +211,10 @@ def sharpe_argument(curve: "pd.DataFrame | None", mv: "dict | None" = None
         return None, top
     mvo_ok = bool(mv and mv.get("sharpe_con_with", 0) > mv.get("sharpe_con_no", 0))
     mvo_note = "; the MVO sanity check is directionally consistent" if mvo_ok else ""
+    dp = places_that_add([best_sh, -sh0], best_sh - sh0, least=3)
     return (f"Sharpe-improving against SAA target weights: the curve's highest Sharpe is at "
-            f"{best_w:.0%} allocation ({sh0:.3f} at 0% → {best_sh:.3f}, "
-            f"{best_sh - sh0:+.3f} over the full sample, {SAMPLE_START[:4]} to present)"
+            f"{best_w:.0%} allocation ({sh0:.{dp}f} at 0% → {best_sh:.{dp}f}, "
+            f"{best_sh - sh0:+.{dp}f} over the full sample, {SAMPLE_START[:4]} to present)"
             f"{mvo_note}"), top
 
 

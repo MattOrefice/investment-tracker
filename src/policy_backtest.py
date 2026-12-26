@@ -46,7 +46,7 @@ from urllib.parse import urlparse
 
 import pandas as pd
 
-from src.prose_helpers import and_list
+from src.prose_helpers import and_list, places_that_add
 
 ROOT = Path(__file__).resolve().parent.parent
 HISTORY = ROOT / "data" / "backtest" / "monthly_returns.csv"
@@ -950,9 +950,13 @@ def summary_read(bt: Backtest) -> str:
                  else f"no correlation ({why['correlation']})",
                  f"tracking error {_ret(c.tracking_error)}" if c.tracking_error is not None
                  else f"no tracking error ({FEWER_THAN_TWO_MONTHS})"]
+        # To one place it could read "+0.3% a year (8.5% against 8.1%)".
+        theirs = bt.statistics[name].annual_return
+        places = places_that_add([policy * 100, -theirs * 100], c.active_return * 100, least=1)
         out.append(f"Against {them}, the policy's active return was "
-                   f"{_ret(c.active_return, signed=True)} a year ({_ret(policy)} against "
-                   f"{_ret(bt.statistics[name].annual_return)}), with {and_list(joint)}.")
+                   f"{pct(c.active_return, signed=True, places=places)} a year "
+                   f"({pct(policy, places=places)} against {pct(theirs, places=places)}), "
+                   f"with {and_list(joint)}.")
         out.append(f"The policy had {_capture('up', c.up_months, c.up_capture, them, True)}, "
                    f"and {_capture('down', c.down_months, c.down_capture, them, False)}.")
     return " ".join(out)
