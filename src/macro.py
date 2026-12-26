@@ -144,6 +144,19 @@ def series_or_stored(series_id: str, start_date: str = "1990-01-01", *,
         return exc.stored, exc.stored_on
 
 
+def series_without_waiting(series_id: str, start_date: str = "1990-01-01"
+                           ) -> "pd.Series | None":
+    """The series for a page that only mentions it. Where the warm runs (the demo) this is
+    the newest stored copy, which the warm brings to the day: it neither fetches nor waits.
+    A short ``deadline`` would not do. Past one, get_series marks the warm as given up on,
+    and until the next warm no other reader waits for it (#435): the Macro page would open
+    on stored copies because this page had been in a hurry. Elsewhere it is get_series.
+    None when nothing is stored."""
+    if warm_enabled():
+        return _read_stored(series_id, start_date)[0]
+    return get_series(series_id, start_date)
+
+
 def _cache_day() -> str:
     """The FRED cache's day: New York's date (asof.today_et), as every rendered date is
     since #451. A row is stored under it as its fetch_date, a stored copy is labelled

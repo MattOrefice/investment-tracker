@@ -4,6 +4,7 @@ Centralizes threshold logic so that changes to label tiers propagate
 consistently to all panels that use them.
 """
 import math
+import re
 from decimal import Decimal
 
 
@@ -196,6 +197,32 @@ def and_list(items: "list[str]") -> str:
     if len(items) <= 2:
         return " and ".join(items)
     return ", ".join(items[:-1]) + f", and {items[-1]}"
+
+
+_REAL_YIELD_CONDITION = re.compile(
+    r"\*\*Would increase if\*\* real yields rise above (\d+(?:\.\d+)?)%")
+
+
+def real_yield_condition_note(rationale: str, read_real_10y) -> "str | None":
+    """Where a rationale says its sleeve's target would rise with real yields, whether that
+    condition is met: since which day, at what yield, and who decides. None while it is not
+    met. ``read_real_10y`` returns the 10-year real yield in percent, by day (FRED DFII10),
+    or None, and is called only for a rationale that sets such a condition. Nothing is
+    typed: the level is the rationale's own, the days and the yield are the series'."""
+    from src.asof import format_long_date
+    said = _REAL_YIELD_CONDITION.search(rationale)
+    if not said:
+        return None
+    series = read_real_10y()
+    readings = series.dropna() if series is not None else None
+    if readings is None or readings.empty or not readings.iloc[-1] > float(said.group(1)):
+        return None
+    not_above = readings[readings <= float(said.group(1))]
+    run = readings if not_above.empty else readings[readings.index > not_above.index[-1]]
+    return ("**The condition for an increase is met.** The 10-year real yield (FRED DFII10) "
+            f"has been above {said.group(1)}% since {format_long_date(run.index[0].date())}, and was "
+            f"{run.iloc[-1]:.2f}% on {format_long_date(run.index[-1].date())}. The target is "
+            "decided at the year-end policy review.")
 
 
 def blend_split_sentence(legs) -> str:
