@@ -59,8 +59,7 @@ from src.performance import (
     window_bounds,
 )
 from src.cache import RAW_CLOSE_RULE_FROM, LockCoverageError
-from src.prose_helpers import and_list, places_that_add
-from src.reports import _drift_status as report_drift_status
+from src.prose_helpers import places_that_add
 from src.reports import generate_quarterly_report_bytes
 from src.sleeve_config import international_sleeves
 from src.tax_lots import open_lot_cost_basis
@@ -1725,19 +1724,9 @@ with col:
                     "Drift (bps)": st.column_config.NumberColumn("Drift (bps)", format="%+.0f"),
                 },
             )
-            # The quarterly report applies a second test the bands do not, so it can flag a
-            # sleeve this table calls within. Say which, rather than let the two disagree.
-            _report_only = [
-                s for s, r in drift_df.iterrows()
-                if r["In Band"] and report_drift_status(
-                    r["Drift"] * 10_000, r["Target Weight"] * 10_000, r["Band"] * 10_000) == "Drift"
-            ]
             st.caption(
                 f"Rebalance candidates: **{outside_band_count}** sleeve"
                 f"{'s' if outside_band_count != 1 else ''} outside tolerance band."
-                + (" The quarterly report also flags a sleeve whose drift is more than 20% of "
-                   f"its own target, which today is {and_list(_report_only)}."
-                   if _report_only else "")
             )
 
     st.divider()

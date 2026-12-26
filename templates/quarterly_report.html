@@ -839,9 +839,10 @@
 
     <dt>Drift Status</dt>
     <dd>Flagged &ldquo;Drift&rdquo; when absolute drift exceeds the sleeve&rsquo;s tolerance band
-    in the SAA policy ({{ methodology_drift_bands }})
+    in the SAA policy ({{ methodology_drift_bands }}){% if drift_band_alone %}.{% else %}
     <em>or</em> relative drift exceeds 20% of target weight.
-    Both thresholds must be satisfied for &ldquo;Within&rdquo; status.</dd>
+    Both thresholds must be satisfied for &ldquo;Within&rdquo; status. From the fourth quarter
+    of 2026 the band alone decides.{% endif %}</dd>
 
     <dt>Fama-French 5-Factor Regression</dt>
     <dd>Per-sleeve decomposition: each equity sleeve is regressed against its own

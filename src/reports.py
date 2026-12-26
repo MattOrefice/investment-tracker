@@ -471,17 +471,31 @@ def _format_filename(start_date: str, end_date: str, period_label: str) -> str:
     return f"Orefice_Portfolio_{s}_to_{e}.pdf"
 
 
-def _drift_status(drift_bps: float, target_bps: float, band_bps: float = 200) -> str:
+# From the fourth quarter of 2026 a sleeve's tolerance band alone decides its drift status
+# (decided by the owner on December 25, 2026), as it always has on the site's pages. Until
+# then the report flagged a drift over 20% of the sleeve's own target too, so it could flag
+# a sleeve the pages called within. A report of an earlier period keeps that rule: its
+# statuses are locked.
+BAND_ALONE_FROM = date(2026, 10, 1)
+
+
+def _band_alone(end_date: str) -> bool:
+    """Whether the report of a period ending on ``end_date`` reads drift by the band alone."""
+    return date.fromisoformat(end_date) >= BAND_ALONE_FROM
+
+
+def _drift_status(drift_bps: float, target_bps: float, band_bps: float = 200,
+                  *, band_alone: bool = True) -> str:
     """Return 'Within' or 'Drift'.
 
-    Both thresholds must be satisfied for Within:
-      abs(drift_bps) <= band_bps  AND  abs(drift_bps / target_bps) <= 0.20
-    Either breach trips to Drift.
-    band_bps defaults to 200 (±2%) for sleeves < 10% target; pass 300 for sleeves ≥ 10%.
+    Drift is outside the sleeve's band: abs(drift_bps) > band_bps. band_bps defaults to 200
+    (±2%) for sleeves < 10% target; pass 300 for sleeves ≥ 10%. Without ``band_alone``, the
+    rule of the periods before BAND_ALONE_FROM, so is a drift over 20% of the target.
     """
     if target_bps == 0:
         return "Drift"
-    return "Within" if abs(drift_bps) <= band_bps and abs(drift_bps / target_bps) <= 0.20 else "Drift"
+    within = abs(drift_bps) <= band_bps and (band_alone or abs(drift_bps / target_bps) <= 0.20)
+    return "Within" if within else "Drift"
 
 
 # ── Benchmark period return helper ────────────────────────────────────────────
@@ -874,7 +888,8 @@ def _build_holdings_section(end_date: str) -> dict:
         drift_bps   = drift * 10_000
         target_bps  = row["Target Weight"] * 10_000
         band_bps    = band_map.get(sleeve, 200)
-        status      = _drift_status(drift_bps, target_bps, band_bps)
+        status      = _drift_status(drift_bps, target_bps, band_bps,
+                                    band_alone=_band_alone(end_date))
         rows.append({
             "sleeve":        sleeve,
             "market_value":  f"${row['Market Value']:,.0f}",
@@ -2474,6 +2489,8 @@ def generate_quarterly_report_bytes(
             inputs_restatement_note(quarter_id, snap_df),
             undated_durations_note(snap_df)))) or None),
         input_corrections_note = input_corrections_note(snap_df),
+        # Which drift rule this period's Holdings table was read by, for its definition.
+        drift_band_alone     = _band_alone(end_date),
         # The book's DRIP lots were rebuilt after this quarter locked (#406 item 12).
         lot_rebuild_note     = lot_rebuild_note(snap_df),
         # The equity style box was withdrawn and this lock restated (#468).
