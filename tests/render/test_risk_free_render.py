@@ -55,8 +55,10 @@ def _rate(window, index):
 
 
 def test_every_window_uses_its_own_average_bill_rate(perf):
-    _, calls = perf
-    assert {w for w, _, _ in calls} == {"SI", "1Y", "YTD", "3M", "1M"}
+    at, calls = perf
+    offered = next(list(r.options) for r in at.radio if r.key == "risk_metrics_window")
+    assert {w for w, _, _ in calls} == {"SI", "1Y", "YTD", "3M", "1M"} | (
+        {"3Y"} if "3 Years" in offered else set())
     for window, used, index in calls:
         assert used == pytest.approx(_rate(window, index).annual), window
     assert all(abs(used - 0.045) > 1e-4 for _, used, _ in calls), "not the old fixed 4.5%"
@@ -65,7 +67,9 @@ def test_every_window_uses_its_own_average_bill_rate(perf):
 def test_the_caption_states_the_rate_the_window_used(perf):
     at, calls = perf
     si = next(index for w, _, index in calls if w == "SI")
-    expected = f"Risk-free rate, Since Inception: {risk_free.describe(_rate('SI', si))}."
+    longest = next(r.value for r in at.radio if r.key == "risk_metrics_window")
+    assert longest.startswith("Since ")
+    expected = f"Risk-free rate, {longest}: {risk_free.describe(_rate('SI', si))}."
     caps = [str(c.value) for c in at.caption]
     assert expected in caps, [c for c in caps if "Risk-free" in c]
     assert "FRED was unavailable" in expected and "stored series, which ends" in expected

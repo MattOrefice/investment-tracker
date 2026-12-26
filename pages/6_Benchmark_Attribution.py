@@ -26,11 +26,25 @@ from src.factors import (
     sig_marker,
 )
 from src.reports import build_bf_cross_reference, not_computed_sentence
+from src.simulated_history import (disclosure, portfolio_history, unavailable_note,
+                                   years_or_reason)
 from src.ui_helpers import (demo_portfolio_phrase, figures_right, loading_column,
                             render_footer, render_page_header, require_portfolio_account)
 render_page_header()
 require_portfolio_account("Benchmark Attribution")
 
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _load_years(inception: str):
+    return years_or_reason(inception)
+
+
+# The public demo's history starts with its simulated years, the personal book's with its
+# first trade (src/simulated_history.py).
+_acct_id  = get_portfolio_account_id()
+inception = get_inception_date(account_id=_acct_id)
+_years, _why_no_years = _load_years(inception)
+_since    = f"since {_years.since}" if _years else "since inception"
 
 if IS_DEMO:
     st.info(get_demo_banner_text())
@@ -40,15 +54,19 @@ with col:
     st.title("Benchmark Attribution")
     st.caption(
         "Portfolio vs Custom Blended SAA Benchmark · "
-        "Newey-West HAC standard errors, daily excess returns since inception."
+        f"Newey-West HAC standard errors, daily excess returns {_since}."
     )
     st.caption(
-        f"Scope: {demo_portfolio_phrase()}." if IS_DEMO else
+        f"Scope: {demo_portfolio_phrase(_years.since if _years else None)}." if IS_DEMO else
         f"Scope: **{get_portfolio_account()['display_name']}**, the self-directed "
         "taxable book (traded ledger); retirement and externally-managed accounts "
         "are excluded."
     )
     st.caption(as_of_banner())
+    if _years:
+        st.caption(disclosure(_years))
+    elif _why_no_years:
+        st.warning(unavailable_note(inception, _why_no_years))
     st.divider()
 
     with st.expander("How to read this page", expanded=False):
@@ -68,15 +86,15 @@ with col:
         )
 
     end_date  = today_et().isoformat()
-    _acct_id  = get_portfolio_account_id()
-    inception = get_inception_date(account_id=_acct_id)
 
     @st.cache_data(ttl=3600)
-    def _get_benchmark_result(inception_date: str, end: str) -> dict | None:
-        return run_benchmark_attribution_regression(inception_date, end)
+    def _get_benchmark_result(account_id: int, end: str) -> dict | None:
+        history = portfolio_history(end, account_id=account_id)
+        return run_benchmark_attribution_regression(history.start, end, pv=history.values,
+                                                    cashflows=history.flows)
 
     try:
-        result = _get_benchmark_result(inception, end_date)
+        result = _get_benchmark_result(_acct_id, end_date)
     except UnpricedHoldingError as exc:
         # A holding with no price on a date it was held (#639, #643).
         st.info(not_computed_sentence(
@@ -140,7 +158,7 @@ with col:
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("R²",           f"{result['r_squared']:.3f}")
     c2.metric("Adj. R²",      f"{result['adj_r_squared']:.3f}")
-    c3.metric("Observations", str(result["T"]))
+    c3.metric("Observations", f"{result['T']:,}")
     c4.metric("NW Lags (L)",  str(result["nw_lags"]))
     st.caption(f"Sample window: {window_str}")
     # The price date the banner names and the Performance page computes through.
@@ -161,14 +179,17 @@ with col:
     # build_bf_cross_reference is the single source shared with src/reports.py's
     # PDF path — it reports raw_diff (r_p - r_b), not the weight-scaled selection
     # effect, so prose reads "AVUV outperformed IWM by 768 bps" correctly.
+    # Left out where the regression reaches into the simulated years: these are measured
+    # from the ledger's holdings, over a shorter span.
     _bhb_top = None
     _bf_price_gaps = None
     _bf_benchmark_gaps = None
     try:
-        _bf_df = brinson_fachler_period(inception, end_date, account_id=_acct_id)
-        _bhb_top = build_bf_cross_reference(_bf_df) or None
-        _bf_price_gaps = _bf_df.attrs.get("price_gaps")
-        _bf_benchmark_gaps = _bf_df.attrs.get("benchmark_gaps")
+        if _years is None:
+            _bf_df = brinson_fachler_period(inception, end_date, account_id=_acct_id)
+            _bhb_top = build_bf_cross_reference(_bf_df) or None
+            _bf_price_gaps = _bf_df.attrs.get("price_gaps")
+            _bf_benchmark_gaps = _bf_df.attrs.get("benchmark_gaps")
     except Exception:
         # The regression and its reading stand without it.
         logging.exception("the Brinson-Fachler cross-reference failed")
@@ -182,7 +203,14 @@ with col:
     # What the table means, then the alpha's estimate and interval. The report's first
     # paragraph lists the table's figures again, and the page does not repeat it.
     st.write(interpret_benchmark_attribution(result))
-    for sentence in build_benchmark_prose(result, bhb_top_selection=_bhb_top)[1:]:
+    _sentences = build_benchmark_prose(result, bhb_top_selection=_bhb_top)[1:]
+    if _years:
+        # The report's closing note tells two spans apart; here both pages open on one.
+        _sentences[-1] = (
+            "Note: Stage 2 on the Performance page is the whole gap between the portfolio and "
+            "this benchmark. The intercept is what is left of it once the style tilts are taken "
+            "out, so the two differ over the same window.")
+    for sentence in _sentences:
         st.write(sentence)
 
     st.divider()
@@ -212,7 +240,7 @@ with col:
             "where SE_bps = HAC standard error of the intercept × 252 × 10,000. "
             "HAC SEs are authoritative: they correct for daily return autocorrelation. "
             "The CI applies to alpha only, not to factor betas. "
-            f"A wide CI reflects the sample: {result['T']} trading days is short for judging "
+            f"A wide CI reflects the sample: {result['T']:,} trading days is short for judging "
             "a risk-adjusted return."
         )
         st.caption(

@@ -10,6 +10,9 @@ exactly, so this module plants one (2026-06-01) inside all three windows: the mo
 recent reportable quarter (Q2 2026, frozen today 2026-07-21) and since inception. Each
 figure is checked against tests/first_principles.py, which values the book from the
 ledger and never calls src.holdings or src.returns.
+
+Rendered without the demo's simulated years, because the reference values the ledger alone.
+The same deposit is planted under them in tests/render/test_five_year_pages.py.
 """
 from __future__ import annotations
 
@@ -23,13 +26,13 @@ from streamlit.testing.v1 import AppTest
 
 from tests import first_principles as fp
 
-pytestmark = pytest.mark.usefixtures("frozen_book_module")
+pytestmark = pytest.mark.usefixtures("frozen_book_module", "ledger_alone_module")
 
 DEPOSIT = ("2026-06-01", "VOO", 300.0)
 
 
 @pytest.fixture(scope="module")
-def rendered(frozen_book_module):
+def rendered(frozen_book_module, ledger_alone_module):
     """(page, book): page 2 rendered on the frozen book plus one deposit, and the
     independent reference over the same book. st.cache_data is cleared on both sides:
     the page's loaders are keyed on their arguments, not on the DB behind them."""

@@ -85,9 +85,16 @@ def test_the_risk_free_rate_is_not_called_the_current_cash_yield(performance):
 
 
 def test_the_one_year_note_says_what_the_windows_share(performance):
-    text = " ".join(_texts(performance))
-    assert "once the portfolio crosses 18 months" not in text
-    assert "The 1 Year window is the last 12 of the " in text
+    """On a history of less than two years, as the ledger alone is. The demo's, with its
+    simulated years, shares too little with its last twelve months to need a note."""
+    from streamlit.testing.v1 import AppTest
+    from tests.conftest import ledger_alone
+    whole = " ".join(_texts(performance))
+    assert "once the portfolio crosses 18 months" not in whole
+    assert "The 1 Year window is the last 12 of the " not in whole
+    with ledger_alone():
+        at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=600).run()
+        assert "The 1 Year window is the last 12 of the " in " ".join(_texts(at))
 
 
 @pytest.mark.parametrize("si_days, expected", [

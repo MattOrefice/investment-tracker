@@ -866,13 +866,14 @@ def _imports(path: Path) -> "set[str]":
     return out
 
 
-def test_nothing_in_src_imports_the_backtest_so_the_quarterly_pdf_cannot_reach_it():
-    """The page is the engine's only reader: no module in src/, the report and the PDF
-    among them, imports it, and no template names it."""
+def test_no_report_imports_the_backtest_so_the_quarterly_pdf_cannot_reach_it():
+    """The page and the demo's simulated years, which run its rules on daily prices, are the
+    engine's only readers. No report or PDF module imports either
+    (tests/test_simulated_history.py holds the second), and no template names it."""
     readers = [p.relative_to(ROOT).as_posix() for p in (ROOT / "src").rglob("*.py")
                if p.name != "policy_backtest.py"
                and "src.policy_backtest" in _imports(p)]
-    assert readers == []
+    assert readers == ["src/simulated_history.py"]
     for p in (ROOT / "templates").rglob("*"):
         if p.is_file():
             text = p.read_text(encoding="utf-8", errors="ignore")

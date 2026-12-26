@@ -22,11 +22,15 @@ def page(frozen_book_module) -> AppTest:
 
 @pytest.fixture(scope="module")
 def tilts(frozen_book_module) -> dict:
+    """The regressions over the page's own span: from the start of the portfolio's history,
+    simulated years included where the book has them."""
     from src.asof import today_et
     from src.factors import run_intl_tilt_regressions
-    from src.holdings import get_inception_date, get_portfolio_account_id
-    return run_intl_tilt_regressions(
-        get_inception_date(account_id=get_portfolio_account_id()), today_et().isoformat())
+    from src.holdings import get_portfolio_account_id
+    from src.simulated_history import portfolio_history
+    today = today_et().isoformat()
+    start = portfolio_history(today, account_id=get_portfolio_account_id()).start
+    return run_intl_tilt_regressions(start, today)
 
 
 def test_the_summary_holds_every_equity_regression(page, tilts):

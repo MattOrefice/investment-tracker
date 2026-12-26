@@ -11,6 +11,7 @@ st.set_page_config(page_title="Performance & Attribution", layout="wide")
 
 from src.coverage import unpriced_held_marker, unresolved_marker
 from src.asof import (
+    as_of_banner,
     as_of_banner_with_inception,
     today_et,
     format_long_date,
@@ -48,9 +49,11 @@ from src.holdings import (
     spaxx_modeled_income,
 )
 from src import risk_free
+from src.linked_attribution import attribution_pieces, linked_brinson, linked_design
 from src.performance import (
     MIN_TRADING_DAYS,
     compute_risk_metrics,
+    deepest_fall,
     one_year_overlap_note,
     trading_days_in_window,
     window_bounds,
@@ -61,9 +64,12 @@ from src.reports import _drift_status as report_drift_status
 from src.reports import generate_quarterly_report_bytes
 from src.sleeve_config import international_sleeves
 from src.tax_lots import open_lot_cost_basis
-from src.returns import clamped_period_bounds, period_bounds, period_return, period_window_predates_inception, twr_index
+from src.returns import (annualize, calendar_years, clamped_period_bounds, period_bounds,
+                         period_return, period_window_predates_inception, twr_index)
 from src.positioning import get_effective_duration, live_duration_sources
 from src.rebalance import compute_drift
+from src.simulated_history import (POLICY_SET, disclosure, unavailable_note,
+                                   years_or_reason)
 from src.ui_helpers import (demo_portfolio_phrase, figures_right, jump_links, render_footer,
                             render_page_header, require_portfolio_account)
 render_page_header()
@@ -77,17 +83,35 @@ _6040_full = f"{_6040} ({naive_60_40_legs()})"
 # portfolio account resolves (#510).
 _PORTFOLIO_ACCT = require_portfolio_account("Performance")
 _ACCT_ID        = _PORTFOLIO_ACCT["account_id"]
-INCEPTION    = get_inception_date(account_id=_ACCT_ID)
+INCEPTION    = get_inception_date(account_id=_ACCT_ID)      # the ledger's first trade
 TODAY        = today_et().isoformat()   # New York's date, as every rendered date is (#443)
-PERIODS      = ["1M", "3M", "YTD", "1Y", "SI"]
-PERIOD_LABEL = {"1M": "1 Month", "3M": "3 Months", "YTD": "YTD",
-                "1Y": "1 Year", "SI": "Since Inception"}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _load_years(inception: str):
+    return years_or_reason(inception)
+
+
+# The public demo's history starts with its simulated years, and everything on this page is
+# measured over it unless a line says otherwise (decided by the owner on December 25, 2026).
+# The personal book's starts with its ledger.
+_YEARS, _WHY_NO_YEARS = _load_years(INCEPTION)
+START  = INCEPTION if _YEARS is None else _YEARS.base
+PERIODS      = ["1M", "3M", "YTD", "1Y", *(["3Y"] if _YEARS else []), "SI"]
+PERIOD_LABEL = {"1M": "1 Month", "3M": "3 Months", "YTD": "YTD", "1Y": "1 Year",
+                "3Y": "3 Years",
+                "SI": f"Since {_YEARS.since}" if _YEARS else "Since Inception"}
+# The windows longer than a year, whose returns are given per year. The personal book has
+# none yet, and its since-inception return is cumulative.
+YEARLY       = {"3Y", "SI"} if _YEARS else set()
+_A_YEAR      = " a year" if _YEARS else ""
 # Row labels for the returns table only, where naming the inception date next to
 # the SI figure saves the reader deriving it from the day count. Kept separate
 # from PERIOD_LABEL, which also supplies the attribution window selector and the
 # BF prose — a dated label reads as noise in a radio option and mid-sentence.
-RETURNS_ROW_LABEL = {**PERIOD_LABEL,
-                     "SI": f"Since Inception (from {format_long_date(INCEPTION)})"}
+RETURNS_ROW_LABEL = {**PERIOD_LABEL, **(
+    {p: f"{PERIOD_LABEL[p]} (annualized)" for p in YEARLY} or
+    {"SI": f"Since Inception (from {format_long_date(INCEPTION)})"})}
 
 # Increment when a bug fix changes what get_portfolio_value_series returns so
 # that Streamlit's @st.cache_data (keyed on function args) invalidates the old
@@ -138,8 +162,8 @@ def _load_benchmarks(start_val: float, end: str):
     # at the requested end, and the page shows every series only through C, so
     # judging it at the calendar reported a gap in data the page never displays
     # (offline, or with a cache more than five days behind). #338's precedent.
-    sp_raw = get_sp500_series(INCEPTION, end)
-    bl_raw = get_custom_blended_series(INCEPTION, end)
+    sp_raw = get_sp500_series(START, end)
+    bl_raw = get_custom_blended_series(START, end)
     sp_gaps = sp_raw.attrs.get("benchmark_gaps", [])
     bl_gaps = bl_raw.attrs.get("benchmark_gaps", [])
     sp = sp_raw * start_val
@@ -150,7 +174,7 @@ def _load_benchmarks(start_val: float, end: str):
 @st.cache_data(ttl=3600, show_spinner=False)
 def _load_naive_benchmark(start_val: float, end: str, kind: str = "60_40"):
     # Through the settled frontier, not today (#343): see _load_benchmarks.
-    naive_raw  = get_naive_series(kind, INCEPTION, end)
+    naive_raw  = get_naive_series(kind, START, end)
     naive_gaps = naive_raw.attrs.get("benchmark_gaps", [])
     naive = naive_raw * start_val
     return naive, naive_gaps
@@ -180,6 +204,13 @@ def _load_attribution(period_key: str, anchor_end: str, account_id: int):
     # computed ZERO rows and the section rendered nothing, with no reason given.
     start, end, _clamped = clamped_period_bounds(period_key, anchor_end, INCEPTION)
     return brinson_fachler_period(start, end, account_id=account_id)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _load_pieces(start: str, end: str, account_id: int, flow_days: "tuple[str, ...]"):
+    """The pieces a window longer than a year is attributed from (linked_attribution)."""
+    return attribution_pieces(start, end, account_id=account_id, years=_YEARS,
+                              flow_days=list(flow_days))
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -281,15 +312,24 @@ with col:
     # unaffected.
     _C    = last_settled_price_date(INCEPTION, TODAY)
     _C_ts = pd.Timestamp(_C)
-    # Portfolio age, measured to C rather than today for the same reason the
+    # The history's age, measured to C rather than today for the same reason the
     # returns are: the settled frontier is the last date the figures describe.
-    si_days = (_C_ts - pd.Timestamp(INCEPTION)).days
+    si_days = (_C_ts - pd.Timestamp(START)).days
     # _sw_cov comes from _load_drift; page 2 asserts below that all three of its
     # producers name the same unresolved set, so any of them answers for the banner.
-    _asof_slot.caption(as_of_banner_with_inception(
-        INCEPTION, si_days, coverage=_load_drift()[2]))
+    _asof_slot.caption(
+        as_of_banner_with_inception(INCEPTION, si_days, coverage=_load_drift()[2])
+        if _YEARS is None else
+        f"{as_of_banner(coverage=_load_drift()[2])}\n\n{disclosure(_YEARS)}")
+    if _WHY_NO_YEARS:
+        st.warning(unavailable_note(INCEPTION, _WHY_NO_YEARS))
     pv = pv[pv.index <= _C_ts]
     cf = cf[cf.index <= _C_ts]
+    # The ledger's own series, for the one row that covers it alone, and then the history
+    # everything else reads: the simulated years in front of it.
+    _ledger_pv, _ledger_cf = pv, cf
+    if _YEARS is not None and not pv.empty and float(pv.max()) > 0:
+        pv, cf = _YEARS.in_front_of(pv, cf)
 
     # ── Generate Report expander ──────────────────────────────────────────
     with st.expander("Generate Quarterly Report", expanded=False):
@@ -411,8 +451,9 @@ with col:
         )
         st.stop()
     with _links_slot:            # every section below renders from here on
-        jump_links("Since Inception", "Period Returns", "Risk-Adjusted Metrics",
-                   "Cumulative Return Since Inception", "Two-Stage Attribution",
+        jump_links(PERIOD_LABEL["SI"], "Period Returns",
+                   *(["Calendar Years"] if _YEARS else []), "Risk-Adjusted Metrics",
+                   f"Cumulative Return {PERIOD_LABEL['SI']}", "Two-Stage Attribution",
                    "Drift Analysis", "Fixed Income Effective Duration")
 
     with st.spinner("Loading benchmark data…"):
@@ -441,10 +482,18 @@ with col:
                        for _s in international_sleeves())
                    + _require_saa_weight(_saa_sleeves, "Emerging Markets"))
 
-    # Key scalars (Since Inception). Period to the settled frontier C, not today.
-    port_si     = period_return("daily", pv, cf, "SI")
-    sp500_si    = float(sp.iloc[-1] / sp.iloc[0] - 1)
-    blended_si  = float(bl.iloc[-1] / bl.iloc[0] - 1)
+    def _per_year(cumulative: float, period: str) -> float:
+        """A window's return as the page gives it: per year for one longer than a year,
+        over the days the history has of it."""
+        if period not in YEARLY:
+            return cumulative
+        first, last, _short = clamped_period_bounds(period, _C, START)
+        return annualize(cumulative, (date.fromisoformat(last) - date.fromisoformat(first)).days)
+
+    # Key scalars (the whole history). Period to the settled frontier C, not today.
+    port_si     = _per_year(period_return("daily", pv, cf, "SI"), "SI")
+    sp500_si    = _per_year(float(sp.iloc[-1] / sp.iloc[0] - 1), "SI")
+    blended_si  = _per_year(float(bl.iloc[-1] / bl.iloc[0] - 1), "SI")
     alpha_sp    = port_si - sp500_si
     alpha_bl    = port_si - blended_si
     ytd_return  = period_return("daily", pv, cf, "YTD")
@@ -499,10 +548,11 @@ with col:
     _sum_twr   = _series(f"{port_si*100:.1f}%")
     st.markdown(
         f"**{_sum_value}** current value &nbsp;·&nbsp; "
-        f"**{si_days}**-day inception period &nbsp;·&nbsp; "
-        f"**{_sum_twr}** cumulative TWR &nbsp;·&nbsp; "
-        f"**{_series(_bps(alpha_bl))}** vs blended &nbsp;·&nbsp; "
-        f"**{_series(_bps(alpha_sp))}** vs S&P 500",
+        + (f"**{_sum_twr}** a year since {_YEARS.since} &nbsp;·&nbsp; " if _YEARS else
+           f"**{si_days}**-day inception period &nbsp;·&nbsp; "
+           f"**{_sum_twr}** cumulative TWR &nbsp;·&nbsp; ")
+        + f"**{_series(_bps(alpha_bl))}**{_A_YEAR} vs blended &nbsp;·&nbsp; "
+        f"**{_series(_bps(alpha_sp))}**{_A_YEAR} vs S&P 500",
         unsafe_allow_html=False,
     )
 
@@ -513,7 +563,103 @@ with col:
     st.divider()
 
     # ──────────────────────────────────────────────────────────────────────
-    # Section 1a — Quarterly snapshot (most recently completed quarter)
+    # Section 1a — The whole history's headline metrics
+    # ──────────────────────────────────────────────────────────────────────
+    st.markdown(f"### {PERIOD_LABEL['SI']}")
+    st.caption(
+        f"Scope: {demo_portfolio_phrase(_YEARS.since if _YEARS else None)}." if IS_DEMO else
+        f"Scope: **{_PORTFOLIO_ACCT['display_name']}**, the self-directed taxable "
+        "book (the traded ledger). Retirement and externally-managed accounts are "
+        "not included; the Household View covers the whole household."
+    )
+    m1, m2, m3, m4 = st.columns(4)
+
+    # No deltas, as in the quarter row. The value and YTD tiles carried the portfolio's
+    # since-inception return as a delta, with a green arrow that read as a comparison;
+    # that figure leads the summary line above. The benchmark returns are captions.
+    if _YEARS:
+        m1.metric("Annualized return", _series(_pct(port_si, 1)))
+        m1.caption("Time-weighted")
+    else:
+        m1.metric(f"{_PORTFOLIO_ACCT['display_name']} value", _tile(f"${current_mv:,.0f}"))
+    # The section's heading says since when; repeated here, a phone cut it off.
+    _a_year = ", a year" if _YEARS else ""       # on the label: a tile cut off "-317 bps a year"
+    m2.metric(f"vs. S&P 500{_a_year}", _series(_bps(alpha_sp)))
+    m2.caption(f"S&P 500 since {_YEARS.since}: {_pct(sp500_si, 1)} a year" if _YEARS else
+               f"S&P 500 since inception: {_pct(sp500_si)}")
+    m3.metric(f"vs. Custom Blended{_a_year}", _series(_bps(alpha_bl)))
+    m3.caption(f"Blended since {_YEARS.since}: {_pct(blended_si, 1)} a year" if _YEARS else
+               f"Blended since inception: {_pct(blended_si)}")
+    m4.metric(f"YTD return ({TODAY[:4]})",    _series(_pct(ytd_return)))
+
+    st.caption(
+        f"The gap to the S&P 500 reflects intentional diversification: "
+        f"{_non_eq_pct*100:.0f}% of the SAA is non-equity ({_non_eq_names}), and "
+        f"{_non_us_eq*100:.0f}% is non-US equity. The Custom Blended benchmark, a "
+        "target-weighted basket of cap-weighted indices in the same SAA, is the more meaningful "
+        "benchmark for separating implementation alpha from SAA-design effects. "
+        f"It is {blended_rule_note()}."
+    )
+
+    # ── Reconciliation note ────────────────────────────────────────────────
+    # What the lots still held in this account cost, sales relieving the oldest lots
+    # first: the Tax Lots page's method, not a second copy. The old query summed every
+    # buy in every account and never subtracted a sale (#357); on the demo book that
+    # kept the VEA shares sold in the Phase 39 restructure ($130.61) in the cost basis.
+    _cost_basis    = open_lot_cost_basis(account_id=_ACCT_ID, as_of=TODAY)
+    _series_start  = float(pv.iloc[0])
+    if _cost_basis > 0 and _series_start > 0:
+        # Current value = cost basis + unrealized G/L on the lots + the SPAXX income
+        # the valuation models above its $1.00 NAV + the dividend income line (#369).
+        # The unrealized figure is therefore the Tax Lots page's, and the two pages'
+        # values differ by the SPAXX and dividend income lines alone.
+        _spaxx_income = spaxx_modeled_income(TODAY)
+        _div_income  = round(dividend_income(TODAY), 2) + 0.0
+        _unrealized  = current_mv - _cost_basis - _spaxx_income - _div_income
+        _raw_from_q  = f"Q{(RAW_CLOSE_RULE_FROM.month - 1) // 3 + 1} {RAW_CLOSE_RULE_FROM.year}"
+        # The absolute return is the since-inception TWR, not current_val / pv[0] − 1.
+        # Phase 11 set its denominator to pv.iloc[0] so that it would equal the TWR by
+        # construction (docs/phase_11_diagnostic.md §2.1; README: "TWR equals absolute
+        # return for the lump-sum case"). A value ratio keeps that identity only while
+        # nothing is deposited: on the owner's book it read 107.6% beside a 3.2% TWR,
+        # the new money counted as return (#349).
+        # The account's own return, from its first trade: the simulated years are not in it.
+        _account_si  = period_return("daily", _ledger_pv, _ledger_cf, "SI")
+        _abs_ret_pct = _series(f"{_account_si * 100:.1f}%")
+        _twr_pct     = _series(f"{_account_si * 100:.1f}%")
+        def _signed(v: float) -> str:
+            return f"{'-' if v < 0 else '+'}\\${abs(v):,.2f}"
+
+        # A table, one line per term. It was one sentence of five amounts, each with its
+        # definition in brackets, and a gain read "+ +".
+        with st.expander("Reconciliation: cost basis to current value", expanded=False):
+            st.markdown(
+                "| | Amount |\n|:--|--:|\n"
+                f"| Cost basis of the lots still held, reinvested dividends included | "
+                f"\\${_cost_basis:,.2f} |\n"
+                f"| Unrealized gain or loss on those lots | {_signed(_unrealized)} |\n"
+                f"| Money-market income on SPAXX | {_signed(_spaxx_income)} |\n"
+                f"| Dividend income no lot has been bought with | {_signed(_div_income)} |\n"
+                f"| **Current value** | **\\${current_mv:,.2f}** |"
+            )
+            st.caption(
+                "The first two lines are the Tax Lots page's, where a sale relieves the "
+                "oldest lots first. The ledger records SPAXX at its \\$1.00 NAV, so its income "
+                "is modeled at BIL's total return. A dividend counts from its ex-date, at its "
+                "amount until the lot it buys, or in SPAXX where none does. The current value "
+                "is every share at the latest close plus that income. "
+                + (f"The account's returns since {format_long_date(INCEPTION)}" if _YEARS else
+                   "Returns")
+                + f", absolute ({_abs_ret_pct}) and cumulative TWR ({_twr_pct}), come from "
+                "the value series that ends at this current value. Quarters locked before "
+                f"{_raw_from_q} keep the adjusted-level figures they were locked with."
+            )
+    # ── End reconciliation note ────────────────────────────────────────────
+
+    st.divider()
+
+    # ──────────────────────────────────────────────────────────────────────
+    # Section 1b — Quarterly snapshot (most recently completed quarter)
     # ──────────────────────────────────────────────────────────────────────
     _q_rep = most_recent_reportable_quarter(INCEPTION, date.fromisoformat(TODAY))
     if _q_rep is None:
@@ -551,98 +697,14 @@ with col:
     st.divider()
 
     # ──────────────────────────────────────────────────────────────────────
-    # Section 1b — Since inception headline metrics
-    # ──────────────────────────────────────────────────────────────────────
-    st.markdown("### Since Inception")
-    st.caption(
-        f"Scope: {demo_portfolio_phrase()}." if IS_DEMO else
-        f"Scope: **{_PORTFOLIO_ACCT['display_name']}**, the self-directed taxable "
-        "book (the traded ledger). Retirement and externally-managed accounts are "
-        "not included; the Household View covers the whole household."
-    )
-    m1, m2, m3, m4 = st.columns(4)
-
-    # No deltas, as in the quarter row. The value and YTD tiles carried the portfolio's
-    # since-inception return as a delta, with a green arrow that read as a comparison;
-    # that figure leads the summary line above. The benchmark returns are captions.
-    m1.metric(f"{_PORTFOLIO_ACCT['display_name']} value", _tile(f"${current_mv:,.0f}"))
-    # The section's heading says since when; repeated here, a phone cut it off.
-    m2.metric("vs. S&P 500", _series(_bps(alpha_sp)))
-    m2.caption(f"S&P 500 since inception: {_pct(sp500_si)}")
-    m3.metric("vs. Custom Blended", _series(_bps(alpha_bl)))
-    m3.caption(f"Blended since inception: {_pct(blended_si)}")
-    m4.metric(f"YTD return ({TODAY[:4]})",    _series(_pct(ytd_return)))
-
-    st.caption(
-        f"The gap to the S&P 500 reflects intentional diversification: "
-        f"{_non_eq_pct*100:.0f}% of the SAA is non-equity ({_non_eq_names}), and "
-        f"{_non_us_eq*100:.0f}% is non-US equity. The Custom Blended benchmark, a "
-        "target-weighted basket of cap-weighted indices in the same SAA, is the more meaningful "
-        "benchmark for separating implementation alpha from SAA-design effects. "
-        f"It is {blended_rule_note()}."
-    )
-
-    # ── Reconciliation note ────────────────────────────────────────────────
-    # What the lots still held in this account cost, sales relieving the oldest lots
-    # first: the Tax Lots page's method, not a second copy. The old query summed every
-    # buy in every account and never subtracted a sale (#357); on the demo book that
-    # kept the VEA shares sold in the Phase 39 restructure ($130.61) in the cost basis.
-    _cost_basis    = open_lot_cost_basis(account_id=_ACCT_ID, as_of=TODAY)
-    _series_start  = float(pv.iloc[0])
-    if _cost_basis > 0 and _series_start > 0:
-        # Current value = cost basis + unrealized G/L on the lots + the SPAXX income
-        # the valuation models above its $1.00 NAV + the dividend income line (#369).
-        # The unrealized figure is therefore the Tax Lots page's, and the two pages'
-        # values differ by the SPAXX and dividend income lines alone.
-        _spaxx_income = spaxx_modeled_income(TODAY)
-        _div_income  = round(dividend_income(TODAY), 2) + 0.0
-        _unrealized  = current_mv - _cost_basis - _spaxx_income - _div_income
-        _raw_from_q  = f"Q{(RAW_CLOSE_RULE_FROM.month - 1) // 3 + 1} {RAW_CLOSE_RULE_FROM.year}"
-        # The absolute return is the since-inception TWR, not current_val / pv[0] − 1.
-        # Phase 11 set its denominator to pv.iloc[0] so that it would equal the TWR by
-        # construction (docs/phase_11_diagnostic.md §2.1; README: "TWR equals absolute
-        # return for the lump-sum case"). A value ratio keeps that identity only while
-        # nothing is deposited: on the owner's book it read 107.6% beside a 3.2% TWR,
-        # the new money counted as return (#349).
-        _abs_ret_pct = _series(f"{port_si * 100:.1f}%")
-        _twr_pct     = _series(f"{port_si * 100:.1f}%")
-        def _signed(v: float) -> str:
-            return f"{'-' if v < 0 else '+'}\\${abs(v):,.2f}"
-
-        # A table, one line per term. It was one sentence of five amounts, each with its
-        # definition in brackets, and a gain read "+ +".
-        with st.expander("Reconciliation: cost basis to current value", expanded=False):
-            st.markdown(
-                "| | Amount |\n|:--|--:|\n"
-                f"| Cost basis of the lots still held, reinvested dividends included | "
-                f"\\${_cost_basis:,.2f} |\n"
-                f"| Unrealized gain or loss on those lots | {_signed(_unrealized)} |\n"
-                f"| Money-market income on SPAXX | {_signed(_spaxx_income)} |\n"
-                f"| Dividend income no lot has been bought with | {_signed(_div_income)} |\n"
-                f"| **Current value** | **\\${current_mv:,.2f}** |"
-            )
-            st.caption(
-                "The first two lines are the Tax Lots page's, where a sale relieves the "
-                "oldest lots first. The ledger records SPAXX at its \\$1.00 NAV, so its income "
-                "is modeled at BIL's total return. A dividend counts from its ex-date, at its "
-                "amount until the lot it buys, or in SPAXX where none does. The current value "
-                "is every share at the latest close plus that income. "
-                f"Returns, absolute ({_abs_ret_pct}) and cumulative TWR ({_twr_pct}), come from "
-                "the value series that ends at this current value. Quarters locked before "
-                f"{_raw_from_q} keep the adjusted-level figures they were locked with."
-            )
-    # ── End reconciliation note ────────────────────────────────────────────
-
-    st.divider()
-
-    # ──────────────────────────────────────────────────────────────────────
     # Section 2 — TWR method toggle + period returns table
     # ──────────────────────────────────────────────────────────────────────
     st.markdown("### Period Returns")
     st.caption(
-        "The 1-month, 3-month, and 1-year windows are the 30, 90, and 365 calendar days to "
-        "the latest close, not calendar months. Deposits and withdrawals are netted out at "
-        "the end of their day, so new money is never counted as return."
+        ("The 1-month, 3-month, 1-year, and 3-year windows are the 30, 90, 365, and 1,095 "
+         if _YEARS else "The 1-month, 3-month, and 1-year windows are the 30, 90, and 365 ")
+        + "calendar days to the latest close, not calendar months. Deposits and withdrawals "
+        "are netted out at the end of their day, so new money is never counted as return."
     )
 
     method = st.radio(
@@ -662,26 +724,16 @@ with col:
     method_key = "daily" if method == "Daily-linked" else "modified_dietz"
 
     def _benchmark_period_return(series: pd.Series, period: str) -> float:
-        """Compute the return of a normalized benchmark series over the period."""
-        last_ts  = series.index[-1]
-        last_date = last_ts.date() if hasattr(last_ts, "date") else last_ts
-        from datetime import date as _date, timedelta
-        if period == "SI":
-            start_ts = series.index[0]
-        elif period == "1Y":
-            start_ts = pd.Timestamp(last_date - timedelta(days=365))
-        elif period == "YTD":
-            start_ts = pd.Timestamp(_date(last_date.year, 1, 1))
-        elif period == "3M":
-            start_ts = pd.Timestamp(last_date - timedelta(days=90))
-        elif period == "1M":
-            start_ts = pd.Timestamp(last_date - timedelta(days=30))
-        else:
-            return 0.0
-        sliced = series[series.index >= start_ts]
+        """The return of a normalized benchmark series over the period: per year for a
+        window longer than one, as the portfolio's is."""
+        start, _end = period_bounds(period, series.index[-1].date(), series.index[0].date())
+        sliced = series[series.index >= pd.Timestamp(start)]
         if len(sliced) < 2:
             return 0.0
-        return float(sliced.iloc[-1] / sliced.iloc[0] - 1)
+        return _per_year(float(sliced.iloc[-1] / sliced.iloc[0] - 1), period)
+
+    def _portfolio_period_return(period: str, method: str = "daily") -> float:
+        return _per_year(period_return(method, pv, cf, period), period)
 
     # Build display dataframe. Suppress trailing-window rows (1M/3M/1Y) whose window
     # begins before inception: on a short-history portfolio they would otherwise clip
@@ -690,22 +742,41 @@ with col:
     # and SI (the portfolio's actual life) are always legitimate and always shown.
     # Mirrors the #31 quarterly empty-state. Demo (full history) suppresses nothing —
     # every window start is after inception. Same period_bounds / settled-frontier (C)
-    # logic and canonical INCEPTION (MIN trade_date) the returns themselves use.
+    # logic and first day (START) the returns themselves use.
     _EM = "—"
     _any_suppressed = False
     display = {}
     for p in PERIODS:
-        if period_window_predates_inception(p, _C, INCEPTION):
+        if period_window_predates_inception(p, _C, START):
             _any_suppressed = True
             display[RETURNS_ROW_LABEL[p]] = {
                 "Portfolio": _EM, "S&P 500": _EM, "Custom Blended": _EM,
                 "vs S&P 500": _EM, "vs Blended": _EM,
             }
             continue
-        pr = period_return(method_key, pv, cf, p)
+        pr = _portfolio_period_return(p, method_key)
         sr = _benchmark_period_return(sp, p)
         br = _benchmark_period_return(bl, p)
         display[RETURNS_ROW_LABEL[p]] = {
+            "Portfolio":       _series(_pct(pr)),
+            "S&P 500":         _pct(sr),
+            "Custom Blended":  _pct(br),
+            "vs S&P 500":      _series(_bps(pr - sr)),
+            "vs Blended":      _series(_bps(pr - br)),
+        }
+
+    if _YEARS:
+        # The paper portfolio on its own, over the days the quarterly reports' since-
+        # inception figures cover. The benchmarks read the same from any start (#383).
+        _own_days = (_C_ts - pd.Timestamp(INCEPTION)).days
+        _own_yearly = _own_days > 365
+
+        def _own(cumulative: float) -> float:
+            return annualize(cumulative, _own_days) if _own_yearly else cumulative
+
+        pr = _own(period_return(method_key, _ledger_pv, _ledger_cf, "SI"))
+        sr, br = (_own(float(x.iloc[-1] / x.loc[pd.Timestamp(INCEPTION)] - 1)) for x in (sp, bl))
+        display["Paper trades only" + (" (annualized)" if _own_yearly else "")] = {
             "Portfolio":       _series(_pct(pr)),
             "S&P 500":         _pct(sr),
             "Custom Blended":  _pct(br),
@@ -720,6 +791,11 @@ with col:
         **{"font-weight": "bold"},
     )
     st.dataframe(styled, height="content", width='stretch', column_config=figures_right(styled))
+    if _YEARS:
+        st.caption(
+            "Returns over more than a year are annualized. **Paper trades only** leaves out the "
+            "simulated years: it is the paper-trade portfolio from its first day, "
+            f"{format_long_date(INCEPTION)}, the span the quarterly reports measure.")
     if _any_suppressed:
         # Day count lives in the header banner, and the SI row names its own start
         # date — so this only has to explain the em-dashes.
@@ -729,6 +805,49 @@ with col:
         )
 
     st.divider()
+
+    # ──────────────────────────────────────────────────────────────────────
+    # Section 2a — Calendar years
+    # ──────────────────────────────────────────────────────────────────────
+    if _YEARS:
+        st.markdown("### Calendar Years")
+        _sixty_forty, _sixty_forty_gaps = _load_naive_benchmark(start_val, _C, "60_40")
+        _by_year = pd.DataFrame({
+            "Portfolio": calendar_years(twr_index(pv, cf)),
+            "Custom Blended": calendar_years(bl),
+            _6040: calendar_years(_sixty_forty),
+            "S&P 500": calendar_years(sp),
+        })
+        _first_day, _last_day = date.fromisoformat(_YEARS.first_day), date.fromisoformat(_C)
+
+        def _year_label(y: int) -> str:
+            if y == date.fromisoformat(START).year:
+                return f"{y} (from {_first_day.strftime('%B')})"
+            if y == _last_day.year and (_last_day.month, _last_day.day) < (12, 31):
+                return f"{y} (to {_last_day.strftime('%B')} {_last_day.day})"
+            return str(y)
+
+        def _by_year_row(r: pd.Series) -> dict:
+            return {"Portfolio": _series(_pct(r["Portfolio"], 1)),
+                    **{c: _pct(r[c], 1) for c in ("Custom Blended", _6040, "S&P 500")},
+                    "SAA design": _bps(r["Custom Blended"] - r[_6040]),
+                    "Implementation": _series(_bps(r["Portfolio"] - r["Custom Blended"]))}
+
+        _years_table = pd.DataFrame(
+            {_year_label(int(y)): _by_year_row(r) for y, r in _by_year.iterrows()}).T
+        _years_table.index.name = "Year"
+        _years_style = _years_table.style.set_properties(
+            subset=["SAA design", "Implementation"], **{"font-weight": "bold"})
+        st.dataframe(_years_style, height="content", width="stretch",
+                     column_config=figures_right(_years_style))
+        st.caption(
+            f"**SAA design** is the blended benchmark less {_6040}: what the policy's mix added. "
+            "**Implementation** is the portfolio less the blended benchmark: what its funds, and "
+            "their drift between rebalances, added to that. They are the two stages of the "
+            "attribution below, a year at a time.")
+        if _sixty_forty_gaps:
+            st.warning(benchmark_gap_notice(_sixty_forty_gaps))
+        st.divider()
 
     # ──────────────────────────────────────────────────────────────────────
     # Section 2b — Risk-adjusted metrics
@@ -796,7 +915,7 @@ with col:
         except risk_free.RiskFreeUnavailable:
             return None
 
-    _rf_by_window = {w: _rf_for(w) for w in ("SI", "1Y", "YTD", "3M", "1M")}
+    _rf_by_window = {w: _rf_for(w) for w in PERIODS}
 
     # With the value series withheld (#643) the portfolio row is not shown, and the
     # benchmark is measured on its own series in the portfolio's place, so its row and
@@ -809,22 +928,8 @@ with col:
                                     rf_annual=_r.annual if _r else float("nan"),
                                     window=window, cashflows=_cf_m)
 
-    _m_si  = _metrics("SI")
-    _m_1y  = _metrics("1Y")
-    _m_ytd = _metrics("YTD")
-    _m_3m  = _metrics("3M")
-    _m_1m  = _metrics("1M")
-
-    _RISK_WINDOW_LABELS = ["1 Month", "3 Months", "YTD", "1 Year", "Since Inception"]
-    _RISK_WINDOW_MAP = {
-        "1 Month":         _m_1m,
-        "3 Months":        _m_3m,
-        "YTD":             _m_ytd,
-        "1 Year":          _m_1y,
-        "Since Inception": _m_si,
-    }
-    _RISK_WINDOW_CODES = {"1 Month": "1M", "3 Months": "3M", "YTD": "YTD",
-                          "1 Year": "1Y", "Since Inception": "SI"}
+    _metrics_by_window = {w: _metrics(w) for w in PERIODS}
+    _RISK_WINDOW_CODES = {PERIOD_LABEL[w]: w for w in PERIODS}
 
     def _fmt_ratio(v) -> str:
         return f"{v:.2f}" if v == v else "—"
@@ -832,15 +937,15 @@ with col:
     def _fmt_pct(v) -> str:
         return f"{v:.1f}%" if v == v else "—"
 
-    if _m_si:
+    if _metrics_by_window["SI"]:
         _window_label = st.radio(
             "Window",
-            _RISK_WINDOW_LABELS,
-            index=4,
+            list(_RISK_WINDOW_CODES),
+            index=len(_RISK_WINDOW_CODES) - 1,
             horizontal=True,
             key="risk_metrics_window",
         )
-        _m = _RISK_WINDOW_MAP.get(_window_label) or {}
+        _m = _metrics_by_window.get(_RISK_WINDOW_CODES.get(_window_label)) or {}
 
         if not _m:
             # The floor and this window's own count, from the function that applies
@@ -876,6 +981,15 @@ with col:
             _b6.metric("CVaR (95%)",     _fmt_pct(_m["bench_cvar_95_pct"]))
             if _risk_bm_gaps:
                 st.warning(benchmark_gap_notice(_risk_bm_gaps))
+            if _RISK_WINDOW_CODES[_window_label] in YEARLY and not _SERIES_GAP:
+                _fall = deepest_fall(pv, _bl_for_metrics,
+                                     _RISK_WINDOW_CODES[_window_label], cf)
+                if _fall:
+                    st.caption(
+                        f"The portfolio's deepest fall ran from its high on "
+                        f"{format_long_date(_fall.high.date())} to {format_long_date(_fall.low.date())}"
+                        + (f" and was recovered on {format_long_date(_fall.back.date())}."
+                           if _fall.back is not None else " and is not yet recovered."))
 
             _rf_sel = _rf_by_window[_RISK_WINDOW_CODES[_window_label]]
             if _rf_sel is not None:
@@ -935,7 +1049,7 @@ with col:
     # ──────────────────────────────────────────────────────────────────────
     # Section 3 — Cumulative return chart
     # ──────────────────────────────────────────────────────────────────────
-    st.markdown("### Cumulative Return Since Inception")
+    st.markdown(f"### Cumulative Return {PERIOD_LABEL['SI']}")
 
     # Normalize all series to start at 1.0 for return comparison. The portfolio's is
     # its TWR growth of $1, not pv / pv[0]: the benchmarks carry no flows, but pv
@@ -985,7 +1099,31 @@ with col:
                    dtick=10, ticksuffix="%"),
         xaxis=dict(gridcolor="#E8E8E8"),
     )
+    if _YEARS:
+        # What the reader is looking at, on the chart itself: where the simulated years end,
+        # and the day the policy was set. The labels are short enough for a phone, and stand
+        # apart because the two dates are close.
+        fig.add_vrect(x0=_YEARS.base, x1=_YEARS.joins, fillcolor="#5B7FA6", opacity=0.09,
+                      line_width=0, layer="below")
+        for _day, _text, _at, _side in (
+                (_YEARS.joins, "Simulated", 0.99, "right"),
+                (_YEARS.joins, "Paper trades", 0.99, "left"),
+                (POLICY_SET.isoformat(), "Policy set", 0.02, "right")):
+            if _text != "Simulated":
+                fig.add_shape(type="line", x0=_day, x1=_day, xref="x", y0=0, y1=1, yref="paper",
+                              line=dict(color="#777777", width=1, dash="dot"))
+            if _day <= _C:
+                fig.add_annotation(x=_day, xref="x", y=_at, yref="paper", text=_text,
+                                   showarrow=False, xanchor=_side, xshift=4 if _side == "left" else -4,
+                                   yanchor="top" if _at > 0.5 else "bottom",
+                                   font=dict(size=10, color="#555555"))
     st.plotly_chart(fig, width='stretch')
+    if _YEARS:
+        st.caption(
+            f"The shaded years are simulated. The first line marks {format_long_date(_YEARS.joins)}, "
+            f"where the paper-trade portfolio takes over, and the second {format_long_date(POLICY_SET)}, "
+            "when the policy took its present form: everything to its left was known when the policy "
+            "was written.")
 
     st.divider()
 
@@ -1002,13 +1140,19 @@ with col:
     bf_period = st.radio(
         "Attribution period",
         PERIODS,
-        index=PERIODS.index("3M"),
+        index=PERIODS.index("SI" if _YEARS else "3M"),
         format_func=lambda p: PERIOD_LABEL[p],
         horizontal=True,
         key="bf_period",
-        help=f"PDF quarterly report uses the most recent completed quarter {_rep_q_phrase}. "
-             "Select SI to compare since-inception active return.",
+        help=f"PDF quarterly report uses the most recent completed quarter {_rep_q_phrase}."
+             + ("" if _YEARS else " Select SI to compare since-inception active return."),
     )
+    # A window longer than a year, or one reaching into the simulated years, is attributed
+    # piece by piece and linked (src/linked_attribution.py); any other as the quarterly
+    # report is, from the weights at its start.
+    _linked = _YEARS is not None and (
+        bf_period in YEARLY or period_bounds(bf_period, _C, START)[0] < INCEPTION)
+    _bps_unit = "bps a year" if bf_period in YEARLY else "bps"
 
     _NAIVE_OPTIONS = {
         _6040_full: "60_40",
@@ -1066,13 +1210,21 @@ with col:
                else f"The SAA blend is {blended_rule_note()}.\n")
             + "- **Stage 2, implementation:** the portfolio's return less the SAA blend's. "
             "Brinson-Fachler splits it in two. The **allocation effect** is being over or under a "
-            "sleeve's target, mainly through drift, since the portfolio is not rebalanced within "
-            "a quarter. The **selection effect** is a sleeve's funds against its benchmark, and "
+            "sleeve's target, mainly through drift"
+            + (" between rebalances" if _YEARS else
+               ", since the portfolio is not rebalanced within a quarter")
+            + ". The **selection effect** is a sleeve's funds against its benchmark, and "
             "is not zero for an index fund whose index is not the benchmark's, as with VTV "
             "against IWD.\n"
-            "- **Precision:** Brinson-Fachler holds the weights at the window's start for the "
-            "whole window, so it is most precise over about a quarter and less so over YTD, 1Y, "
-            "and SI, as the actual weights drift.\n\n"
+            + (f"- **Precision:** over three years, and since {_YEARS.since}, Brinson-Fachler is "
+               "run on each quarter and on each stretch between rebalances, and the effects are "
+               "linked by Carino's method, so they sum to the active return. Over a year or less "
+               "it holds the weights at the window's start, and is most precise over about a "
+               "quarter.\n\n"
+               if _YEARS else
+               "- **Precision:** Brinson-Fachler holds the weights at the window's start for the "
+               "whole window, so it is most precise over about a quarter and less so over YTD, "
+               "1Y, and SI, as the actual weights drift.\n\n") +
             "The Factor Profile page reads the same tilts another way, as factor loadings."
         )
 
@@ -1082,17 +1234,25 @@ with col:
     # the displayed active return matches the 1M/3M numbers shown elsewhere — no
     # forward-filled / partial-intraday tail in any window endpoint.
     with st.spinner("Computing attribution…"):
-        bf_df = _load_attribution(bf_period, _C, _ACCT_ID)
+        if _linked:
+            _pieces = _load_pieces(*clamped_period_bounds(bf_period, _C, START)[:2], _ACCT_ID,
+                                   tuple(d.date().isoformat() for d, a in cf.items() if a))
+            _over_years = None if bf_period in YEARLY else 1.0
+            bf_df = (linked_brinson(_pieces, _over_years) if _pieces.pieces
+                     else pd.DataFrame())
+        else:
+            bf_df = _load_attribution(bf_period, _C, _ACCT_ID)
 
     # State the window actually used when it is not the one selected (#334), the
     # shape of the percentile-window captions (#246): derived from the same clamp the
     # computation used, so the disclosure cannot disagree with the figures.
-    _bf_start, _bf_end, _bf_clamped = clamped_period_bounds(bf_period, _C, INCEPTION)
+    _bf_from = START if _linked else INCEPTION
+    _bf_start, _bf_end, _bf_clamped = clamped_period_bounds(bf_period, _C, _bf_from)
     if _bf_clamped:
         st.info(
-            f"**Attribution from inception, {format_long_date(INCEPTION)}**, because the "
+            f"**Attribution from inception, {format_long_date(_bf_from)}**, because the "
             f"selected {PERIOD_LABEL[bf_period]} window would start "
-            f"{format_long_date(period_bounds(bf_period, _C, INCEPTION)[0])}, before the "
+            f"{format_long_date(period_bounds(bf_period, _C, _bf_from)[0])}, before the "
             "portfolio existed. The figures below cover inception to "
             f"{format_long_date(_bf_end)}."
         )
@@ -1109,8 +1269,9 @@ with col:
         # series values the book, every share at its close and each dividend as income
         # from its ex-date (#369).
         # _r_b_bf, the SAA blend, is Stage 1 and 2's benchmark side (_r_b_ps below).
-        _r_p_bf  = float((bf_df["w_p"] * bf_df["r_p"]).sum())
-        _r_b_bf  = float((bf_df["w_b"] * bf_df["r_b"]).sum())
+        # A linked window's effects are measured against the blended series itself, so there
+        # is no held basket to tell apart from it.
+        _r_b_bf  = None if _linked else float((bf_df["w_b"] * bf_df["r_b"]).sum())
         # Price-series returns (total return incl. dividends; drives Stage 1/2 tiles).
         # The PORTFOLIO side is the book's own daily-linked TWR over the window, not
         # _benchmark_period_return: that is an end-over-start value ratio, right for a
@@ -1118,7 +1279,7 @@ with col:
         # series that steps up on every deposit. On a book with one deposit in the
         # window it reported the new money as return: Stage 2 read +10295 bps beside
         # a 3.16% SI TWR (#349). Same slicing as the returns table's period_return.
-        _r_p_ps  = period_return("daily", pv, cf, bf_period)
+        _r_p_ps  = _portfolio_period_return(bf_period)
         # The SAA side is the ONE blended series, rebalanced each calendar quarter
         # (#383), like the naive side and the tiles above. _r_b_bf is Brinson-Fachler's
         # benchmark: one basket held from the window's start. The sleeve breakdown and
@@ -1127,7 +1288,7 @@ with col:
         # blend's quarterly rebalancing; before, a window starting on a day with no
         # close bought the held basket at the next close and skipped that day.
         _r_b_ps  = _benchmark_period_return(bl, bf_period)
-        _rebal   = _r_b_ps - _r_b_bf
+        _rebal   = 0.0 if _linked else _r_b_ps - _r_b_bf
         _naive_r = _benchmark_period_return(naive, bf_period)
 
         _ts = compute_two_stage_attribution(
@@ -1137,10 +1298,13 @@ with col:
             sleeve_saa_weights       = dict(zip(bf_df["sleeve"], bf_df["w_b"])),
             sleeve_benchmark_returns = dict(zip(bf_df["sleeve"], bf_df["r_b"])),
         )
+        if _linked and not math.isnan(_naive_r):
+            _ts["per_sleeve"] = linked_design(_pieces, naive, _over_years)
 
         st.caption(
-            f"Window: {PERIOD_LABEL[bf_period]}, for both stages. They sum to the active "
-            f"return against {_naive_label}."
+            f"Window: {PERIOD_LABEL[bf_period]}, for both stages"
+            + (", in basis points a year" if bf_period in YEARLY else "")
+            + f". They sum to the active return against {_naive_label}."
         )
 
         _ts1_bps = _ts["stage1"] * 10_000
@@ -1182,7 +1346,7 @@ with col:
             st.caption(
                 f"Reconciliation: {round(_ts1_bps) + 0:+d} "
                 f"{'-' if round(_ts2_bps) < 0 else '+'} {abs(round(_ts2_bps))} = "
-                f"{round(_tot_bps) + 0:+d} bps "
+                f"{round(_tot_bps) + 0:+d} {_bps_unit} "
                 f"(price-series methodology; algebra residual: {_resid_bps:.2f} bps). "
                 f"✓ reconciled"
             )
@@ -1222,7 +1386,7 @@ with col:
                     xanchor="left" if _val >= 0 else "right",
                 )
             _fig_s1.update_layout(
-                xaxis_title="Basis Points",
+                xaxis_title="Basis Points a Year" if bf_period in YEARLY else "Basis Points",
                 yaxis_title=None,
                 showlegend=False,
                 margin=dict(l=0, r=80, t=20, b=0),
@@ -1253,7 +1417,8 @@ with col:
                 )
             st.caption(
                 _sum_line
-                + f"Each sleeve\u2019s contribution = SAA target weight \u00d7 (sleeve benchmark return \u2212 {_naive_short} return)."
+                + f"Each sleeve\u2019s contribution = SAA target weight \u00d7 (sleeve benchmark return \u2212 {_naive_short} return)"
+                + (", quarter by quarter, linked." if _linked else ".")
             )
 
         st.caption(
@@ -1308,7 +1473,7 @@ with col:
 
         fig2.update_layout(
             barmode="stack",
-            xaxis_title="Basis Points",
+            xaxis_title="Basis Points a Year" if bf_period in YEARLY else "Basis Points",
             yaxis_title=None,
             legend=dict(orientation="h", yanchor="bottom", y=1.02,
                         xanchor="left", x=0),
@@ -1360,52 +1525,71 @@ with col:
         # SPAXX float is broken out as an explicit drag term, NOT erased. The total
         # active and reported TWR are unchanged — only the decomposition is new:
         #   strategic active (ex-cash) + cash drag = total active vs the SAA blend.
-        sum_effects    = bf_df["total_effect"].sum() * 10_000
-        r_p_total      = (bf_df["w_p"] * bf_df["r_p"]).sum() * 100   # ex-cash strategic return
-        r_b_total      = (bf_df["w_b"] * bf_df["r_b"]).sum() * 100   # SAA blend
-        ex_cash_active = r_p_total - r_b_total                        # strategic active (ex-cash)
-        cash_drag_pct  = float(bf_df.attrs.get("cash_drag", 0.0)) * 100
-        total_active   = ex_cash_active + cash_drag_pct              # = actual active (incl cash)
-        reconciled     = abs(sum_effects - ex_cash_active * 100) < 1.0
-
-        # Bridge: strategic active (ex-cash) + cash drag must equal the actual
-        # portfolio active (Stage 2 basis) within 0.5 bps — keeps the reconciliation ✓.
-        # Only over a window with no external flow: BF holds the start-of-window
-        # holdings fixed and never sees what a deposit bought, so over a window holding
-        # one the gap is that limitation and is disclosed rather than warned (#349).
-        # Against the basket BF itself holds (_r_b_bf): Stage 2's quarterly
-        # rebalancing is stated separately below, not read as a gap (#383).
-        # Both sides on the raw-close rule (#369's PR 3, decided by the owner on October 28
-        # and 29, 2026): Brinson-Fachler values each sleeve as the value series values the
-        # book, so it is checked against the Stage 2 tile's own return.
-        _bf_s2_gap_bps = (total_active / 100 - (_r_p_ps - _r_b_bf)) * 10_000
-        _bf_window_cf = cf[(cf.index > pd.Timestamp(_bf_start)) & (cf.index <= pd.Timestamp(_bf_end))]
-        if _SERIES_GAP:
-            # The check compares with Stage 2, the portfolio's return: withheld (#643).
-            _s2_check, _s2_disclosure = "vs. Stage 2: withheld", None
-        else:
-            _s2_check, _s2_disclosure = stage2_reconciliation(
-                _bf_s2_gap_bps, _bf_start,
-                {d.date().isoformat(): float(a) for d, a in _bf_window_cf.items()},
-            )
-        st.caption(
-            f"**BF decomposition:**  "
-            f"Strategic active (ex-cash): {ex_cash_active:+.2f}%  &nbsp;·&nbsp;  "
-            f"Operational cash drag: {cash_drag_pct:+.2f}%  &nbsp;·&nbsp;  "
-            f"Total active vs SAA blend: {total_active:+.2f}%  &nbsp;·&nbsp;  "
-            f"Sum of effects: {sum_effects:+.1f} bps  &nbsp;·&nbsp;  "
-            f"Algebra check: {'✓' if reconciled else '⚠'}  &nbsp;·&nbsp;  "
-            f"{_s2_check}"
-        )
-        if _s2_disclosure:
-            st.caption(_s2_disclosure)
-        if abs(_rebal * 10_000) >= 0.5:
+        if _linked:
+            _effects = float(bf_df["total_effect"].sum())
+            _cash    = float(bf_df.attrs["cash_drag"])
+            _s2_gap  = (_effects + _cash - _ts["stage2"]) * 10_000
             st.caption(
-                f"Stage 2 is measured against the SAA blend rebalanced each calendar "
-                f"quarter; Brinson-Fachler holds one basket from the window\u2019s start. "
-                f"Over this window the two benchmark returns differ by "
-                f"{_rebal * 10_000:+.1f} bps, and the check above compares net of it."
+                f"**BF decomposition:**  "
+                f"Strategic active (ex-cash): {_effects * 100:+.2f}%  &nbsp;·&nbsp;  "
+                f"Operational cash drag: {_cash * 100:+.2f}%  &nbsp;·&nbsp;  "
+                f"Total active vs SAA blend: {(_effects + _cash) * 100:+.2f}%"
+                + (" a year" if bf_period in YEARLY else "") + "  &nbsp;·&nbsp;  "
+                + ("vs. Stage 2: withheld" if _SERIES_GAP else
+                   f"vs. Stage 2: {'✓' if abs(_s2_gap) < 0.5 else '⚠'} "
+                   f"{round(_s2_gap, 2) + 0.0:+.2f} bps"))
+            st.caption(
+                f"Run on {bf_df.attrs['pieces']} stretches in which neither the portfolio nor the "
+                "benchmark traded, and linked, so the effects sum to the active return. The "
+                "table's weights are averages over the window"
+                + (", and its returns are per year." if bf_period in YEARLY else "."))
+        else:
+            sum_effects    = bf_df["total_effect"].sum() * 10_000
+            r_p_total      = (bf_df["w_p"] * bf_df["r_p"]).sum() * 100   # ex-cash strategic return
+            r_b_total      = (bf_df["w_b"] * bf_df["r_b"]).sum() * 100   # SAA blend
+            ex_cash_active = r_p_total - r_b_total                        # strategic active (ex-cash)
+            cash_drag_pct  = float(bf_df.attrs.get("cash_drag", 0.0)) * 100
+            total_active   = ex_cash_active + cash_drag_pct              # = actual active (incl cash)
+            reconciled     = abs(sum_effects - ex_cash_active * 100) < 1.0
+
+            # Bridge: strategic active (ex-cash) + cash drag must equal the actual
+            # portfolio active (Stage 2 basis) within 0.5 bps — keeps the reconciliation ✓.
+            # Only over a window with no external flow: BF holds the start-of-window
+            # holdings fixed and never sees what a deposit bought, so over a window holding
+            # one the gap is that limitation and is disclosed rather than warned (#349).
+            # Against the basket BF itself holds (_r_b_bf): Stage 2's quarterly
+            # rebalancing is stated separately below, not read as a gap (#383).
+            # Both sides on the raw-close rule (#369's PR 3, decided by the owner on October 28
+            # and 29, 2026): Brinson-Fachler values each sleeve as the value series values the
+            # book, so it is checked against the Stage 2 tile's own return.
+            _bf_s2_gap_bps = (total_active / 100 - (_r_p_ps - _r_b_bf)) * 10_000
+            _bf_window_cf = cf[(cf.index > pd.Timestamp(_bf_start)) & (cf.index <= pd.Timestamp(_bf_end))]
+            if _SERIES_GAP:
+                # The check compares with Stage 2, the portfolio's return: withheld (#643).
+                _s2_check, _s2_disclosure = "vs. Stage 2: withheld", None
+            else:
+                _s2_check, _s2_disclosure = stage2_reconciliation(
+                    _bf_s2_gap_bps, _bf_start,
+                    {d.date().isoformat(): float(a) for d, a in _bf_window_cf.items()},
+                )
+            st.caption(
+                f"**BF decomposition:**  "
+                f"Strategic active (ex-cash): {ex_cash_active:+.2f}%  &nbsp;·&nbsp;  "
+                f"Operational cash drag: {cash_drag_pct:+.2f}%  &nbsp;·&nbsp;  "
+                f"Total active vs SAA blend: {total_active:+.2f}%  &nbsp;·&nbsp;  "
+                f"Sum of effects: {sum_effects:+.1f} bps  &nbsp;·&nbsp;  "
+                f"Algebra check: {'✓' if reconciled else '⚠'}  &nbsp;·&nbsp;  "
+                f"{_s2_check}"
             )
+            if _s2_disclosure:
+                st.caption(_s2_disclosure)
+            if abs(_rebal * 10_000) >= 0.5:
+                st.caption(
+                    f"Stage 2 is measured against the SAA blend rebalanced each calendar "
+                    f"quarter; Brinson-Fachler holds one basket from the window\u2019s start. "
+                    f"Over this window the two benchmark returns differ by "
+                    f"{_rebal * 10_000:+.1f} bps, and the check above compares net of it."
+                )
 
         # A data gap excludes a sleeve from the BF decomposition above, but that
         # sleeve still contributes to the Stage 1/2 portfolio return (computed
@@ -1563,7 +1747,7 @@ with col:
                 "Since Inception return. 1Y and SI windows will diverge once the portfolio "
                 "crosses one year."
             )
-        pv2, cf2, _pv_cov2 = _load_portfolio()
+        pv2, cf2 = (pv, cf) if _YEARS else _load_portfolio()[:2]
         daily_si  = period_return("daily",          pv2, cf2, "SI")
         dietz_si  = period_return("modified_dietz", pv2, cf2, "SI")
         spread_bps = abs(daily_si - dietz_si) * 10_000
@@ -1575,8 +1759,9 @@ with col:
             "withdrawals with end-of-day flow timing (Modified Dietz weighting "
             "for the Dietz method)."
         )
-        st.markdown(f"**Daily-linked TWR (SI):** {_series(_pct(daily_si))}")
-        st.markdown(f"**Modified Dietz (SI):**   {_series(_pct(dietz_si))}")
+        _span = f"since {_YEARS.since}, cumulative" if _YEARS else "SI"
+        st.markdown(f"**Daily-linked TWR ({_span}):** {_series(_pct(daily_si))}")
+        st.markdown(f"**Modified Dietz ({_span}):**   {_series(_pct(dietz_si))}")
         if _SERIES_GAP:
             # Both are computed from the value series: withheld with it (#643).
             _spread_note = None
@@ -1600,13 +1785,17 @@ with col:
 
         if not bf_df.empty:
             sum_eff  = bf_df["total_effect"].sum() * 10_000
-            r_p_chk  = (bf_df["w_p"] * bf_df["r_p"]).sum() * 10_000
-            r_b_chk  = (bf_df["w_b"] * bf_df["r_b"]).sum() * 10_000
-            active_chk = r_p_chk - r_b_chk
+            if _linked:
+                sum_eff   += bf_df.attrs["cash_drag"] * 10_000
+                active_chk = (bf_df.attrs["r_p"] - bf_df.attrs["r_b"]) * 10_000
+            else:
+                r_p_chk  = (bf_df["w_p"] * bf_df["r_p"]).sum() * 10_000
+                r_b_chk  = (bf_df["w_b"] * bf_df["r_b"]).sum() * 10_000
+                active_chk = r_p_chk - r_b_chk
             disc_chk   = abs(sum_eff - active_chk)
             st.markdown(
                 f"**BF algebra check ({PERIOD_LABEL[bf_period]}):** "
-                f"Σeffects = {sum_eff:+.2f} bps; "
+                f"Σeffects{' + cash drag' if _linked else ''} = {sum_eff:+.2f} bps; "
                 f"R_p − R_b = {active_chk:+.2f} bps; "
                 f"discrepancy = {disc_chk:.3f} bps "
                 + ("✓" if disc_chk < 1 else "⚠")

@@ -252,9 +252,13 @@ def test_control_renders_no_marker_at_all(page, tmp_path, monkeypatch):
 
 
 def test_control_page2_still_renders_its_figures(tmp_path, monkeypatch):
-    """Non-vacuity for the suppression test: suppressing always would pass it."""
+    """Non-vacuity for the suppression test: suppressing always would pass it. The ledger's
+    own page, as the suppression test's is: with a fund unpriced there are no simulated
+    years."""
     _skip_without_personal_inputs()
-    at, _db = _render("2_Performance.py", "control", tmp_path, monkeypatch)
+    from tests.conftest import ledger_alone
+    with ledger_alone():
+        at, _db = _render("2_Performance.py", "control", tmp_path, monkeypatch)
     pairs = [(str(m.label), str(m.value)) for m in at.metric]
     for frag in ("value", "YTD return"):
         vals = [v for lbl, v in pairs if frag in lbl]
@@ -412,7 +416,9 @@ def test_a_leading_gap_is_withheld_the_same_way(tmp_path, monkeypatch):
 def test_control_page2_still_renders_its_series_figures(tmp_path, monkeypatch):
     """Non-vacuity for the two tests above: withholding always would pass them."""
     _skip_without_personal_inputs()
-    at, _db = _render("2_Performance.py", "control", tmp_path, monkeypatch)
+    from tests.conftest import ledger_alone
+    with ledger_alone():
+        at, _db = _render("2_Performance.py", "control", tmp_path, monkeypatch)
     f = _series_figures(at)
     assert f"**{SUPPRESSED_TILE}** cumulative TWR" not in f["summary"]
     assert all(str(v).endswith("%") for v in f["table"]["Portfolio"])

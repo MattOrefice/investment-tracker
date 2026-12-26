@@ -21,6 +21,14 @@ from streamlit.testing.v1 import AppTest
 pytestmark = pytest.mark.usefixtures("frozen_book_module")
 
 
+def _whole_history() -> str:
+    """The label of the page's longest window: the demo's starts with its simulated years,
+    the personal book's with its first trade."""
+    from src.simulated_history import start_month
+    month = start_month()
+    return f"Since {month}" if month else "Since Inception"
+
+
 @pytest.fixture(scope="module")
 def performance_app(frozen_book_module) -> AppTest:
     """Run the Performance page once and return the rendered AppTest object."""
@@ -144,21 +152,23 @@ def test_build_caption_suppressed_without_env(performance_app: AppTest) -> None:
     )
 
 
-def test_risk_metrics_radio_has_five_options(performance_app: AppTest) -> None:
-    """Risk-Adjusted Metrics window radio must offer exactly five period options. Pinned: Phase 8u.
-
-    Options must match the BF Attribution period set in order:
-    1 Month, 3 Months, YTD, 1 Year, Since Inception.
+def test_risk_metrics_radio_offers_the_pages_windows(performance_app: AppTest) -> None:
+    """Risk-Adjusted Metrics window radio must offer the page's windows in order, and open on
+    the longest. Pinned: Phase 8u. The demo's history is long enough for 3 Years.
     """
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
     risk_radios = [r for r in performance_app.radio if r.key == "risk_metrics_window"]
     assert risk_radios, "Risk-Adjusted Metrics window radio (key='risk_metrics_window') not found"
-    opts = risk_radios[0].options
-    assert len(opts) == 5, f"Expected 5 window options, got {len(opts)}: {opts}"
-    assert list(opts) == ["1 Month", "3 Months", "YTD", "1 Year", "Since Inception"], (
-        f"Window options order or labels incorrect: {list(opts)}"
+    opts = list(risk_radios[0].options)
+    longest = _whole_history()
+    three = [] if longest == "Since Inception" else ["3 Years"]
+    assert opts == ["1 Month", "3 Months", "YTD", "1 Year", *three, longest], (
+        f"Window options order or labels incorrect: {opts}"
     )
+    assert risk_radios[0].value == longest
+    attribution = next(r for r in performance_app.radio if r.key == "bf_period")
+    assert list(attribution.options) == opts, "the two window selectors offer the same windows"
 
 
 def test_risk_metrics_1m_window_no_nan() -> None:
@@ -329,9 +339,10 @@ def test_two_stage_attribution_section_renders(performance_app: AppTest) -> None
     if not bf_radios:
         pytest.skip("bf_period radio not found")
 
-    stage1_3m = _get_stage1(at)    # default is 3M
+    bf_radios[0].set_value("3M").run()
+    stage1_3m = _get_stage1(at)
 
-    bf_radios[0].set_value("SI")
+    [r for r in at.radio if r.key == "bf_period"][0].set_value("SI")
     at.run()
     assert not at.exception, f"Page raised after bf_period switch to SI: {at.exception}"
     stage1_si = _get_stage1(at)
@@ -380,13 +391,17 @@ def test_kpi_banner_shows_vs_blended(performance_app: AppTest) -> None:
     )
 
 
-def test_kpi_banner_hyphenated_day(performance_app: AppTest) -> None:
-    """Summary banner must use hyphenated '-day inception period'. Pinned: Phase 39."""
+def test_kpi_banner_says_over_what_span(performance_app: AppTest) -> None:
+    """Summary banner must say what its return covers: "a year since October 2021" on the
+    demo, and the hyphenated '-day inception period' on the personal book. Pinned: Phase 39."""
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
     banner_texts = [m.value for m in performance_app.markdown]
-    assert any("-day inception period" in t for t in banner_texts), (
-        "KPI banner missing hyphenated '-day inception period' — possible Phase 39 regression (Item 9)"
+    longest = _whole_history()
+    said = ("-day inception period" if longest == "Since Inception" else
+            f"a year {longest[0].lower()}{longest[1:]}")
+    assert any(said in t for t in banner_texts), (
+        f"KPI banner missing {said!r} — possible Phase 39 regression (Item 9)"
     )
 
 
@@ -466,7 +481,9 @@ def test_stage_reconciliation_gap_caption_appears_under_gap(monkeypatch) -> None
         bf_df.attrs["benchmark_gaps"] = [("Real Assets", "VNQ", "2025-06-01")]
         return bf_df
 
+    # The window up to a year reads the one, and the longer ones, linked, the other.
     monkeypatch.setattr(attr_mod, "brinson_fachler_period", _inject_gap)
+    monkeypatch.setattr("src.linked_attribution.brinson_fachler_period", _inject_gap)
 
     at = AppTest.from_file("pages/2_Performance.py", default_timeout=120)
     at.run()

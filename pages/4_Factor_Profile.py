@@ -8,7 +8,7 @@ import pandas as pd
 st.set_page_config(page_title="Factor Profile", layout="wide")
 
 from src.asof import as_of_banner, data_vintage, format_long_date, today_et
-from src.config import get_demo_banner_text, IS_DEMO
+from src.config import demo_inception_month, get_demo_banner_text, IS_DEMO
 from src.ui_helpers import (figures_right, jump_links, loading_column, render_footer,
                             render_page_header, require_portfolio_account)
 render_page_header()
@@ -42,6 +42,20 @@ from src.factors import (
 )
 from src.holdings import committed_price_frontier, get_inception_date, get_portfolio_account_id
 from src.reports import not_computed_sentence
+from src.simulated_history import POLICY_SET, unavailable_note, years_or_reason
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _load_years(inception_date: str):
+    return years_or_reason(inception_date)
+
+
+# The regressions read each fund's own returns, over the span the portfolio is measured on:
+# the public demo's starts with its simulated years (src/simulated_history.py).
+inception = get_inception_date(account_id=get_portfolio_account_id())
+_years, _why_no_years = _load_years(inception)
+_start    = _years.base if _years else inception
+_since    = f"since {_years.since}" if _years else "since inception"
 
 if IS_DEMO:
     st.info(get_demo_banner_text())
@@ -51,9 +65,18 @@ with col:
     st.title("Factor Profile")
     st.caption(
         "Fama-French 5-Factor Regression · Per-sleeve decomposition · "
-        "Daily excess returns since inception · Newey-West HAC standard errors"
+        f"Daily excess returns {_since} · Newey-West HAC standard errors"
     )
     st.caption(as_of_banner())
+    if _years:
+        st.caption(
+            f"Each regression reads its funds' own returns from "
+            f"{format_long_date(_years.first_day)}, the first day every fund in the policy has one "
+            "on file, at today's policy weights. The policy took its present form on "
+            f"{format_long_date(POLICY_SET)}, so its funds were chosen with most of this period in "
+            "view.")
+    elif _why_no_years:
+        st.warning(unavailable_note(inception, _why_no_years))
     _links_slot = st.empty()
 
     # Committed factor-data staleness surface: the tracked Ken French files are
@@ -108,7 +131,6 @@ with col:
         )
 
     end_date  = today_et().isoformat()
-    inception = get_inception_date(account_id=get_portfolio_account_id())
 
     @st.cache_data(ttl=3600)
     def _get_factor_results(inception_date: str, end: str) -> dict:
@@ -143,10 +165,10 @@ with col:
             return {}
 
     try:
-        results      = _get_factor_results(inception, end_date)
-        fi_result    = _get_fi_result(inception, end_date)
-        results_mom  = _get_mom_results(inception, end_date)
-        tilt_results = _get_tilt_results(inception, end_date)
+        results      = _get_factor_results(_start, end_date)
+        fi_result    = _get_fi_result(_start, end_date)
+        results_mom  = _get_mom_results(_start, end_date)
+        tilt_results = _get_tilt_results(_start, end_date)
     except Exception:
         logging.exception("Factor regression failed")
         st.error("Factor regression unavailable. Please try again later.")
@@ -192,7 +214,7 @@ with col:
         st.caption(
             SIG_LEGEND + " &nbsp;|&nbsp; "
             f"Standard errors: Newey-West HAC &nbsp;|&nbsp; R² = {res['r_squared']:.3f} &nbsp; "
-            f"T = {res['T']} obs"
+            f"T = {res['T']:,} obs"
         )
 
     # ── Per-sleeve regression tables ─────────────────────────────────────────
@@ -227,7 +249,7 @@ with col:
                                             (f"{name} t", "small", "right"),
                                             (f"{name} p", "small", "left"))})
         fits = " &nbsp;|&nbsp; ".join(
-            f"{name.split()[0]}: R² = {r['r_squared']:.3f}, T = {r['T']} obs" for name, r in names)
+            f"{name.split()[0]}: R² = {r['r_squared']:.3f}, T = {r['T']:,} obs" for name, r in names)
         windows = ([_window(fund)] if _window(fund) == _window(control) else
                    [f"{name.split()[0]} {_window(r)}" for name, r in names])
         st.caption(f"{SIG_LEGEND} &nbsp;|&nbsp; Standard errors: Newey-West HAC &nbsp;|&nbsp; "
@@ -389,7 +411,9 @@ with col:
                         _render_factor_table(_res, _FACTORS, label=_label)
                         _render_fit_metrics(_res)
 
-            for _para in build_intl_tilt_disclosure(_entry, same_as=_avantis_read):
+            for _para in build_intl_tilt_disclosure(
+                    _entry, same_as=_avantis_read,
+                    ledger_from=demo_inception_month() if _years else None):
                 st.write(_para)
             if _entry["disclosure"] == "avantis":
                 _avantis_read = _avantis_read or _entry["fund"]
@@ -451,7 +475,7 @@ with col:
         st.caption(
             SIG_LEGEND + " &nbsp;|&nbsp; "
             f"Standard errors: Newey-West HAC &nbsp;|&nbsp; R² = {fi_result['r_squared']:.3f} &nbsp; "
-            f"T = {fi_result['T']} obs"
+            f"T = {fi_result['T']:,} obs"
         )
 
         d_s = date.fromisoformat(fi_result["sample_start"])

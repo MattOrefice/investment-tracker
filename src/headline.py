@@ -1,7 +1,9 @@
 """The portfolio's headline figures, for the landing page.
 
-Computed by the functions the Performance page computes them with, over the same window
-(inception to the last settled close), so the two pages print the same numbers.
+Computed by the functions the Performance page computes them with, over the same window (the
+whole history, to the last settled close), so the two pages print the same numbers. The
+public demo's history starts with its simulated years (src/simulated_history.py) and is read
+as a yearly return; the personal book's starts with its first trade.
 """
 from __future__ import annotations
 
@@ -12,13 +14,14 @@ import pandas as pd
 
 
 class Headline(NamedTuple):
-    since: str              # the portfolio's first day, ISO
+    since: str              # the first day measured, ISO
     through: str            # the last settled close, ISO
-    total_return: float     # cumulative, time-weighted
+    total_return: float     # time-weighted: per year where joins is given, else cumulative
     vs_blended: float       # total_return less the custom blended benchmark's
     vs_sp500: float         # total_return less the S&P 500's
     sleeves: int
     in_band: int            # of them, within their SAA tolerance bands
+    joins: Optional[str] = None     # ISO, where the simulated years end, if there are any
 
 
 def since_inception(today: str) -> Optional[Headline]:
@@ -33,7 +36,8 @@ def since_inception(today: str) -> Optional[Headline]:
                               last_settled_price_date, portfolio_value_series_with_coverage,
                               sleeve_weights_with_coverage)
     from src.rebalance import compute_drift
-    from src.returns import period_return
+    from src.returns import annualize, period_return
+    from src.simulated_history import years_or_reason
 
     try:
         account = get_portfolio_account_id()
@@ -51,12 +55,20 @@ def since_inception(today: str) -> Optional[Headline]:
     if len(values) < 2:
         return None
 
-    total = period_return("daily", values, flows, "SI")
-    benchmarks = [s[s.index <= pd.Timestamp(through)] for s in (
-        get_custom_blended_series(since, through), get_sp500_series(since, through))]
-    blended, sp500 = (float(s.iloc[-1] / s.iloc[0] - 1) for s in benchmarks)
-    if any(math.isnan(v) for v in (total, blended, sp500)):
+    years, _why = years_or_reason(since)
+    start = since if years is None else years.base
+    if years is not None:
+        values, flows = years.in_front_of(values, flows)
+    returns = [period_return("daily", values, flows, "SI")]
+    for series in (get_custom_blended_series(start, through), get_sp500_series(start, through)):
+        series = series[series.index <= pd.Timestamp(through)]
+        returns.append(float(series.iloc[-1] / series.iloc[0] - 1))
+    if any(math.isnan(r) for r in returns):
         return None
+    if years is not None:
+        days = (pd.Timestamp(through) - pd.Timestamp(start)).days
+        returns = [annualize(r, days) for r in returns]
+    total, blended, sp500 = returns
 
     weights, weight_coverage = sleeve_weights_with_coverage(today)
     if weights.empty or unresolved_in_weights(weight_coverage):
@@ -67,5 +79,6 @@ def since_inception(today: str) -> Optional[Headline]:
     drift = compute_drift(weights["Actual Weight"].to_dict(),
                           {r["name"]: r["target_weight"] for r in policy},
                           {r["name"]: r["tolerance_band"] for r in policy})
-    return Headline(since, through, total, total - blended, total - sp500,
-                    len(drift), int(drift["In Band"].sum()))
+    first, joins = (since, None) if years is None else (years.first_day, years.joins)
+    return Headline(first, through, total, total - blended, total - sp500,
+                    len(drift), int(drift["In Band"].sum()), joins)

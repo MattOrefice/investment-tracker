@@ -1352,6 +1352,29 @@ def frozen_book_module(tmp_path_factory):
     _forget_cached_pages()
 
 
+@contextmanager
+def ledger_alone():
+    """The demo's pages without their simulated years: measured from the ledger's first
+    trade, as the personal book's are. For a test whose subject is what a page makes of its
+    ledger: a deposit, the window since the first trade, a fully priced book. CI runs in
+    demo mode alone, so this is also what holds the personal book's pages there. The pages
+    over five years have their own (tests/render/test_five_year_pages.py)."""
+    import streamlit as st
+    import src.simulated_history as sh
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sh, "years_or_reason", lambda _inception: (None, None))
+        st.cache_data.clear()
+        yield
+    st.cache_data.clear()
+
+
+@pytest.fixture(scope="module")
+def ledger_alone_module():
+    """ledger_alone, for a module whose rendered page is module-scoped."""
+    with ledger_alone():
+        yield
+
+
 @pytest.fixture(scope="module")
 def frozen_clock_module():
     """Only the pinned clock, for modules that copy the frozen book per test."""

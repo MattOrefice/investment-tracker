@@ -58,7 +58,7 @@ def test_no_return_tile_carries_a_delta(performance):
 def test_the_benchmark_returns_are_captions(performance):
     caps = [str(c.value) for c in performance.caption]
     for head in ("S&P 500: ", "Blended: ",                                      # the quarter
-                 "S&P 500 since inception: ", "Blended since inception: "):
+                 "S&P 500 since ", "Blended since "):                              # the history
         assert sum(c.startswith(head) for c in caps) == 1, (head, caps)
 
 
