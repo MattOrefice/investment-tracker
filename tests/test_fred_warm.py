@@ -3,7 +3,8 @@
 A fresh container's first Macro visit waited about 15 seconds for 22 fetches. The
 router now starts a background thread once a day that fetches the Macro page's series
 into today's cache, and get_series takes one fetch per series at a time, so a visit that
-arrives mid-warm waits for the fetch in flight instead of repeating it.
+arrives mid-warm waits for the fetch in flight instead of repeating it. The warm asks for
+WARM_AT_ONCE series at a time: one after another, they outlasted the page's wait.
 
 The page waits for the warm at most PAGE_WAIT_SECONDS. One visit in #429's
 measurements took 184 s, cause unrecorded. Past the wait, the page renders the stored
@@ -185,7 +186,7 @@ def test_a_request_during_the_warm_waits_for_the_fetch_in_flight(warm_db, monkey
         if "USREC" in calls:
             break
         threading.Event().wait(0.01)
-    assert calls == ["USREC"], "premise: the warm is fetching USREC"
+    assert calls.count("USREC") == 1, "premise: the warm is fetching USREC"
     got = {}
     reader = threading.Thread(target=lambda: got.update(s=macro.get_series("USREC",
                                                                             "1945-01-01")))
@@ -197,6 +198,60 @@ def test_a_request_during_the_warm_waits_for_the_fetch_in_flight(warm_db, monkey
     t.join(30)
     assert calls.count("USREC") == 1, calls
     assert not got["s"].empty
+
+
+def test_the_warm_asks_for_several_series_at_a_time_and_stores_them_all(warm_db, monkeypatch):
+    """The first WARM_AT_ONCE requests each wait until that many are with FRED together,
+    so a warm that asks for one after another never gets past the first."""
+    at_once, stored = macro.WARM_AT_ONCE, _stored_fred()
+    assert 1 < at_once < len(ALL_SERIES)
+    together, guard = threading.Barrier(at_once), threading.Lock()
+    calls, with_fred, most = [], set(), [0]
+
+    def fetch(series_id, start_date, end_date=None):
+        with guard:
+            calls.append(series_id)
+            with_fred.add(series_id)
+            most[0] = max(most[0], len(with_fred))
+            first = len(calls) <= at_once
+        if first:
+            together.wait(20)
+        with guard:
+            with_fred.discard(series_id)
+        return _answer(stored, series_id, start_date)
+
+    monkeypatch.setattr(macro, "fetch_fred_series", fetch)
+    t = macro.warm_cache_in_background()
+    t.join(60)
+    assert not t.is_alive() and not together.broken
+    assert most[0] == at_once, "that many at a time, and never more"
+    assert sorted(calls) == ALL_SERIES, "each asked for once"
+    today = macro._cache_day()
+    for series_id, start in macro.MACRO_PAGE_SERIES:
+        assert macro._read_cached(series_id, start, today) is not None, series_id
+
+
+def test_a_series_fred_never_answers_does_not_hold_up_the_others(warm_db, monkeypatch):
+    """One after another, a request that hung kept every series after it from being asked
+    for. USREC is the first in the list."""
+    gate, stored = threading.Event(), _stored_fred()
+
+    def fetch(series_id, start_date, end_date=None):
+        if series_id == "USREC":
+            gate.wait(60)
+        return _answer(stored, series_id, start_date)
+
+    monkeypatch.setattr(macro, "fetch_fred_series", fetch)
+    assert macro.MACRO_PAGE_SERIES[0][0] == "USREC", "premise"
+    t = macro.warm_cache_in_background()
+    try:
+        for series_id, start in macro.MACRO_PAGE_SERIES[1:]:
+            assert not macro.get_series(series_id, start,
+                                        deadline=time.monotonic() + 30).empty, series_id
+        assert t.is_alive(), "USREC is still with FRED"
+    finally:
+        gate.set()
+        t.join(30)
 
 
 # ── the page's wait ──────────────────────────────────────────────────────────
@@ -274,7 +329,7 @@ def fresh_container(tmp_path, monkeypatch, warm_on, render_env):
 def test_a_hanging_fred_holds_the_macro_page_for_its_wait_and_no_longer(fresh_container,
                                                                          monkeypatch,
                                                                          short_fred_wait):
-    """FRED stubbed to hang: the warm's first fetch never returns until released. The
+    """FRED stubbed to hang: the warm's first fetches never return until released. The
     page renders at its wait with the stored copies and their dates, and fetches
     nothing itself; once FRED answers, the warm finishes and the next visit reads
     today's rows. The wait is tests/conftest.py's FRED_TEST_WAIT, and the notices name
@@ -303,8 +358,9 @@ def test_a_hanging_fred_holds_the_macro_page_for_its_wait_and_no_longer(fresh_co
         elapsed = time.monotonic() - t0
         assert not at.exception, [str(e.value) for e in at.exception]
         assert macro.PAGE_WAIT_SECONDS <= elapsed < bound, elapsed
-        assert calls == ["USREC"] and warm.is_alive(), (
-            "FRED still hangs in the warm's first fetch, and the page fetched nothing")
+        first = sorted(s for s, _ in macro.MACRO_PAGE_SERIES[:macro.WARM_AT_ONCE])
+        assert sorted(calls) == first and warm.is_alive(), (
+            "FRED still hangs in the warm's first fetches, and the page fetched nothing")
         notices = [i.value for i in at.info if "did not arrive" in i.value]
         assert len(notices) == 1, notices
         notice = notices[0]
