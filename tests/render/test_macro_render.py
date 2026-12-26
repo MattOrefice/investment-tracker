@@ -265,11 +265,11 @@ def test_trailing_pe_panel_renders(macro_app: AppTest) -> None:
 def test_trailing_pe_source_and_asof_caption(macro_app: AppTest) -> None:
     """Trailing P/E must credit its source and carry an as-of date."""
     caps = " ".join(c.value for c in macro_app.caption if getattr(c, "value", None))
-    assert "multpl.com, S&P 500 trailing-twelve-month P/E" in caps, (
+    assert "· Source: shillerdata.com, monthly. Earnings are the S&P 500's" in caps, (
         "Trailing P/E source caption missing"
     )
-    assert "Recent months are provisional" in caps, (
-        "Provisional-estimate disclosure missing from trailing P/E caption"
+    assert "the latest in Shiller's file" in caps, (
+        "Trailing P/E caption does not say how far its earnings run"
     )
 
 

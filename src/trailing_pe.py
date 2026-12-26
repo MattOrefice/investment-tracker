@@ -1,113 +1,76 @@
-"""S&P 500 trailing-twelve-month P/E sourced from multpl.com.
+"""S&P 500 trailing-twelve-month P/E, from Robert Shiller's data file.
 
-Primary source: https://www.multpl.com/s-p-500-pe-ratio/table/by-month
-  - Full history 1871-present. Same site and parser pattern as the Shiller
-    CAPE loader (src/shiller.py), so the two valuation lenses share one
-    provenance style.
-  - multpl marks recent months with a leading estimate dagger ("† 28.89")
-    while the underlying earnings are still preliminary. src/shiller.py's
-    strict float() would silently DROP those rows (the CAPE table carries no
-    daggers, so it never needed to care); here the marker is stripped and the
-    value kept — the recent, provisional readings are exactly the ones the
-    Valuation page displays, flagged as provisional in the caption.
+Source: ie_data.xls on shillerdata.com, the file src/shiller.py takes CAPE from, so the
+two valuation lenses divide the same price: the month's average close, over the S&P 500's
+as-reported earnings for the trailing four quarters. The file runs from January 1871.
+
+The file leaves earnings blank for the months after the last reported quarter. Such a
+month is divided by the newest earnings the file holds, which is what a trailing multiple
+is until the next quarter is reported, and ``earnings_through`` says which month those
+earnings run to, so the page can say it too. Shiller interpolates between quarter-ends,
+so a settled month's earnings are its own.
+
+multpl.com's table of the same ratio was the source until December 2026, when it had
+stopped answering. It divided the recent months by earnings it estimated.
 
 data/trailing_pe.csv is a COMMITTED INPUT (the shiller_cape.csv pattern):
 get_trailing_pe() reads it and never fetches or writes;
 tools/refresh_market_data.py is the only writer (fetch_trailing_pe_dataframe()
-is its fetch half). No fallback source: unlike CAPE there is no secondary
-publisher worth trusting, so the tool's fetch raises on failure and the
-committed file stays as-is. Staleness is surfaced via trailing_pe_frontier() +
+is its fetch half). A fetch that fails raises and the committed file stays
+as-is. Staleness is surfaced via trailing_pe_frontier() +
 asof.staleness_note, never silently repaired at read time.
 """
-import io
-import re
 from datetime import date
 from pathlib import Path
 
 import pandas as pd
-import requests
+
+from src import shiller
 
 _ROOT      = Path(__file__).resolve().parent.parent
 _CACHE_CSV = _ROOT / "data" / "trailing_pe.csv"
 
-_MULTPL_URL = "https://www.multpl.com/s-p-500-pe-ratio/table/by-month"
 
-# A P/E cell is "28.89", "† 28.89", or similar marker + number. Extract the
-# first decimal number; reject cells with none.
-_NUM = re.compile(r"\d+(?:\.\d+)?")
-
-
-def _parse_pe_value(val) -> float | None:
-    """'† 28.89' / '28.89' -> 28.89; None when no positive number present."""
-    m = _NUM.search(str(val).replace(",", ""))
-    if not m:
-        return None
-    f = float(m.group())
-    return f if f > 0 else None
-
-
-def _parse_multpl_pe(html_content: str) -> pd.DataFrame:
-    """Parse the multpl.com S&P 500 P/E monthly table.
+def trailing_pe_of(data: pd.DataFrame, published: date) -> pd.DataFrame:
+    """The trailing P/E of shiller.parse_data_file's rows, one row a month.
 
     Returns DataFrame with columns:
-      date     — month-start Timestamp (normalised, one row per month)
-      pe       — trailing-twelve-month P/E
-      obs_date — the table's actual observation date for that row (the top
-                 row is the current partial month, e.g. 'Jul 21, 2026'; kept
-                 so the page can show a precise as-of instead of 'Jul 2026')
-    Sorted ascending. Where the current-month reading and the month-start row
-    would collide after normalisation, the fresher reading wins.
-    """
-    try:
-        tables = pd.read_html(io.StringIO(html_content))
-    except ValueError as exc:
-        raise RuntimeError(f"No tables found in multpl.com response: {exc}") from exc
-    if not tables:
-        raise RuntimeError("No tables found in multpl.com response.")
-
-    t = tables[0]
-    if "Date" not in t.columns or "Value" not in t.columns:
-        raise RuntimeError(f"Unexpected multpl.com columns: {list(t.columns)}")
-
-    rows = []
-    for _, row in t.iterrows():
-        dt = pd.to_datetime(row["Date"], format="%b %d, %Y", errors="coerce")
-        if pd.isna(dt):
-            dt = pd.to_datetime(row["Date"], errors="coerce")
-        if pd.isna(dt):
-            continue
-        pe_val = _parse_pe_value(row["Value"])
-        if pe_val is None:
-            continue
-        rows.append({"date": dt.replace(day=1), "pe": pe_val, "obs_date": dt})
-
-    if not rows:
-        raise RuntimeError("No usable rows parsed from multpl.com response.")
-
-    df = pd.DataFrame(rows)
-    # Table is newest-first; keep the freshest reading per normalised month.
-    df = df.drop_duplicates(subset="date", keep="first")
-    return df.sort_values("date").reset_index(drop=True)
+      date             — the month's first day
+      pe               — price over trailing-four-quarter earnings, two decimals
+      obs_date         — ``date``, and for the newest month ``published``, the day of the
+                         file: its price is that file's latest, so the page can show a
+                         precise as-of instead of a month
+      earnings_through — the month the earnings run to: ``date`` itself, or the last
+                         month the file has earnings for
+    A month before the first earnings has no ratio and is left out."""
+    own = data["earnings"].where(data["earnings"] > 0)
+    out = pd.DataFrame({
+        "date": data["date"],
+        "pe": (data["price"] / own.ffill()).round(2),
+        "obs_date": data["date"],
+        "earnings_through": data["date"].where(own.notna()).ffill(),
+    })
+    out = out.dropna(subset=["pe"]).reset_index(drop=True)
+    if out.empty:
+        raise RuntimeError("ie_data.xls holds no month with a price and earnings.")
+    out.loc[out.index[-1], "obs_date"] = pd.Timestamp(published)
+    return out
 
 
 def fetch_trailing_pe_dataframe() -> pd.DataFrame:
-    """Fetch and parse the trailing P/E table. TOOL-ONLY — never writes.
+    """The trailing P/E from Shiller's file. TOOL-ONLY — never writes.
 
     Raises on failure; tools/refresh_market_data.py owns the write and reports
     fetch and write outcomes separately, so a blocked write can never
     masquerade as a network failure (the old combined path did exactly that).
     """
-    resp = requests.get(
-        _MULTPL_URL,
-        timeout=20,
-        headers={"User-Agent": "Mozilla/5.0 (compatible; investment-tracker/1.0)"},
-    )
-    resp.raise_for_status()
-    return _parse_multpl_pe(resp.text)
+    file = shiller.fetch_data_file()
+    return trailing_pe_of(shiller.parse_data_file(file.content), file.published)
 
 
 def get_trailing_pe() -> pd.DataFrame:
-    """Full-history trailing P/E DataFrame (date, pe, obs_date), ascending.
+    """Full-history trailing P/E DataFrame (date, pe, obs_date, earnings_through),
+    ascending.
 
     Reads the COMMITTED CSV only — never fetches, never writes (same policy as
     get_cape_series in src/shiller.py; tools/refresh_market_data.py is the
@@ -118,7 +81,7 @@ def get_trailing_pe() -> pd.DataFrame:
             f"Committed trailing-P/E data missing: {_CACHE_CSV}. Restore it "
             "from git, or regenerate it with tools/refresh_market_data.py."
         )
-    df = pd.read_csv(_CACHE_CSV, parse_dates=["date", "obs_date"])
+    df = pd.read_csv(_CACHE_CSV, parse_dates=["date", "obs_date", "earnings_through"])
     df = df.dropna(subset=["pe"])
     return df.sort_values("date").reset_index(drop=True)
 

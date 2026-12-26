@@ -266,12 +266,13 @@ the code that supports it.
   offline, and refuses if a position would no longer close.
   `tests/test_demo_drip_lots.py` fails until the lots are regenerated (#406
   item 12).
-- Refresh CAPE and trailing P/E for the quarter-end observation, on a day after the
-  quarter's last NYSE session: `python tools/refresh_market_data.py --files cape pe`,
-  then commit the diff. The refresh writes each CAPE reading with the date it was
-  read, and the lock takes the quarter's last month only from a reading made after
-  that month's last NYSE session (#478 I06). A refresh run earlier files the month's
-  reading so far under the month, and CAPE stays pending until it is run again.
+- Refresh CAPE and trailing P/E for the quarter-end observation: `python
+  tools/refresh_market_data.py --files cape pe`, then commit the diff. Both come from
+  Robert Shiller's file on shillerdata.com, which he updates in a month's first days.
+  The refresh writes each CAPE reading with the date of that file, and the lock takes
+  the quarter's last month only from a reading made after that month's last NYSE session
+  (#478 I06). A refresh run before he has published one finds the older file, which holds
+  the month's reading so far, and CAPE stays pending until it is run again.
 - Generate the quarter's report (Performance page, "Most recent completed
   quarter"). That takes the lock. Prices, dividends, HYG, CAPE, in-quarter
   durations and the book's SAA policy lock now (the policy is the asset classes,

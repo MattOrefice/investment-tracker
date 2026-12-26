@@ -96,8 +96,7 @@ def test_trailing_pe_has_one_date(render):
     Both now read the reading's own observation date."""
     texts = render("3_Macro.py")
     warning = next(t for t in texts if t.startswith("Trailing P/E data ends "))
-    caption = next(t for t in texts if "data as of" in t and "Source: multpl" in t
-                   and "percentile" in t and "Shiller" not in t)
+    caption = next(t for t in texts if "· data as of " in t and "percentile" in t)
     warned = re.search(r"Trailing P/E data ends (\w+) (\d+), (\d{4})", warning).groups()
     shown = re.search(r"data as of (\w+) (\d+), (\d{4})", caption).groups()
     # Since #488 both print the date as asof.format_long_date writes it ("October 2,

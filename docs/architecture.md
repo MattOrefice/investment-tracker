@@ -25,10 +25,11 @@ Four external data sources feed the system:
 Yahoo Finance (v8/chart API)  →  src/prices.py  →  SQLite prices table
 FRED API                      →  src/macro.py   →  SQLite macro_cache table (24h TTL)
 Ken French Data Library       →  src/factors.py →  data/cache/ff_factors_*.csv, ff_umd_us.csv, ff_beme_breakpoints.csv (committed inputs, no TTL)
-multpl.com (Shiller's CAPE)   →  src/shiller.py →  data/shiller_cape.csv (committed input, no TTL)
+shillerdata.com (ie_data.xls) →  src/shiller.py →  data/shiller_cape.csv (committed input, no TTL)
+                              →  src/trailing_pe.py →  data/trailing_pe.csv (committed input, no TTL)
 ```
 
-CAPE is read from multpl.com's monthly table of Robert Shiller's CAPE. Shiller's own Yale file is the fallback and has been stale since September 2023. `data/shiller_cape.csv` is a committed input with no TTL: `src/shiller.py` reads it and never fetches, and `tools/refresh_market_data.py` is its only writer.
+CAPE and the trailing P/E come from Robert Shiller's own data file, which he publishes at shillerdata.com about once a month. There is no fallback: a fetch that fails leaves the committed files as they are. `data/shiller_cape.csv` and `data/trailing_pe.csv` are committed inputs with no TTL: `src/shiller.py` and `src/trailing_pe.py` read them and never fetch, and `tools/refresh_market_data.py` is their only writer.
 
 Prices and FRED series are cached locally as they are read. `src/prices.py` calls the Yahoo Finance v8/chart endpoint directly via `requests` (not the `yfinance` library) with a browser User-Agent header to avoid 429 rate-limiting. The Ken French factor files are committed inputs under `data/cache/` (`ff_factors_us.csv`, `ff_factors_developed_exus.csv`, `ff_umd_us.csv`, and `ff_beme_breakpoints.csv`) with no TTL: `src/factors.py` reads them and never fetches, and `tools/refresh_market_data.py` is their only writer.
 
@@ -70,7 +71,7 @@ The analytics in `src/` import no Streamlit, so each function can be tested with
 |--------|---------------|
 | `macro.py` | FRED integration, the regime classifier, CAPE excess yield, dynamic interpretations |
 | `fomc.py` | The Federal Reserve's published meeting dates |
-| `shiller.py` | CAPE from multpl.com, with Shiller's Yale file as the fallback; reads the committed `data/shiller_cape.csv` and never fetches |
+| `shiller.py` | CAPE from Robert Shiller's data file (shillerdata.com); reads the committed `data/shiller_cape.csv` and never fetches |
 | `asset_evaluation.py` | Pure functions for SAA candidate analysis: Sharpe contribution, correlation, drawdown, mean-variance tangency |
 | `positioning.py` | Active tilts, effective duration, scenario analysis (pure functions, no DB access) |
 | `rebalance.py` | Band-breach detection, contribution allocation (pure functions, no DB access) |

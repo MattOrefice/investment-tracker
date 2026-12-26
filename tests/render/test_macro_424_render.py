@@ -87,8 +87,14 @@ def test_the_factor_proxies_name_their_price_date(macro_page):
 
 
 def test_the_gap_reads_its_sign(macro_page):
+    """The gap between the two committed series' newest readings. It typed 57%, October
+    2026's."""
+    from src.shiller import current_cape
+    from src.trailing_pe import get_trailing_pe
     _, texts = macro_page
-    assert _any(texts, "current S&P 500 earnings are running ≈57% above their "
+    gap = current_cape() / float(get_trailing_pe()["pe"].iloc[-1]) - 1
+    assert gap > 0.005, "premise: earnings run above their ten-year average"
+    assert _any(texts, f"current S&P 500 earnings are running ≈{gap:.0%} above their "
                        "inflation-adjusted ten-year average. CAPE smooths away")
 
 

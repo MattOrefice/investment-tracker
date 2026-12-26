@@ -64,13 +64,14 @@ begins.
 
 ### Review CAPE data freshness
 
-CAPE comes from multpl.com's monthly table of Robert Shiller's CAPE. Shiller's own Yale
-file is the fallback and has been stale since September 2023. `data/shiller_cape.csv` is
-a committed input with no TTL: nothing refreshes it at runtime, and the Macro page's
-"Force refresh" button re-fetches FRED only. The Macro page shows a staleness note once
-the file's newest reading is older than `asof.MARKET_DATA_STALE_DAYS_VALUATION` days.
-To refresh it, run `python tools/refresh_market_data.py --files cape pe` and commit the
-diff.
+CAPE and the trailing P/E come from Robert Shiller's own data file, `ie_data.xls` on
+shillerdata.com, which he updates about once a month, in its first days.
+`data/shiller_cape.csv` and `data/trailing_pe.csv` are committed inputs with no TTL:
+nothing refreshes them at runtime, and the Macro page's "Force refresh" button re-fetches
+FRED only. The Macro page shows a staleness note once a file's newest reading is older
+than `asof.MARKET_DATA_STALE_DAYS_VALUATION` days. To refresh them, run `python
+tools/refresh_market_data.py --files cape pe` and commit the diff. The tool refuses a
+file that ends before the one on hand.
 
 ### The factor regressions' sleeve weights read the SAA targets
 

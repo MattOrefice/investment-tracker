@@ -584,9 +584,9 @@ def _capture_inputs(end: date, tickers: "list[str]",
              lambda x: _enc_series(x, "datetime"))
     if CAPE in want:
         # The quarter's last month, and only from a reading made after that month's
-        # last NYSE session (#478 I06). Before then the row filed under the month is
-        # the source's reading so far: on 2026-09-25 September read 41.48, and
-        # multpl's September row read 40.90 once the month had ended. Pending names
+        # last NYSE session (#478 I06): for Shiller's file, the day he published it.
+        # Before then the row filed under the month is the reading so far: on 2026-09-25
+        # September read 41.48, and it read 40.90 once the month had ended. Pending names
         # the latest month the file holds such a reading for.
         r = shiller.get_cape_readings()
         r = r[r.index <= end_ts]

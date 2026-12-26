@@ -1,9 +1,10 @@
-"""Wherever CAPE prints on a page, the date it was read prints with it, and its source
-is multpl.com's computation of Shiller's CAPE (#478 I06, I07).
+"""Wherever CAPE prints on a page, its date prints with it, and its source is Robert
+Shiller's data file (#478 I06, I07).
 
 Rendered on the demo book, offline: the Macro page's CAPE panel (chart annotation,
 metric, both captions), its trailing-P/E contrast, its header and its sources list, and
-the SAA page's thesis sentence. A reading taken from Yale, the fallback, says so.
+the SAA page's thesis sentence. The trailing P/E beside it comes from the same file, and
+says which quarter's earnings it divides by.
 
 The Excess CAPE Yield caption needs FRED's real 10-year yield. It is rendered here with
 that one series stubbed, so it runs offline too. It was a live_data test first, and the
@@ -70,21 +71,11 @@ def macro_page(tmp_path_factory):
     return _render("3_Macro.py", tmp_path_factory.mktemp("macro"))
 
 
-@pytest.fixture(scope="module")
-def macro_page_from_yale(tmp_path_factory):
-    """The same page on a file whose latest reading came from the fallback."""
-    tmp = tmp_path_factory.mktemp("macro_yale")
-    df = pd.read_csv(ROOT / "data" / "shiller_cape.csv", dtype=str)
-    df.loc[df.index[-1], "source"] = "yale"
-    df.to_csv(tmp / "cape.csv", index=False)
-    return _render("3_Macro.py", tmp, cape_csv=tmp / "cape.csv")
-
-
 def test_every_cape_figure_on_the_macro_page_carries_its_read_date(macro_page):
     from src import shiller
     texts, metrics, notes, reading = macro_page
-    assert reading.read_on is not None and reading.source == shiller.MULTPL, (
-        "premise: the committed file's latest reading is dated, from multpl")
+    assert reading.read_on is not None and reading.source == shiller.SHILLER, (
+        "premise: the committed file's latest reading is dated, from Shiller's file")
     figure = f"{reading.value:.1f}×"
     long, short = shiller.read_clause(reading), shiller.read_short(reading)
     printed = [t for t in texts + notes if figure in t]
@@ -102,41 +93,36 @@ def test_every_cape_figure_on_the_macro_page_carries_its_read_date(macro_page):
     panel = next(t for t in texts if "· full history: " in t)
     assert "Implied 10Y real return" not in panel
     assert (f"· {reading.month.strftime('%B')} {reading.month.year} reading, {long} "
-            f"· Source: {shiller.CREDIT}, monthly") in panel
+            f"· Source: {shiller.SITE}, monthly") in panel
     assert any(t.startswith(f"CAPE ({short}) is in the ") for t in texts)
 
 
-def test_the_macro_page_credits_multpl_and_names_yale_only_as_the_fallback(macro_page):
+def test_the_macro_page_credits_shillers_file_and_no_earlier_source(macro_page):
     from src import shiller
     texts, _, _, reading = macro_page
     joined = " ".join(texts)
-    assert f"Data: FRED, and for CAPE {shiller.CREDIT}." in joined
-    assert (f"**Shiller CAPE** ({shiller.CREDIT}; Shiller's own Yale data file is the "
-            f"fallback, and a figure read from it says so): latest reading "
+    assert (f"Data: FRED; CAPE and trailing P/E are from {shiller.CREDIT}.") in joined
+    assert (f"**Shiller CAPE** ({shiller.SITE}): latest reading "
             f"**{reading.month.strftime('%b')} {reading.month.year}**, "
             f"{shiller.read_clause(reading)}") in joined
-    for old in ("Shiller dataset via multpl", "multpl.com / Robert Shiller",
-                "Data: FRED & Shiller", "last observation"):
+    for old in ("multpl", "Yale", "Data: FRED & Shiller", "last observation"):
         assert old not in joined, old
-    # Yale is named where the fallback is explained, and nowhere as this figure's source.
-    assert all("fallback" in t for t in texts if "Yale" in t), [t[:120] for t in texts
-                                                               if "Yale" in t]
-    assert "from Yale" not in joined and "Source: Robert Shiller's Yale" not in joined
 
 
-def test_a_figure_read_from_yale_says_so_on_the_macro_page(macro_page_from_yale):
+def test_the_trailing_pe_says_which_quarters_earnings_it_divides_by(macro_page):
+    """The newest months have no reported earnings of their own (src/trailing_pe.py)."""
     from src import shiller
-    texts, metrics, notes, reading = macro_page_from_yale
-    assert reading.source == shiller.YALE, "premise: the patched file is the one rendered"
-    figure = f"{reading.value:.1f}×"
-    panel = next(t for t in texts if "· full history: " in t)
-    assert "from Robert Shiller's Yale data file, the fallback source" in panel
-    assert "· Source: Robert Shiller's Yale data file, monthly" in panel
-    assert shiller.CREDIT not in panel
-    assert any(k.endswith("from Yale, the fallback)") and v == figure
-               for k, v in metrics.items()), metrics
-    for t in [t for t in texts + notes if figure in t]:
-        assert "from Yale, the fallback" in t or "the fallback source" in t, t[:160]
+    from src.trailing_pe import get_trailing_pe
+    texts, metrics, _, _ = macro_page
+    last = get_trailing_pe().iloc[-1]
+    through = f"{last['earnings_through']:%B %Y}"
+    assert metrics["Trailing P/E (TTM)"] == f"{last['pe']:.1f}×"
+    caption = next(t for t in texts if "· data as of " in t)
+    assert caption.endswith(
+        f"· Source: {shiller.SITE}, monthly. Earnings are the S&P 500's for the four quarters "
+        f"through {through}, the latest in Shiller's file."), caption
+    assert (f"**S&P 500 trailing P/E** ({shiller.SITE}): latest reading "
+            f"**{last['date']:%b %Y}**, on earnings through {through}") in " ".join(texts)
 
 
 def test_the_saa_thesis_dates_its_cape_reading(tmp_path_factory):
