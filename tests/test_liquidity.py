@@ -125,10 +125,11 @@ def test_an_hsa_is_priced_by_its_own_rule():
 
 
 def test_each_rungs_net_is_its_value_less_its_cost_to_the_cent():
-    """As the page prints them (December 2026). A pre-tax $1.10 at the synthetic profile's
-    35% costs $0.385, printed $0.39, so its net is $0.71. The net was the unrounded
-    difference, $0.715, printed $0.72: a cent over the row's value less its cost. So were an
-    HSA's $0.50 at 45% and a locked Roth's $1.70 at 35%."""
+    """As the page prints them (December 2026). A pre-tax holding worth 1.10 at the
+    synthetic profile's 35% costs 0.385, printed 0.39, so its net is 0.71. The net was the
+    unrounded difference, 0.715, printed 0.72: a cent over the row's value less its cost. So
+    were an HSA's 0.50 at 45% and a locked Roth's 1.70 at 35%. Synthetic figures, in
+    dollars."""
     accounts = pd.DataFrame([
         {"pseudonym": "trad", "tax_treatment": "traditional_ira", "display_name": "Trad IRA"},
         {"pseudonym": "hsa",  "tax_treatment": "hsa",             "display_name": "HSA"},
@@ -507,9 +508,9 @@ _LADDER_DOLLARS = ("Value ($)", "Embedded Gain ($)", "Cost to cash ($)", "Net ca
 def test_the_ladder_prints_every_dollar_column_to_the_cent(
         monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
     """Each row's value less its cost is its net, and the running total adds up, as printed
-    (December 2026). In whole dollars an HSA's $1.01 of cash, 50% to take out at the page's
-    rates, printed $1 of value, a $1 cost and $0 of net, and a locked row's cost under 50
-    cents printed $0."""
+    (December 2026). In whole dollars an HSA's 1.01 dollars of cash, 50% to take out at the
+    page's rates, printed a dollar of value, a dollar of cost and no net, and a locked row's
+    cost under 50 cents printed none. Synthetic figures."""
     import json
     from datetime import date
 
