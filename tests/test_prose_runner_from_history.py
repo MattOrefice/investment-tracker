@@ -15,9 +15,13 @@ and SHA-256, and the personal-mode sweep reads it from git. Pinned:
     including one where step 4's anchor still occurs and a swap would have inserted the
     old falsifier beside the new one; a text the step cannot reason about still aborts;
     the held data is the history's;
+  * in CI, on a fixture book: the whole runner, from each of those texts that is not
+    withheld, writes nothing on a second run. Step 7 rewords the falsifier step 4 gives
+    VOO, and each further run added the old one back beside it;
   * in personal mode, on scratch copies of the personal book: from each of those texts
-    the runner completes end to end, and the book itself is untouched. One of the 54,
-    AVUV's first seed text, passes steps 2 and 4's part and stops at step 3 (#747).
+    the runner completes end to end, a second run writes nothing, and the book itself is
+    untouched. One of the 54, AVUV's first seed text, passes steps 2 and 4's part and
+    stops at step 3 (#747).
 """
 from __future__ import annotations
 
@@ -32,8 +36,10 @@ from pathlib import Path
 
 import pytest
 
+import tools.migrate_outdated_claims as step7
 import tools.migrate_personal_intl_rationales as step2
 import tools.migrate_personal_missing_falsifiers as step4
+import tools.migrate_personal_revisit_clause_bold as step3
 import tools.sync_personal_prose as runner
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -167,13 +173,44 @@ def test_a_text_neither_earlier_nor_later_still_aborts(step, ticker, monkeypatch
     assert db.read_bytes() == before
 
 
-# ── on scratch copies of the personal book (personal mode) ────────────────────
+# ── the whole runner, on a fixture book (CI) ──────────────────────────────────
 
 CASES = [(t, v["commit"]) for t in TICKERS[step2] + TICKERS[step4] for v in HISTORY[t]]
 # AVUV's first seed text predates the revisit clause the seed added at b7fa2c3. Step 2
 # migrates it; step 3, which bolds that clause, then aborts (#747). Step 3 is not one of
 # the two steps #732 changed, so this case is pinned as it stops, not hidden.
 STOPS_AT_STEP_3 = {("AVUV", "1454d0b")}
+
+
+def _whole_book(tmp_path: Path, ticker: str, commit: str) -> Path:
+    """A book with every fund the runner touches: ``ticker`` at the text the seed held at
+    ``commit``, the rest as their step left them. The three funds outside the history hold
+    just the sentences the steps look for."""
+    texts = {t: _text(t, STEP_COMMIT[step]) for step, ts in TICKERS.items() for t in ts}
+    texts[ticker] = _text(ticker, commit)
+    for t in set(step3.SUBS) - set(HISTORY):
+        texts[t] = " ".join(old for old, _new in step3.SUBS[t]) + " something changed."
+    texts["SCHP"] += " An " + next(s.old[0] for s in step7.SWAPS if s.name == "SCHP age")
+    return _book(tmp_path, texts)
+
+
+@pytest.mark.parametrize("ticker, commit", [
+    (t, c) for t, c in CASES if (t, c) not in STOPS_AT_STEP_3
+    and next(v for v in HISTORY[t] if v["commit"] == c)["text"] is not None])
+def test_a_second_run_writes_nothing(ticker, commit, tmp_path, capsys):
+    db = _whole_book(tmp_path, ticker, commit)
+    assert runner.run(db) == 0, capsys.readouterr().out
+    once = _read(db)
+    for t, text in once.items():
+        assert text.count(step4.FALSIFIER) == 1, f"{t} has one falsifier: {text}"
+    capsys.readouterr()
+    assert runner.run(db) == 0
+    out = capsys.readouterr().out
+    assert _read(db) == once
+    assert "0 applied, 7 already-applied" in out, out
+
+
+# ── on scratch copies of the personal book (personal mode) ────────────────────
 
 
 @pytest.mark.parametrize("ticker, commit", CASES)
@@ -197,4 +234,6 @@ def test_the_runner_completes_from_each_historical_text(ticker, commit, tmp_path
         assert "[3/7] migrate_personal_revisit_clause_bold: ABORTED" in out
     else:
         assert rc == 0, out
+        once = _read(copy)
+        assert runner.run(copy) == 0 and _read(copy) == once, capsys.readouterr().out
     assert hashlib.sha256(TRACKER_DB.read_bytes()).hexdigest() == sha
