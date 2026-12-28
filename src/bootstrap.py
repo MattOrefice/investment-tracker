@@ -315,7 +315,7 @@ def _bootstrap(path: Path) -> dict:
     seed_securities.seed()                             # SAA ETFs -> real asset_class_id
     load_household_securities(path, _HOUSEHOLD_CSV)    # enrich + household rows (UPSERT)
     seed_fund_compositions(path)                       # compositions (UPSERT)
-    seed_household_accounts(path)                      # 6 household accounts (UPSERT)
+    seed_household_accounts(path)                      # the household accounts (UPSERT)
 
     # 5. Label acct_01 (the db.py base account = the self-directed taxable book,
     #    carrying the trade ledger) with its household-facing display_name. Done

@@ -1,6 +1,6 @@
 """Seed household account metadata for personal mode.
 
-Defines the 7 household accounts by pseudonym, with their tax treatment,
+Defines the household accounts by pseudonym, with their tax treatment,
 management type, and display metadata. Keyed on pseudonym — raw Fidelity
 account numbers are NEVER stored here. Ingestion resolves a real account
 number to its pseudonym via private/account_map.json (gitignored); only the
@@ -53,6 +53,11 @@ _ACCOUNTS: list[tuple[str, str, str, str, int, bool]] = [
     # account_map.json binds RFUTX's raw account here.
     ("workplace_plan",  "external", "acct_wkpl_02",     "Former employer's 401(k)", 1, True),
     ("hsa",             "external", "acct_hsa_01",      "HSA", 1, False),
+    # The current employer's 401(k) (December 2026): in the household, its funds chosen
+    # from the plan's menu (DIRECTABLE_PSEUDONYMS). The label is the seed's own and names
+    # no employer, so it is not a placeholder and needs no private label.
+    # account_map.json binds its raw account here.
+    ("workplace_plan",  "external", "acct_wkpl_03",     "Current employer's 401(k)", 1, False),
 ]
 # A PLACEHOLDER LABEL NEVER OVERWRITES (#743, decided by the owner on November 21, 2026).
 # The two labels marked True are neutral on purpose (#725): committed text names no
@@ -64,12 +69,13 @@ _ACCOUNTS: list[tuple[str, str, str, str, int, bool]] = [
 
 
 def seed_household_accounts(db_path: str | Path) -> None:
-    """UPSERT the 6 household accounts into the accounts table, keyed on pseudonym.
+    """UPSERT the household accounts in _ACCOUNTS into the accounts table, keyed on
+    pseudonym.
 
     A label marked as a placeholder in _ACCOUNTS is written only when the row is
     created, never over an existing row's display_name (#743).
 
-    The 7th household account — the self-directed taxable book — is acct_01, the
+    One more household account, the self-directed taxable book, is acct_01, the
     db.py base account, NOT seeded here (see the _ACCOUNTS note above)."""
     db_path = Path(db_path)
     conn = sqlite3.connect(str(db_path))

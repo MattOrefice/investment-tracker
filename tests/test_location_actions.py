@@ -631,12 +631,15 @@ def test_escape_md_leaves_non_dollar_markdown_intact():
 # ── Account directability (bug 5) ──────────────────────────────────────────────
 
 def test_directable_accounts_enumerated():
-    assert DIRECTABLE_PSEUDONYMS == frozenset({"acct_01", "acct_roth_01", "acct_trad_ira_01"})
-    # Directable: self-directed taxable (acct_01) + both IRAs.
+    assert DIRECTABLE_PSEUDONYMS == frozenset({"acct_01", "acct_roth_01", "acct_trad_ira_01",
+                                               "acct_wkpl_03"})
+    # Directable: self-directed taxable (acct_01), both IRAs, and the current employer's
+    # 401(k), whose funds can be changed any day within the plan's menu (December 2026).
     assert is_directable("acct_01") is True
     assert is_directable("acct_roth_01") is True
     assert is_directable("acct_trad_ira_01") is True
-    # Needs coordination: TOD taxable, workplace plans, HSA.
+    assert is_directable("acct_wkpl_03") is True
+    # Needs coordination: TOD taxable, the former employers' plans, HSA.
     assert is_directable("acct_taxable_02") is False
     assert is_directable("acct_wkpl_01") is False
     assert is_directable("acct_wkpl_02") is False

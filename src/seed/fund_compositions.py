@@ -19,6 +19,8 @@ _MANUAL_AS_OF = "2026-05-27"
 _MANUAL_SOURCE = "manual_estimate_2026_05"
 _AMFUNDS_2060_AS_OF = "2026-03-31"
 _AMFUNDS_2060_SOURCE = "factsheet_2026_03_AmFunds2060"
+_LIFEPATH_2065_AS_OF = "2026-06-30"
+_LIFEPATH_2065_SOURCE = "factsheet_2026_06_LifePathIndex2065"
 
 # (fund_symbol, underlying_sleeve, weight, as_of_date, source)
 # Each fund's weights must sum to 1.00 ± 0.01 — asserted in seed_fund_compositions().
@@ -58,6 +60,24 @@ _COMPOSITIONS: list[tuple[str, str, float, str, str]] = [
     ("31564E540", "emerging_markets",    0.07, _MANUAL_AS_OF, _MANUAL_SOURCE),
     ("31564E540", "core_fi_treasury",    0.08, _MANUAL_AS_OF, _MANUAL_SOURCE),
     ("31564E540", "cash",                0.02, _MANUAL_AS_OF, _MANUAL_SOURCE),
+
+    # 09259D548 — BlackRock LifePath Index 2065 Fund, by its CUSIP. From BlackRock's fact
+    # sheet for the mutual fund's Class P shares, as of June 30, 2026 (read December 28,
+    # 2026): https://www.blackrock.com/us/individual/literature/fact-sheet/
+    # lifepath-index-2065-fund-class-p-usd-factsheet-us0669231609-us-en-individual.pdf
+    # Its top holdings are the fund's index portfolios: Russell 1000 56.65, total
+    # international 37.73, small cap 3.56, long credit 1.00 and REIT 0.87, 99.81 in all;
+    # the rest is cash. Its regional exposure puts emerging markets at 13.02 of the fund,
+    # so developed international is 37.73 - 13.02 = 24.71. The plan holds the
+    # collective-trust version, whose September 30 sheet lists the same index portfolios,
+    # its three largest within 0.2 points of the mutual fund's.
+    ("09259D548", "us_large_core",       0.5665, _LIFEPATH_2065_AS_OF, _LIFEPATH_2065_SOURCE),
+    ("09259D548", "us_small_core",       0.0356, _LIFEPATH_2065_AS_OF, _LIFEPATH_2065_SOURCE),
+    ("09259D548", "intl_developed",      0.2471, _LIFEPATH_2065_AS_OF, _LIFEPATH_2065_SOURCE),
+    ("09259D548", "emerging_markets",    0.1302, _LIFEPATH_2065_AS_OF, _LIFEPATH_2065_SOURCE),
+    ("09259D548", "core_fi_credit",      0.0100, _LIFEPATH_2065_AS_OF, _LIFEPATH_2065_SOURCE),
+    ("09259D548", "real_assets_reit",    0.0087, _LIFEPATH_2065_AS_OF, _LIFEPATH_2065_SOURCE),
+    ("09259D548", "cash",                0.0019, _LIFEPATH_2065_AS_OF, _LIFEPATH_2065_SOURCE),
 ]
 
 

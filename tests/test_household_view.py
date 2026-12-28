@@ -138,12 +138,16 @@ def test_account_breakdown_has_expected_columns():
         assert col in result.columns, f"Missing column: {col!r}"
 
 
-def test_account_breakdown_has_7_rows():
+def test_account_breakdown_has_a_row_for_each_account_in_the_file():
+    """Counted from the positions file, which gained the current employer's 401(k) in
+    December 2026; seven was pinned here."""
     _skip_if_no_holdings()
     from src.household import build_account_breakdown
     pos, acct, sec = _load_fixtures()
     result = build_account_breakdown(pos, acct, sec)
-    assert len(result) == 7, f"Expected 7 account rows, got {len(result)}"
+    accounts = pos["pseudonym"].nunique()
+    assert accounts >= 1, "premise: the file holds accounts"
+    assert len(result) == accounts, f"Expected {accounts} account rows, got {len(result)}"
 
 
 # ── build_strategic_comparison ────────────────────────────────────────────────

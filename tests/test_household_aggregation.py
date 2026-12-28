@@ -330,7 +330,8 @@ def test_household_summary_keys_and_values():
     assert abs(summary["total_aum"] - source_total) <= 1.0
     assert abs(summary["self_aum"] - source_self) <= 1.0
     assert abs(summary["self_aum"] + summary["external_aum"] - summary["total_aum"]) <= 1.0
-    assert summary["account_count"] == 7
+    # The file's own accounts (seven until the current employer's 401(k) joined).
+    assert summary["account_count"] == pos["pseudonym"].nunique() >= 1
     assert summary["as_of_date"] == "2026-07-08"
 
 

@@ -212,6 +212,17 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+def _kept(before, after) -> None:
+    """Every account label and security name ``before`` held is byte for byte the same
+    ``after``. A start may also add a row the seeds list and the book lacked, as the
+    current employer's 401(k) and its two funds were in December 2026; that is a new row,
+    not a changed label."""
+    ids, tickers = {r[0] for r in before[0]}, {r[0] for r in before[1]}
+    assert [r for r in after[0] if r[0] in ids] == before[0], "an account label changed"
+    assert [r for r in after[1] if r[0] in tickers] == before[1], "a security name changed"
+    assert len(after[0]) >= len(before[0]) and len(after[1]) >= len(before[1])
+
+
 @WITH_OR_WITHOUT
 def test_a_start_on_the_personal_book_changes_no_label(withheld, tmp_path, monkeypatch):
     from src.personal_profile import _PROFILE_PATH
@@ -233,5 +244,5 @@ def test_a_start_on_the_personal_book_changes_no_label(withheld, tmp_path, monke
     p.write_text(json.dumps(profile), encoding="utf-8")
     before = _labels(copy)
     _start(monkeypatch, copy, p)
-    assert _labels(copy) == before
+    _kept(before, _labels(copy))
     assert _sha(TRACKER_DB) == sha
