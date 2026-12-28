@@ -143,11 +143,22 @@ def _price_and_status(
 
     ``account_id`` names the account holding the position. With it, a position whose
     ticker split after the account's first trade in it is unresolved, its reason
-    ``split_unadjusted`` and its detail the split (split_crossing), and nothing is
-    priced. Not inside a quarter lock: a lock serves the closes it holds, on the scale
+    ``split_unadjusted`` and its detail the split (split_crossing), and no price is
+    served. Not inside a quarter lock: a lock serves the closes it holds, on the scale
     its share counts were valued at, and nothing locked moves.
+
+    The prices are loaded BEFORE the split is looked up. The fetch that first brings a
+    split records it and moves the stored closes to the new scale (prices._apply_split),
+    so a lookup made before it found nothing, and the read that recorded the split
+    valued the old share counts at the new-scale closes. Only the reads after it
+    withheld the position.
     """
     from src import prices as _prices
+    fetch = price_ticker or ticker
+    try:
+        frame, error = get_prices(fetch, start, end), None
+    except Exception as exc:                                     # noqa: BLE001
+        frame, error = None, exc
     if account_id is not None and _prices._PRICE_LOCK.get() is None:
         crossing = split_crossing(ticker, account_id)
         if crossing is not None:
@@ -157,16 +168,13 @@ def _price_and_status(
                 TickerStatus(ticker, False, reason=SPLIT_UNADJUSTED,
                              detail=split_detail(*crossing)),
             )
-    fetch = price_ticker or ticker
-    try:
-        frame = get_prices(fetch, start, end)
-    except Exception as exc:                                     # noqa: BLE001
+    if error is not None:
         return (
             pd.DataFrame({"close": pd.Series(dtype=float),
                           "adj_close": pd.Series(dtype=float)}),
             TickerStatus(ticker, False,
-                         reason=classify_miss(fetch, start, end, error=exc),
-                         error=exc),
+                         reason=classify_miss(fetch, start, end, error=error),
+                         error=error),
         )
     if frame.empty:
         return frame, TickerStatus(
@@ -729,7 +737,7 @@ def raw_window_holdings(start: str, end: str, *, account_id: int
     from src.cache import valuation_in_force
     ledger_book = _account_ledger(account_id, valuation_in_force()[1])
     reinvested = set(ledger_book.loc[ledger_book["lot_source"] == "drip", "ticker"])
-    book = _start_held_book(ledger_book, start, end)
+    book = _start_held_book(ledger_book, start, end, account_id=account_id)
     held = _raw_held(book, end, account_id=account_id, start=start)
     line = _dividend_income(book, held, end, account_id=account_id, reinvested=reinvested)
 
@@ -745,7 +753,25 @@ def raw_window_holdings(start: str, end: str, *, account_id: int
     return on(start), on(end), swept
 
 
-def _start_held_book(book: pd.DataFrame, start: str, end: str) -> pd.DataFrame:
+def _dividends_after_load(ticker: str, start: str, end: str, *,
+                          account_id: Optional[int]) -> pd.Series:
+    """``ticker``'s stored dividends in [start, end], read after its prices for that window
+    are loaded.
+
+    A dividend is stored by the price fetch that brings its ex-date's close
+    (prices.fetch_prices), and get_dividends reads only what is stored (#494). Read the
+    other way round, the first read after the stored closes fell behind met the fetched
+    closes, each lower by its dividend, without the dividends, and only the reads after it
+    counted them: a page whose figures were cached on the first read printed a lower
+    return than a page read after it. The load is the valuation's own (_price_and_status),
+    which records a failed fetch in the holding's status rather than raising; the
+    valuation's read reports it."""
+    _price_and_status(ticker, start, end, account_id=account_id)
+    return get_dividends(ticker, start, end)
+
+
+def _start_held_book(book: pd.DataFrame, start: str, end: str, *,
+                     account_id: Optional[int] = None) -> pd.DataFrame:
     """The book with the holdings at the end of ``start`` held fixed through ``end``: every
     trade on or before ``start``, and each DRIP lot after it, scaled to the part of its
     dividend those holdings earned. A lot is paid from its fund's latest dividend on or
@@ -764,7 +790,8 @@ def _start_held_book(book: pd.DataFrame, start: str, end: str) -> pd.DataFrame:
                                           -rows["shares"]).sum())
 
     first = book["trade_date"].min()
-    ex_dates = {t: [d.isoformat() for d in get_dividends(t, first, end).index]
+    ex_dates = {t: [d.isoformat() for d in
+                    _dividends_after_load(t, first, end, account_id=account_id).index]
                 for t in lots["ticker"].unique()}
     out = kept
     for _i, lot in lots.iterrows():
@@ -821,7 +848,8 @@ def _dividend_income(book: pd.DataFrame, held: pd.DataFrame, end: str, *,
 
     Every dividend is income in its fund's sleeve on its ex-date: the shares held at the
     previous day's end, DRIP lots included, times the amount, from the stored dividends
-    (get_dividends, which inside a quarter lock serves the lock's own).
+    (get_dividends, which inside a quarter lock serves the lock's own), each fund's read
+    after its prices are loaded (_dividends_after_load).
     * A dividend on a fund the book reinvests, one its ledger holds DRIP lots for, stays
       in that sleeve, held at its amount, until its DRIP lot reinvests it there. Each
       DRIP lot is paid from it on the lot's date: the lot's dollars, shares × price +
@@ -851,7 +879,8 @@ def _dividend_income(book: pd.DataFrame, held: pd.DataFrame, end: str, *,
     for ticker in held.columns:
         if ticker == "SPAXX":
             continue
-        for ex, amount in get_dividends(ticker, first, end).items():
+        for ex, amount in _dividends_after_load(ticker, first, end,
+                                                account_id=account_id).items():
             ex_ts = pd.Timestamp(ex)
             before = ex_ts - pd.Timedelta(days=1)
             if before < days[0] or ex_ts > days[-1]:
