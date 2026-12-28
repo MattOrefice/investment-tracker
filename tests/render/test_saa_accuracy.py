@@ -242,3 +242,16 @@ def test_the_thesis_types_no_reading_of_the_curve_or_credit(saa_page):
     assert "The allocation sustains 80% in equity rather than timing valuation" in text
     for typed in ("normalized 2/10", "do not yet signal stress"):
         assert typed not in text
+
+
+def test_the_thesis_names_no_cape_level_its_evidence_does_not_reach(saa_page):
+    """It said "CAPE readings above 40 are associated with low or negative forward 10-year
+    real returns" while CAPE stood at 38.3 (December 2026). The evidence it rests on is the
+    months with a CAPE of 35 or more, so it says "readings this high", after the sentence
+    that gives the reading."""
+    at = saa_page[0] if isinstance(saa_page, tuple) else saa_page
+    text = " ".join(m.value for m in at.markdown)
+    assert ("rather than timing valuation: readings this high have been followed by low or "
+            "negative real returns over the next 10 years, but valuation alone has been a poor "
+            "market-timing signal.") in text
+    assert "above 40" not in text

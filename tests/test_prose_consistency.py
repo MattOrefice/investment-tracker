@@ -649,15 +649,17 @@ def test_saa_thesis_cape_label_matches_computed_percentile():
     )
 
 
-def test_saa_thesis_above_40_cape_reference_still_relevant():
-    """Soft-warning test: static 'CAPE above 40' reference in SAA thesis should be reviewed
-    if current CAPE drops materially below 35.
+def test_saa_thesis_readings_this_high_still_describe_cape():
+    """Soft-warning test: the SAA thesis's static 'readings this high' sentence should be
+    reviewed if current CAPE drops below 35.
 
-    pages/1_SAA.py contains a static empirical sentence: 'historical CAPE readings above 40
-    have been associated with low or negative forward 10-year real returns.' This is accurate
-    at extreme CAPE levels but becomes misleading if CAPE falls significantly. This test does
-    NOT fail CI — it issues a pytest warning when the cached CAPE drops below 35, signaling
-    that the static prose reference may need updating.
+    pages/1_SAA.py says, after the derived CAPE sentence, that 'readings this high have been
+    followed by low or negative real returns over the next 10 years'. Its evidence is the 34
+    months in Shiller's December 4, 2026 file with a CAPE of 35 or more and ten years of data
+    after them, so below 35 the sentence claims more than that evidence shows. It named 40
+    until December 2026, while CAPE stood at 38.3. This test does NOT fail CI: it issues a
+    pytest warning when the cached CAPE drops below 35, signaling that the static sentence
+    may need updating.
     """
     import warnings
     from src.shiller import get_cape_series
@@ -672,10 +674,11 @@ def test_saa_thesis_above_40_cape_reference_still_relevant():
 
     if cv < REVIEW_THRESHOLD:
         warnings.warn(
-            f"Current CAPE ({cv:.1f}x) has dropped below {REVIEW_THRESHOLD}x. "
-            "Review the static 'CAPE above 40' sentence in the SAA thesis paragraph "
-            "(pages/1_SAA.py): it may no longer describe current valuation conditions. "
-            "The valuation sentence before it, and its precedent years, are derived.",
+            f"Current CAPE ({cv:.1f}x) has dropped below {REVIEW_THRESHOLD}x, where the "
+            "evidence for the SAA thesis's static 'readings this high have been followed by "
+            "low or negative real returns' sentence (pages/1_SAA.py) stops. Review it: it may "
+            "no longer describe current valuation conditions. The valuation sentence before "
+            "it, and its precedent years, are derived.",
             UserWarning,
             stacklevel=2,
         )

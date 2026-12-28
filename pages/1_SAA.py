@@ -150,18 +150,23 @@ with col:
     _real_wt     = _require_weight(sub_classes, "Real Assets")
     _tips_wt     = _require_weight(sub_classes, "TIPS")
     _core_fi_wt  = _require_weight(sub_classes, "Core Fixed Income")
-    # TODO: the static "CAPE readings above 40" sentence should be reviewed if CAPE
-    # falls materially below 40. The valuation sentence before it is derived. See
-    # test_saa_thesis_above_40_cape_reference_still_relevant.
+    # "Readings this high" rests on Shiller's December 4, 2026 file: 34 months had a CAPE of
+    # 35 or more and ten years of data after them, all in 1998 to 2001, and their real
+    # returns ran from -5.9% to 1.1% a year, against an average of 6.7% over every month
+    # (each month from 1881 to 2016, over the ten years after it). The sentence named 40
+    # while CAPE stood at 38.3 (December 2026).
+    # TODO: review the sentence if CAPE falls below 35, where that evidence stops. The
+    # valuation sentence before it is derived. See
+    # test_saa_thesis_readings_this_high_still_describe_cape.
     st.markdown(
         # It went on that the allocation "balances them against a normalized 2/10 yield
         # curve and HY credit spreads that do not yet signal stress": two readings typed
         # here, beside a Macro page that had the curve flat at +17 bps and the HY spread in
         # the 94th percentile of its history (December 2026).
         f"{_load_cape_sentence()} "
-        f"The allocation sustains {round(_equity_wt * 100)}% in equity rather than timing valuation: CAPE "
-        f"readings above 40 are associated with low or negative forward 10-year real returns, but "
-        f"valuation alone has been a poor market-timing signal."
+        f"The allocation sustains {round(_equity_wt * 100)}% in equity rather than timing valuation: "
+        f"readings this high have been followed by low or negative real returns over the next "
+        f"10 years, but valuation alone has been a poor market-timing signal."
     )
     # Factor-tilt prose is derived from the sleeves PRESENT IN THIS BOOK, so it
     # describes what is actually held rather than a frozen taxonomy. On the demo
