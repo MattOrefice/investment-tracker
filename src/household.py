@@ -1724,12 +1724,19 @@ def advisor_fixed_income_tickers(
     positions_df: pd.DataFrame, accounts_df: pd.DataFrame, securities_df: pd.DataFrame,
 ) -> list[str]:
     """The tickers of the advisor's fixed-income book, read from the book: every
-    holding in an externally managed account (accounts.managed_by = 'external') whose
-    sleeve is in ADVISOR_FIXED_INCOME_SLEEVES, sorted. Empty when the book holds none."""
+    holding in an account manager_label calls the advisor's whose sleeve is in
+    ADVISOR_FIXED_INCOME_SLEEVES, sorted. Empty when the book holds none.
+
+    It read every externally managed account (managed_by = 'external'), workplace plans
+    included, so a plan's bond fund was listed as the advisor's (December 2026). A plan's
+    funds are the plan's menu: the accounts are picked the way the page counts the
+    advisor's, by manager_label, which needs each account's tax_treatment."""
     if positions_df.empty or accounts_df.empty or securities_df.empty:
         return []
-    external = set(accounts_df.loc[accounts_df["managed_by"] == "external", "pseudonym"])
+    advisor = {p for p, m, t in zip(accounts_df["pseudonym"], accounts_df["managed_by"],
+                                    accounts_df["tax_treatment"])
+               if manager_label(m, t) == "Advisor"}
     sleeve_of = dict(zip(securities_df["ticker"], securities_df["sleeve_category"]))
-    held = positions_df.loc[positions_df["pseudonym"].isin(external), "symbol"]
+    held = positions_df.loc[positions_df["pseudonym"].isin(advisor), "symbol"]
     return sorted({str(s) for s in held
                    if sleeve_of.get(s) in ADVISOR_FIXED_INCOME_SLEEVES})

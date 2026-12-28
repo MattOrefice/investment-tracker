@@ -124,6 +124,24 @@ def test_only_the_advisors_accounts_are_called_the_advisors(
         "Plan"]
 
 
+def test_the_advisors_bond_list_names_no_fund_of_the_workplace_plans(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    """The synthesis's fixed-income list read every externally managed account, so a bond
+    fund in the workplace plan was named as the advisor's (December 2026). A synthetic plan
+    holds one, and the advisor's taxable account another."""
+    import pandas as pd
+    import tests.test_sell_plan as tsp
+    positions = pd.concat([tsp.PAGE_POSITIONS, pd.DataFrame([
+        tsp._pos("acct_wkpl_02", "GBOSX", 5_000.0, 5_000.0),
+        tsp._pos("acct_taxable_02", "BFRIX", 4_000.0, 4_000.0)])], ignore_index=True)
+    monkeypatch.setattr(tsp, "PAGE_POSITIONS", positions)
+    at = _page(monkeypatch, tmp_path, bootstrapped_book, tmp_path / "nothing_here")
+    synthesis = next(str(m.value) for m in at.markdown
+                     if "a multi-sector fixed income book" in str(m.value))
+    assert "a multi-sector fixed income book (BFRIX) built around" in synthesis
+    assert "GBOSX" not in synthesis
+
+
 def _log(book: Path, trades: "list[tuple[str, float]]") -> None:
     """Buys logged in the self-directed taxable account's ledger."""
     with sqlite3.connect(book) as con:
