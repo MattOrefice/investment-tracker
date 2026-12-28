@@ -30,10 +30,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 TRACKER_DB = Path(__file__).resolve().parent.parent / "data" / "tracker.db"
 
+FALSIFIER = "\n\n**Would revisit if** "
+
 # In-place substring swaps (OLD must be present verbatim, else abort). For the
 # appends, OLD is the closing sentence and NEW is that sentence + the falsifier
-# paragraph(s); the idempotency guard checks NEW (repl) before OLD, so an
-# already-appended rationale is left untouched even though OLD is a prefix of NEW.
+# paragraph(s); the idempotency guard (_applied) looks for what NEW leaves behind before
+# it looks for OLD, so an already-appended rationale is left untouched even though OLD is
+# a prefix of NEW.
 SUBS = {
     "VOO": [
         ("liquidity I don't need.",
@@ -129,6 +132,13 @@ def _superseded(ticker: str, text) -> bool:
     return text is not None and _sha(text) in LATER.get(ticker, ())
 
 
+def _applied(old: str, repl: str, text: str) -> bool:
+    """Whether ``text`` already carries the swap: its own words, or, for an append, any
+    falsifier paragraph after the same closing sentence. Step 7 rewords the one this step
+    gives VOO, and a second run of the sync used to add the old one back beside it."""
+    return repl in text or (repl.startswith(old + FALSIFIER) and old + FALSIFIER in text)
+
+
 def _current(conn, ticker):
     return conn.execute(
         "SELECT holding_rationale FROM securities WHERE ticker = ?", (ticker,)
@@ -154,8 +164,8 @@ def main() -> int:
                 continue
             new = text
             for old, repl in pairs:
-                if repl in new:
-                    continue  # already applied
+                if _applied(old, repl, new):
+                    continue
                 if old not in new:
                     print(f"ABORT: expected text not found in tracker.db {t} rationale — "
                           "the text has diverged; refusing to guess. Inspect manually.")
