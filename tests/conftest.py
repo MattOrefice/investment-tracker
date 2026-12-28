@@ -44,7 +44,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 # made that folder and none removed it, and the PDF tests' Chrome (kaleido) left its
 # scoped_dir folders and extension downloads in the OS temp directory. One CI-style run
 # at 970ff99 left 8 of the folders (142 MiB), 17 scoped_dir folders (497 MiB) and 51 of
-# Chrome's .tmp files (149 MiB) on December 28, 2026. So the folder is this interpreter's
+# Chrome's .tmp files (150 MiB) on December 28, 2026. So the folder is this interpreter's
 # own temp folder: the runtime cache sits in it, and so does CHILD_TEMP, which TMP, TEMP
 # and TMPDIR name for every process this one starts. Chrome is given a copy of this
 # environment when it starts, so whatever it leaves is this run's and nobody else's. This

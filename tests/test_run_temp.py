@@ -3,7 +3,7 @@
 Every interpreter that imported tests/conftest.py made a demo-runtime-cache folder there
 and none removed it, and the PDF tests' Chrome left its scoped_dir folders and extension
 downloads beside them. One CI-style run at 970ff99 left 8 of those folders (142 MiB), 17
-scoped_dir folders (497 MiB) and 51 of Chrome's .tmp files (149 MiB) on December 28, 2026.
+scoped_dir folders (497 MiB) and 51 of Chrome's .tmp files (150 MiB) on December 28, 2026.
 
 Each interpreter's folder is now its own temp folder: the runtime cache sits in it, and so
 does CHILD_TEMP, which TMP, TEMP and TMPDIR name for every process it starts, Chrome among
