@@ -1467,15 +1467,21 @@ def test_page14_value_tables_total_and_summaries_live(monkeypatch):
     at = AppTest.from_file(str(ROOT / "pages" / "14_Asset_Location.py"), default_timeout=90).run()
     assert not at.exception, f"page raised: {at.exception}"
 
-    # 1. every Value ($) table totals its Value column in a trailing 'Total' row
-    value_tables = [d.value for d in at.dataframe if "Value ($)" in list(d.value.columns)]
+    # 1. every Value ($) table totals its Value column in a trailing 'Total' row, and the
+    #    rows as printed add up to the Total as printed, to the cent. The column prints
+    #    cents; in whole dollars each row was rounded on its own and they missed by $1.
+    import json
+    value_tables = [d for d in at.dataframe if "Value ($)" in list(d.value.columns)]
     assert value_tables, "no Value ($) tables rendered"
-    for t in value_tables:
+    for d in value_tables:
+        t = d.value
         assert str(t.iloc[-1]["Holding"]) == "Total", f"no Total row: {list(t['Holding'])}"
-        body = t.iloc[:-1]
-        assert abs(float(body["Value ($)"].sum()) - float(t.iloc[-1]["Value ($)"])) < 0.5, (
-            "Total row Value must equal the sum of the rows above it"
-        )
+        printed = json.loads(d.proto.columns)["Value ($)"]["type_config"]
+        assert printed.get("format") == "dollar" and printed.get("step") is None, (
+            f"Value ($) does not print to the cent: {printed}")
+        rows = sum(round(float(v) * 100) for v in t.iloc[:-1]["Value ($)"])
+        assert rows == round(float(t.iloc[-1]["Value ($)"]) * 100), (
+            "the rows printed must add up to the Total printed, to the cent")
 
     md = " ||| ".join(m.value for m in at.markdown)
     caps = " ||| ".join(c.value for c in at.caption)
