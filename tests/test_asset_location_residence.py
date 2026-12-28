@@ -445,6 +445,31 @@ def test_the_household_views_fixed_income_list_is_read_from_the_book():
     assert advisor_fixed_income_tickers(pos, self_directed, sec) == []
 
 
+def test_the_advisors_bond_list_leaves_a_workplace_plans_bond_fund_out():
+    """It read every externally managed account, so a workplace plan's bond fund was listed
+    as the advisor's (December 2026). The accounts are picked as the page counts the
+    advisor's, with manager_label. A synthetic plan holds a core-plus bond fund."""
+    from src.household import advisor_fixed_income_tickers, manager_label
+    pos, acct, sec = _tod_book("HIMU", "JCPB")
+    acct = pd.concat([acct, pd.DataFrame([{
+        "pseudonym": "plan", "display_name": "Synthetic plan",
+        "tax_treatment": "workplace_plan", "managed_by": "external"}])], ignore_index=True)
+    sec = pd.concat([sec, pd.DataFrame([{
+        "ticker": "PLANBOND", "name": "PLANBOND", "tax_efficiency": "low",
+        "sleeve_category": "core_fi_credit"}])], ignore_index=True)
+    pos = pd.concat([pos, pd.DataFrame([{
+        "pseudonym": "plan", "symbol": "PLANBOND", "current_value": 10000.0,
+        "total_gain_loss": 0.0, "cost_basis_total": 10000.0}])], ignore_index=True)
+    assert set(acct.loc[acct["managed_by"] == "external", "pseudonym"]) == {"tod", "plan"}, (
+        "premise: the plan is externally managed, so managed_by alone would list its fund")
+    assert [manager_label(m, t) for m, t in zip(acct["managed_by"], acct["tax_treatment"])] == [
+        "Advisor", "Plan"]
+    assert advisor_fixed_income_tickers(pos, acct, sec) == ["HIMU", "JCPB"]
+    in_the_advisors = pos.assign(pseudonym="tod")
+    assert advisor_fixed_income_tickers(in_the_advisors, acct, sec) == [
+        "HIMU", "JCPB", "PLANBOND"], "the same fund in the advisor's account is listed"
+
+
 def test_binding_never_changes_the_authored_groups():
     pos, acct, sec = _tod_book("HIMU")
     la.bind_groups_to_book(sec, pos, acct)
