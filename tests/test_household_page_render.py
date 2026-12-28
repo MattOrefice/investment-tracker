@@ -86,12 +86,42 @@ def test_its_counts_are_counted_and_its_codes_are_words(
     accounts = next(m.value for m in at.metric if m.label == "Accounts")
     assert str(accounts) == "5"
     said = _said(at)
-    assert "Advisor-managed: 4 of 5 accounts." in said and "of seven" not in said
+    assert "Advisor-managed: 3 of 5 accounts." in said and "of seven" not in said
     shown = " ".join(d.value.to_string() for d in at.dataframe)
     for code in ("no_exposure", "workplace_plan", "roth_ira", "traditional_ira", "external"):
         assert code not in shown, code
-    for word in ("none held", "underweight", "Workplace plan", "Roth IRA", "Advisor", "Self"):
+    for word in ("none held", "underweight", "Workplace plan", "Roth IRA", "Advisor", "Self",
+                 "Plan"):
         assert word in shown, word
+
+
+def test_only_the_advisors_accounts_are_called_the_advisors(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    """It called every account not managed by self "Advisor", the workplace plan included,
+    and counted it and its dollars in the advisor's book (December 2026). The self and
+    external totals, and managed_by, do not move."""
+    import tests.test_sell_plan as tsp
+    returns = tmp_path / "private"
+    returns.mkdir()
+    for name in ("household_performance.csv", "household_benchmarks.csv"):
+        shutil.copyfile(SAMPLES / name, returns / name)
+    at = _page(monkeypatch, tmp_path, bootstrapped_book, returns)
+    p = tsp.PAGE_POSITIONS
+    value = lambda accts: float(p.loc[p["pseudonym"].isin(accts), "current_value"].sum())
+    advisor = value(["acct_taxable_02", "acct_roth_01", "acct_trad_ira_01"])
+    external = advisor + value(["acct_wkpl_02"])
+    said = _said(at)
+    assert ("the advisor-managed accounts (3 of 5 accounts, \\$" f"{advisor:,.0f}).") in said
+    assert f"{external:,.0f}" not in " ".join(str(c.value) for c in at.caption)
+    tiles = {m.label: m.value for m in at.metric}
+    assert tiles["Ext. Managed"] == f"${external:,.0f}"
+    assert tiles["Self-Directed"] == f"${value(['acct_01']):,.0f}"
+    for columns in (("Tax Treatment", "Dominant Sleeve"), ("1Y", "SI Start")):
+        table = next(d.value for d in at.dataframe if set(columns) <= set(d.value.columns))
+        assert sorted(table["Managed By"]) == ["Advisor", "Advisor", "Advisor", "Plan", "Self"]
+    accounts = next(d.value for d in at.dataframe if "Dominant Sleeve" in d.value.columns)
+    assert list(accounts.loc[accounts["Tax Treatment"] == "Workplace plan", "Managed By"]) == [
+        "Plan"]
 
 
 def _log(book: Path, trades: "list[tuple[str, float]]") -> None:

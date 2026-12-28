@@ -339,12 +339,12 @@ def test_the_note_and_the_synthesis_name_roles_not_people():
     """Who runs an account is said as the page's tables say it: self-directed, or the
     advisor. Neither passage gives a relation or an age."""
     import re
-    from src.household import MANAGED_BY_LABEL, methodology_note_markdown
+    from src.household import manager_label, methodology_note_markdown
     note = methodology_note_markdown()
     page = (ROOT / "pages" / "13_Household_View.py").read_text(encoding="utf-8")
     people = re.compile(r"\b(mother|father|spouse|family|hers?)\b|-year-old", re.I)
     assert people.findall(note) == [] and people.findall(page) == []
-    assert f"the {MANAGED_BY_LABEL['external'].lower()} runs" in note
+    assert f"the {manager_label('external', 'taxable').lower()} runs" in note
 
 
 def test_methodology_note_figures_are_templated_not_hardcoded():
@@ -467,6 +467,10 @@ def _make_accounts_df_7():
             "self", "external", "external", "external",
             "external", "external", "external",
         ],
+        "tax_treatment": [
+            "taxable", "taxable", "roth_ira", "workplace_plan",
+            "traditional_ira", "hsa", "workplace_plan",
+        ],
     })
 
 
@@ -540,6 +544,33 @@ def test_build_performance_table_self_directed_sorts_first():
     tbl = build_performance_table(_make_perf_df_twr(), _make_accounts_df_7(), return_type="TWR")
     assert tbl.iloc[0]["Account"] == "Individual Taxable (Self-Directed)"
     assert tbl.iloc[0]["Managed By"] == "Self"
+
+
+@pytest.mark.parametrize("managed_by, tax_treatment, label", [
+    ("self", "taxable", "Self"),
+    ("self", "workplace_plan", "Self"),            # managed_by self comes first
+    ("external", "workplace_plan", "Plan"),
+    ("external", "taxable", "Advisor"),
+    ("external", "roth_ira", "Advisor"),
+    ("external", "traditional_ira", "Advisor"),
+    ("external", "hsa", "Advisor"),
+])
+def test_manager_label_calls_only_the_advisors_accounts_the_advisors(
+        managed_by, tax_treatment, label):
+    """It called every account not managed by self "Advisor", workplace plans included
+    (December 2026)."""
+    from src.household import manager_label
+    assert manager_label(managed_by, tax_treatment) == label
+
+
+def test_the_returns_table_calls_a_workplace_plan_the_plans():
+    from src.household import build_performance_table
+    tbl = build_performance_table(_make_perf_df_twr(), _make_accounts_df_7(), return_type="TWR")
+    said = dict(zip(tbl["Account"], tbl["Managed By"]))
+    assert said == {
+        "Individual Taxable (Self-Directed)": "Self", "Individual Taxable (TOD)": "Advisor",
+        "Roth IRA": "Advisor", "Former employer's 401(k)": "Plan", "Traditional IRA": "Advisor",
+        "HSA": "Advisor", "Former employer's plan (unvested)": "Plan"}
 
 
 def test_load_benchmarks_missing_file_returns_empty_df(tmp_path):
