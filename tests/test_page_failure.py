@@ -18,9 +18,11 @@ SENTENCE = "This page did not finish loading."
 def _broken_landing_page(monkeypatch, hide: str, demo: bool = True):
     from streamlit.testing.v1 import AppTest
     import src.asof as asof
+    from tests.conftest import _pin_mode
+    # Both ways: the local harness runs in personal mode from .env, so a test that only
+    # assumed demo mode met the personal book's page there.
+    _pin_mode(monkeypatch, "demo" if demo else "personal")
     if not demo:
-        from tests.conftest import _pin_mode
-        _pin_mode(monkeypatch, "personal")
         monkeypatch.setattr("src.bootstrap.bootstrap_personal_db",
                             lambda: {"unmapped_holdings": None})
         monkeypatch.setattr("src.bootstrap.unmapped_holdings_notice", lambda _check: None)
