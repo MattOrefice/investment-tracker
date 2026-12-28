@@ -54,6 +54,7 @@ from src.location_actions import (
     # tax year, each cited with its document's date (#735).
     ideal_location_reference,
     bind_groups_to_book,
+    card_account_gone,
     decision_review,
     STATUS_ORDER,
     STATUS_LABEL,
@@ -443,6 +444,12 @@ for group in _ordered_groups:
             st.markdown(f"**For.** {_card['body']}")
             if _card["show_against"]:
                 st.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
+        elif (_gone := card_account_gone(group, positions_df, accounts_df)) is not None:
+            # Its text prints a figure from an account the positions file does not hold
+            # (a rollover emptied it): the heading and the rows stay, and the text is
+            # this (December 2026). It used to raise on the missing figure.
+            st.subheader(f"{group['title']}  ·  {group['score']}/10")
+            st.markdown(escape_md(_gone))
         else:
             st.subheader(f"{group['title']}  ·  {group['score']}/10")
             # One-line imperative decision, directly under the score — what to DO, in
