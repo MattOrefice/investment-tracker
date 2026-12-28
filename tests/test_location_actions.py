@@ -1482,6 +1482,8 @@ def test_page14_value_tables_total_and_summaries_live(monkeypatch):
         rows = sum(round(float(v) * 100) for v in t.iloc[:-1]["Value ($)"])
         assert rows == round(float(t.iloc[-1]["Value ($)"]) * 100), (
             "the rows printed must add up to the Total printed, to the cent")
+        # The Total row's blank money columns print a dash, not "None" (December 2026).
+        assert d.proto.placeholder == "—", f"a blank prints {d.proto.placeholder!r}"
 
     md = " ||| ".join(m.value for m in at.markdown)
     caps = " ||| ".join(c.value for c in at.caption)
@@ -2237,6 +2239,20 @@ def test_a_nonzero_buy_never_prints_as_zero_in_the_buy_tables():
     "$0" — a real amount shown as zero."""
     assert DEPLOY_BUY_FORMAT % 0.40 == "$0.40"
     assert DEPLOY_BUY_FORMAT % 1.13 == "$1.13"
+
+
+def test_page14_position_tables_print_a_dash_where_the_total_row_has_no_figure():
+    """The Total row totals Value alone and leaves the other money columns blank, and a
+    blank printed "None" (December 2026). Liquidity's tables pass placeholder="—", and so
+    does the call that prints every position table."""
+    import ast
+    tree = ast.parse((ROOT / "pages" / "14_Asset_Location.py").read_text(encoding="utf-8"))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+             and ast.unparse(n.func) == "st.dataframe" and "'Annual Benefit ($)'" in ast.unparse(n)]
+    assert len(calls) == 1, "premise: one call prints the position tables"
+    placeholder = {k.arg: k.value for k in calls[0].keywords}.get("placeholder")
+    assert isinstance(placeholder, ast.Constant) and placeholder.value == "—", (
+        "the position tables print no dash where the Total row has no figure")
 
 
 def test_page14_buy_columns_use_the_cents_format():
