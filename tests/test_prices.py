@@ -2,7 +2,6 @@
 import pathlib
 import sqlite3
 import sys
-import tempfile
 from datetime import date
 
 import pandas as pd
@@ -11,15 +10,15 @@ import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 
-def _make_db_with_prices(rows: list[tuple]) -> pathlib.Path:
-    """Create a temp SQLite DB with a prices table pre-populated with *rows*.
+def _make_db_with_prices(rows: list[tuple], directory: pathlib.Path) -> pathlib.Path:
+    """Create a SQLite DB in *directory* (a test's tmp_path) with a prices table
+    pre-populated with *rows*. It was a NamedTemporaryFile(delete=False) in the OS temp
+    directory, which nothing removed (#715).
 
     rows: list of (ticker, price_date, close, adj_close)
     Returns the db path.
     """
-    tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-    tmp.close()
-    path = pathlib.Path(tmp.name)
+    path = directory / "prices.db"
     conn = sqlite3.connect(str(path))
     conn.execute(
         """CREATE TABLE prices (
@@ -39,7 +38,7 @@ def _make_db_with_prices(rows: list[tuple]) -> pathlib.Path:
     return path
 
 
-def test_get_prices_deduplicates_index(monkeypatch):
+def test_get_prices_deduplicates_index(monkeypatch, tmp_path):
     """get_prices must not return a DataFrame with a duplicated index.
 
     Scenario mirrors the Cloud $30 bug: the DB has prices up to May-5, and the
@@ -56,7 +55,7 @@ def test_get_prices_deduplicates_index(monkeypatch):
         (ticker, "2025-01-03", 101.0, 101.0),
         (ticker, "2025-01-06", 102.0, 102.0),
     ]
-    db_path = _make_db_with_prices(rows)
+    db_path = _make_db_with_prices(rows, tmp_path)
 
     # Patch get_connection so prices.py uses our temp DB
     import sqlite3 as _sq3
@@ -91,7 +90,7 @@ def test_get_prices_deduplicates_index(monkeypatch):
     )
 
 
-def test_get_prices_returns_dataframe_with_correct_columns(monkeypatch):
+def test_get_prices_returns_dataframe_with_correct_columns(monkeypatch, tmp_path):
     """get_prices returns a DataFrame with close and adj_close columns."""
     import src.prices as prices_mod
 
@@ -100,7 +99,7 @@ def test_get_prices_returns_dataframe_with_correct_columns(monkeypatch):
         (ticker, "2025-01-02", 100.0, 99.5),
         (ticker, "2025-01-03", 101.0, 100.4),
     ]
-    db_path = _make_db_with_prices(rows)
+    db_path = _make_db_with_prices(rows, tmp_path)
 
     import sqlite3 as _sq3
     from contextlib import contextmanager
