@@ -356,7 +356,7 @@ def test_methodology_note_figures_are_templated_not_hardcoded():
     from src.location_actions import render_prose
     note = methodology_note_markdown()
     for ph in ("{total_aum}", "{self_aum}", "{external_pct}", "{off_saa_value}",
-               "{account_count}", "{funds_of_funds}"):
+               "{account_count}", "{funds_of_funds}", "{looked_through_share}"):
         assert ph in note, f"methodology note must template {ph}"
     # Invariant: the unresolved template carries NO hardcoded dollar figure — every
     # amount is a placeholder. Replaces a list of specific (real) stale literals;
@@ -369,9 +369,54 @@ def test_methodology_note_figures_are_templated_not_hardcoded():
         "total_aum": "$100,000", "self_aum": "$5,000", "external_pct": "95.0%",
         "off_saa_value": "$60,000", "account_count": "8",
         "funds_of_funds": "The household holds one fund-of-funds, largest first: X (Y).",
+        "looked_through_share": "12%",
     }
     out = render_prose(note, resolved)
     assert all(v in out for v in resolved.values())
+
+
+def _paragraph(note: str, start: str) -> str:
+    found = [p for p in note.split("\n\n") if p.startswith(start)]
+    assert len(found) == 1, f"premise: one paragraph starts {start!r}"
+    return found[0]
+
+
+def test_decision_1_sizes_its_funds_from_the_file():
+    """It said looking through "would misstate the household's true exposure by roughly a
+    third", and called the exposure "one workplace fund's glide path", both typed while the
+    household held more than one such fund (December 2026)."""
+    from src.household import methodology_note_markdown
+    note = methodology_note_markdown()
+    d1 = _paragraph(note, "**Methodology decision 1")
+    assert ("blobs would hide what {looked_through_share} of the household really holds. "
+            "I decompose each") in d1
+    assert ("exposure is actually those funds' glide paths, not discretionary positioning"
+            in d1)
+    for typed in ("roughly a third", "one workplace fund", "misstate"):
+        assert typed not in note, typed
+
+
+def test_with_no_fund_to_look_through_decision_1_ends_after_its_first_sentence():
+    from src.household import methodology_note_markdown
+    note = methodology_note_markdown(looks_through=False)
+    assert _paragraph(note, "**Methodology decision 1") == (
+        "**Methodology decision 1 — look-through over as-held.** {funds_of_funds}")
+    assert "{looked_through_share}" not in note
+    full, short = methodology_note_markdown().split("\n\n"), note.split("\n\n")
+    i = next(k for k, p in enumerate(full) if p.startswith("**Methodology decision 1"))
+    assert short[:i] + short[i + 1:] == full[:i] + full[i + 1:], "only decision 1 differs"
+
+
+@pytest.mark.parametrize("values, total, share", [
+    ([30_000.0, 10_000.0], 73_500.0, "54%"),        # the page's synthetic file
+    ([30_000.0], 63_500.0, "47%"),
+    ([1.0, 0.4], 2.8, "50%"),
+    ([], 100.0, "0%"),
+    ([5.0], 0.0, None),                              # no total: the placeholder raises
+])
+def test_looked_through_share_is_the_funds_value_over_the_household(values, total, share):
+    from src.household import looked_through_share
+    assert looked_through_share([{"value": v} for v in values], total) == share
 
 
 def test_methodology_note_raises_on_unresolvable_figure():
