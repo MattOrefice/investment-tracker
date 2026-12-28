@@ -16,7 +16,7 @@ RFUTX_VALUE    = 50_000.00
 GAOSX_VALUE    = 25_000.00
 CUSIP_VALUE    =  1_000.00
 
-FUND_SYMBOLS = ["RFUTX", "GAOSX", "31564E540"]
+FUND_SYMBOLS = ["RFUTX", "GAOSX", "31564E540", "09259D548"]
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -140,6 +140,23 @@ def test_rfutx_has_7_sleeves(seeded_db):
     df = _compositions_from_db(seeded_db)
     rfutx_rows = df[df["fund_symbol"] == "RFUTX"]
     assert len(rfutx_rows) == 7, f"RFUTX expected 7 composition rows, got {len(rfutx_rows)}"
+
+
+def test_lifepath_2065_is_its_fact_sheets_split(seeded_db):
+    """09259D548, the BlackRock LifePath Index 2065 Fund the current employer's 401(k)
+    holds (December 2026), as its June 30, 2026 fact sheet lists it: Russell 1000 56.65,
+    total international 37.73 of which emerging markets 13.02, small cap 3.56, long credit
+    1.00, REIT 0.87, and the rest cash."""
+    df = _compositions_from_db(seeded_db)
+    rows = df[df["fund_symbol"] == "09259D548"].set_index("underlying_sleeve")
+    assert rows["weight"].round(4).to_dict() == {
+        "us_large_core": 0.5665, "us_small_core": 0.0356, "intl_developed": 0.2471,
+        "emerging_markets": 0.1302, "core_fi_credit": 0.0100, "real_assets_reit": 0.0087,
+        "cash": 0.0019}
+    assert round(rows.loc["intl_developed", "weight"] + rows.loc["emerging_markets", "weight"],
+                 4) == 0.3773, "the fund's total international holding"
+    assert round(rows["weight"].sum(), 4) == 1.0
+    assert set(rows["as_of_date"]) == {"2026-06-30"}
 
 
 def test_gaosx_has_7_sleeves(seeded_db):

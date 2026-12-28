@@ -20,13 +20,14 @@ ALLOWED_TAX_TREATMENTS = frozenset({
     "taxable", "traditional_ira", "roth_ira", "hsa", "workplace_plan", "other"
 })
 
-# The 7 seeded household pseudonyms — the only identifiers that reach the schema.
-# The 7 household accounts. The self-directed taxable book is acct_01 (the db.py
-# base account carrying the ledger) after the Phase 45 identity merge — the
-# household_accounts seed no longer creates a separate acct_taxable_01.
+# The household pseudonyms — the only identifiers that reach the schema. The
+# self-directed taxable book is acct_01 (the db.py base account carrying the ledger)
+# after the Phase 45 identity merge — the household_accounts seed no longer creates a
+# separate acct_taxable_01. acct_wkpl_03, the current employer's 401(k), joined in
+# December 2026.
 HOUSEHOLD_PSEUDONYMS = frozenset({
     "acct_01", "acct_taxable_02", "acct_trad_ira_01", "acct_roth_01",
-    "acct_wkpl_01", "acct_wkpl_02", "acct_hsa_01",
+    "acct_wkpl_01", "acct_wkpl_02", "acct_hsa_01", "acct_wkpl_03",
 })
 
 # Pre-migration accounts shape: mirrors the old live DB (account_number present,
@@ -145,15 +146,18 @@ def test_migration_preserves_legacy_row(migrated_db):
 
 # ── Seed tests ─────────────────────────────────────────────────────────────────
 
-def test_household_has_7_accounts_acct01_plus_6_seeded(seeded_db):
-    # 7 household accounts = acct_01 (the self-directed taxable base account, from
-    # db.py, carrying the ledger) + the 6 accounts household_accounts seeds. The
-    # self-directed book is NOT a separately-seeded acct_taxable_01 (Phase 45 merge).
+def test_household_is_acct01_plus_the_accounts_the_seed_lists(seeded_db):
+    # The household accounts = acct_01 (the self-directed taxable base account, from
+    # db.py, carrying the ledger) + the accounts household_accounts seeds, read from
+    # its own list. The self-directed book is NOT a separately-seeded acct_taxable_01
+    # (Phase 45 merge).
+    from src.seed.household_accounts import _ACCOUNTS
     rows = _household_rows(seeded_db)
-    assert len(rows) == 7
-    assert {r["pseudonym"] for r in rows} - {"acct_01"} == {
+    seeded = {a[2] for a in _ACCOUNTS}
+    assert len(rows) == 1 + len(seeded)
+    assert {r["pseudonym"] for r in rows} - {"acct_01"} == seeded == {
         "acct_taxable_02", "acct_trad_ira_01", "acct_roth_01",
-        "acct_wkpl_01", "acct_wkpl_02", "acct_hsa_01",
+        "acct_wkpl_01", "acct_wkpl_02", "acct_hsa_01", "acct_wkpl_03",
     }
 
 
@@ -197,8 +201,9 @@ def test_account_id_1_untouched_after_seed(seeded_db):
 
 def test_seed_idempotent(seeded_db):
     from src.seed.household_accounts import seed_household_accounts
+    from src.seed.household_accounts import _ACCOUNTS
     seed_household_accounts(seeded_db)  # second run must not raise or duplicate
-    assert len(_household_rows(seeded_db)) == 7
+    assert len(_household_rows(seeded_db)) == 1 + len(_ACCOUNTS)
 
 
 def _accounts_df(db_path):

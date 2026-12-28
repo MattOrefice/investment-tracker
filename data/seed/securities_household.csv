@@ -65,3 +65,5 @@ FINX,Global X FinTech ETF,thematic,high,false,Fintech thematic,false
 IBIT,iShares Bitcoin Trust,crypto,low,false,Spot Bitcoin ETF — not in SAA (per Phase 10 Asset Evaluation framework),false
 MCO,Single stock,single_stock,high,false,Single stock position,true
 UFO,Procure Space ETF,thematic,high,false,Space thematic ETF held in Roth,false
+09259D548,BlackRock LifePath Index 2065 Fund,target_date,medium,false,Look-through to glide path (2026-06-30 factsheet) — CUSIP-as-symbol,false
+VGSLX,Vanguard Real Estate Index Fund Admiral Shares,real_assets_reit,low,false,REIT — another share class of VNQ's fund,false

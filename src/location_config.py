@@ -858,6 +858,8 @@ DIRECTABLE_PSEUDONYMS: frozenset[str] = frozenset({
     "acct_01",           # self-directed taxable — the trade-ledger base account
     "acct_roth_01",      # Roth IRA
     "acct_trad_ira_01",  # Traditional IRA
+    "acct_wkpl_03",      # current employer's 401(k): its funds can be changed any day,
+                         # within the plan's menu
 })
 
 
