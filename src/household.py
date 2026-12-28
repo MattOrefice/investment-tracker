@@ -465,12 +465,26 @@ def household_summary(
 _STATUS_LABEL = {"no_exposure": "none held", "on_target": "on target",
                  "underweight": "underweight", "overweight": "overweight"}
 
-# Account tax treatments and managers, as a table prints them.
+# Account tax treatments, as a table prints them.
 TAX_TREATMENT_LABEL = {
     "taxable": "Taxable", "roth_ira": "Roth IRA", "traditional_ira": "Traditional IRA",
     "workplace_plan": "Workplace plan", "hsa": "HSA", "other": "Other",
 }
-MANAGED_BY_LABEL = {"self": "Self", "external": "Advisor"}
+
+
+def manager_label(managed_by, tax_treatment) -> str:
+    """Who manages an account, as the Household View prints it: "Self" for one managed_by
+    self, "Plan" for a workplace plan, "Advisor" for the rest.
+
+    It called every account not managed by self "Advisor", workplace plans included, and
+    counted them all as advisor-managed (December 2026). A plan's funds are the plan's
+    menu, not the advisor's choice. managed_by itself does not change: a plan is still
+    externally managed, and the page's self and external totals still read it."""
+    if managed_by == "self":
+        return "Self"
+    if tax_treatment == "workplace_plan":
+        return "Plan"
+    return "Advisor"
 
 
 def build_drift_table(
@@ -1531,8 +1545,9 @@ def build_performance_table(
     All accounts in accounts_df appear; those with no data show "—".
     Self-directed account sorts first, then alphabetically.
     Return columns use "+N.NN%" format; missing values show "—".
+    Managed By is manager_label's, so accounts_df needs tax_treatment too.
     """
-    accts = accounts_df[["pseudonym", "display_name", "managed_by"]].copy()
+    accts = accounts_df[["pseudonym", "display_name", "managed_by", "tax_treatment"]].copy()
 
     if not performance_df.empty:
         filtered = performance_df[performance_df["return_type"] == return_type].copy()
@@ -1576,17 +1591,14 @@ def build_performance_table(
         "managed_by":   "Managed By",
         "SI":           "Since Inception",
     })
-    result["Managed By"] = (
-        result["Managed By"]
-        .map(MANAGED_BY_LABEL)
-        .fillna(result["Managed By"])
-    )
+    result["Managed By"] = [manager_label(m, t) for m, t in
+                            zip(result["Managed By"], result["tax_treatment"])]
 
     # Sort: self-directed first, then alphabetical
     result["_sort"] = result["Managed By"].map({"Self": 0}).fillna(1)
     result = (
         result.sort_values(["_sort", "Account"])
-        .drop(columns=["_sort", "pseudonym"])
+        .drop(columns=["_sort", "pseudonym", "tax_treatment"])
         .reset_index(drop=True)
     )
 

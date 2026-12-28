@@ -51,8 +51,8 @@ from src.household import (
     household_benchmark_sentence,
     accounts_without_returns,
     ReturnsFileError,
-    MANAGED_BY_LABEL,
     TAX_TREATMENT_LABEL,
+    manager_label,
 )
 from src.location_config import is_directable
 from src.prose_helpers import and_list
@@ -113,8 +113,14 @@ _present_accts = accounts_df[accounts_df["pseudonym"].isin(positions_df["pseudon
 _directable_names   = [n for p, n in zip(_present_accts["pseudonym"], _present_accts["display_name"]) if is_directable(p)]
 _coordination_names = [n for p, n in zip(_present_accts["pseudonym"], _present_accts["display_name"]) if not is_directable(p)]
 # Counted, since the household gains and loses accounts: the page typed "six of seven".
-_external_count = (f"{int((_present_accts['managed_by'] == 'external').sum())} of "
-                   f"{len(_present_accts)} accounts")
+# Only the accounts manager_label calls the advisor's: it counted every account not
+# managed by self, workplace plans included (December 2026).
+_advisor_accts = _present_accts[[
+    manager_label(m, t) == "Advisor"
+    for m, t in zip(_present_accts["managed_by"], _present_accts["tax_treatment"])]]
+_advisor_count = f"{len(_advisor_accts)} of {len(_present_accts)} accounts"
+_advisor_aum = float(positions_df.loc[positions_df["pseudonym"].isin(_advisor_accts["pseudonym"]),
+                                      "current_value"].sum())
 # The funds this page looks through, read from the file, largest first (December 2026):
 # the text typed them, and named GAOSX after it had left the household.
 _funds = looked_through_funds(positions_df, compositions_df, securities_df)
@@ -196,7 +202,7 @@ with col:
     st.subheader("Strategic Comparison — SAA vs Advisor Book")
     st.caption(
         "Side-by-side framing of the SAA framework against the positioning of the "
-        f"advisor-managed accounts ({_external_count}, \\${summary['external_aum']:,.0f}). "
+        f"advisor-managed accounts ({_advisor_count}, \\${_advisor_aum:,.0f}). "
         "The advisor book runs a coherent strategy of its own. This comparison is editorial; "
         "the computed drift and exposures follow."
     )
@@ -380,11 +386,12 @@ with col:
 col = st.container()
 with col:
     st.subheader("By-Account Breakdown")
-    st.caption(f"Advisor-managed: {_external_count}.")
+    st.caption(f"Advisor-managed: {_advisor_count}.")
 
     breakdown_df = build_account_breakdown(positions_df, accounts_df, securities_df)
     breakdown_df = breakdown_df.assign(**{
-        "Managed By": breakdown_df["Managed By"].replace(MANAGED_BY_LABEL),
+        "Managed By": [manager_label(m, t) for m, t in
+                       zip(breakdown_df["Managed By"], breakdown_df["Tax Treatment"])],
         "Tax Treatment": breakdown_df["Tax Treatment"].replace(TAX_TREATMENT_LABEL)})
 
     st.dataframe(
