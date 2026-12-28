@@ -73,14 +73,22 @@ def _inject_global_styles():
     st.markdown(
         """
         <style>
+        /* 68rem on a laptop. A big monitor gives it 82% of the main area, up to 100rem:
+           at 68rem a 3,408px window left two thirds of the page empty */
         [data-testid="stMain"] .block-container {
-            max-width: 68rem;
+            max-width: min(100rem, max(68rem, 82%));
             margin: 0 auto;
             padding: 3.75rem 2.5rem 4rem;
         }
         /* a page of wide tables asks for more (ui_helpers.wide_page) */
         [data-testid="stMain"] .block-container:has(.st-key-endow-wide-page) {
-            max-width: 90rem;
+            max-width: min(110rem, max(90rem, 82%));
+        }
+        /* and the type grows with it, 16px at 2,200px to 19px at about 3,400px. The open
+           sidebar grows by the same factor, or "Policy Backtest (hypothetical)" is cut off */
+        @media (min-width: 2200px) {
+            html { font-size: clamp(16px, 9.6px + 0.28vw, 19px) !important; }
+            [data-testid="stSidebar"][aria-expanded="true"] { min-width: 18.75rem; }
         }
         /* neither that mark nor a stylesheet's own element takes a line */
         [data-testid="stLayoutWrapper"]:has(> .st-key-endow-wide-page),
