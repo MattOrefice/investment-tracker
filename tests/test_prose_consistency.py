@@ -649,41 +649,6 @@ def test_saa_thesis_cape_label_matches_computed_percentile():
     )
 
 
-def test_saa_thesis_readings_this_high_still_describe_cape():
-    """Soft-warning test: the SAA thesis's static 'readings this high' sentence should be
-    reviewed if current CAPE drops below 35.
-
-    pages/1_SAA.py says, after the derived CAPE sentence, that 'readings this high have been
-    followed by low or negative real returns over the next 10 years'. Its evidence is the 34
-    months in Shiller's December 4, 2026 file with a CAPE of 35 or more and ten years of data
-    after them, so below 35 the sentence claims more than that evidence shows. It named 40
-    until December 2026, while CAPE stood at 38.3. This test does NOT fail CI: it issues a
-    pytest warning when the cached CAPE drops below 35, signaling that the static sentence
-    may need updating.
-    """
-    import warnings
-    from src.shiller import get_cape_series
-
-    REVIEW_THRESHOLD = 35.0
-
-    try:
-        s = get_cape_series()
-        cv = float(s.dropna().iloc[-1])
-    except Exception:
-        return  # CAPE data unavailable — skip silently
-
-    if cv < REVIEW_THRESHOLD:
-        warnings.warn(
-            f"Current CAPE ({cv:.1f}x) has dropped below {REVIEW_THRESHOLD}x, where the "
-            "evidence for the SAA thesis's static 'readings this high have been followed by "
-            "low or negative real returns' sentence (pages/1_SAA.py) stops. Review it: it may "
-            "no longer describe current valuation conditions. The valuation sentence before "
-            "it, and its precedent years, are derived.",
-            UserWarning,
-            stacklevel=2,
-        )
-
-
 # ── Phase 38a — ex-cash SAA guards ─────────────────────────────────────────────
 
 def test_sleeve_weights_match_db(use_demo_db):

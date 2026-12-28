@@ -44,8 +44,9 @@ def _safe_md(text):
 
 
 @st.cache_data(ttl=86400, show_spinner=False)
-def _load_cape_sentence() -> str:
-    """The thesis's valuation sentence, from the committed CAPE series.
+def _load_cape_sentence() -> "tuple[str, float | None]":
+    """The thesis's valuation sentence, from the committed CAPE series, and the reading it
+    gives (None when the series did not load).
 
     The reading always carries its month, so a stale series never reads as a current
     stance. That replaces the "(CAPE data through …)" suffix, which nested inside the
@@ -61,10 +62,30 @@ def _load_cape_sentence() -> str:
             raise ValueError("empty CAPE series")
         return cape_valuation_sentence(cv, s.index[-1].strftime("%B %Y"), pct,
                                        earlier_years_at_or_above(s, cv),
-                                       read=read_clause(latest_reading()))
+                                       read=read_clause(latest_reading())), cv
     except Exception:
         return ("US equity valuations could not be read: the CAPE series did not load "
-                "for this render.")
+                "for this render."), None
+
+
+# The lowest CAPE the thesis's "readings this high" evidence reaches. In Shiller's December
+# 4, 2026 file, 34 months had a CAPE of 35 or more and ten years of data after them, all in
+# 1998 to 2001, and their real returns ran from -5.9% to 1.1% a year, against an average of
+# 6.7% over every month (each month from 1881 to 2016, over the ten years after it). The
+# sentence named 40 while CAPE stood at 38.3, and claimed the same with no reading at all
+# when the series did not load (December 2026).
+CAPE_EVIDENCE_FLOOR = 35.0
+
+
+def _valuation_timing_sentence(equity_pct: int, cape: "float | None") -> str:
+    """The thesis's sentence on timing valuation. It says what readings this high have been
+    followed by only when CAPE was read and is CAPE_EVIDENCE_FLOOR or more."""
+    if cape is not None and cape >= CAPE_EVIDENCE_FLOOR:
+        return (f"The allocation sustains {equity_pct}% in equity rather than timing valuation: "
+                "readings this high have been followed by low or negative real returns over the "
+                "next 10 years, but valuation alone has been a poor market-timing signal.")
+    return (f"The allocation sustains {equity_pct}% in equity rather than timing valuation, "
+            "which alone has been a poor market-timing signal.")
 
 
 def load_saa_data():
@@ -150,23 +171,15 @@ with col:
     _real_wt     = _require_weight(sub_classes, "Real Assets")
     _tips_wt     = _require_weight(sub_classes, "TIPS")
     _core_fi_wt  = _require_weight(sub_classes, "Core Fixed Income")
-    # "Readings this high" rests on Shiller's December 4, 2026 file: 34 months had a CAPE of
-    # 35 or more and ten years of data after them, all in 1998 to 2001, and their real
-    # returns ran from -5.9% to 1.1% a year, against an average of 6.7% over every month
-    # (each month from 1881 to 2016, over the ten years after it). The sentence named 40
-    # while CAPE stood at 38.3 (December 2026).
-    # TODO: review the sentence if CAPE falls below 35, where that evidence stops. The
-    # valuation sentence before it is derived. See
-    # test_saa_thesis_readings_this_high_still_describe_cape.
+    # Both sentences are derived: the reading, and what readings this high have been followed
+    # by, said only from CAPE_EVIDENCE_FLOOR up.
+    _cape_sentence, _cape = _load_cape_sentence()
     st.markdown(
         # It went on that the allocation "balances them against a normalized 2/10 yield
         # curve and HY credit spreads that do not yet signal stress": two readings typed
         # here, beside a Macro page that had the curve flat at +17 bps and the HY spread in
         # the 94th percentile of its history (December 2026).
-        f"{_load_cape_sentence()} "
-        f"The allocation sustains {round(_equity_wt * 100)}% in equity rather than timing valuation: "
-        f"readings this high have been followed by low or negative real returns over the next "
-        f"10 years, but valuation alone has been a poor market-timing signal."
+        f"{_cape_sentence} {_valuation_timing_sentence(round(_equity_wt * 100), _cape)}"
     )
     # Factor-tilt prose is derived from the sleeves PRESENT IN THIS BOOK, so it
     # describes what is actually held rather than a frozen taxonomy. On the demo

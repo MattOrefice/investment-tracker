@@ -244,14 +244,69 @@ def test_the_thesis_types_no_reading_of_the_curve_or_credit(saa_page):
         assert typed not in text
 
 
+_CLAIM = ("The allocation sustains 80% in equity rather than timing valuation: readings this "
+          "high have been followed by low or negative real returns over the next 10 years, but "
+          "valuation alone has been a poor market-timing signal.")
+_NO_CLAIM = ("The allocation sustains 80% in equity rather than timing valuation, which alone "
+             "has been a poor market-timing signal.")
+
+
 def test_the_thesis_names_no_cape_level_its_evidence_does_not_reach(saa_page):
     """It said "CAPE readings above 40 are associated with low or negative forward 10-year
     real returns" while CAPE stood at 38.3 (December 2026). The evidence it rests on is the
     months with a CAPE of 35 or more, so it says "readings this high", after the sentence
-    that gives the reading."""
+    that gives the reading. Today's committed reading is 38.3."""
     at = saa_page[0] if isinstance(saa_page, tuple) else saa_page
     text = " ".join(m.value for m in at.markdown)
-    assert ("rather than timing valuation: readings this high have been followed by low or "
-            "negative real returns over the next 10 years, but valuation alone has been a poor "
-            "market-timing signal.") in text
+    assert "CAPE is 38.3 as of December 2026" in text, "premise: today's committed reading"
+    assert _CLAIM in text and _NO_CLAIM not in text
     assert "above 40" not in text
+
+
+def _thesis_with_cape(monkeypatch, tmp_path, cape: "float | None") -> str:
+    """The SAA page's markdown on the demo book, with the committed CAPE file's last
+    reading set to ``cape``, or with no CAPE file at all (None)."""
+    import streamlit as st
+    from streamlit.testing.v1 import AppTest
+    import src.config as config
+    import src.shiller as shiller
+    book = tmp_path / "demo.db"
+    shutil.copyfile(ROOT / "data" / "demo.db", book)
+    os.chmod(book, 0o644)
+    monkeypatch.setattr(db, "DB_PATH", book)
+    monkeypatch.setattr(db, "_migrated_paths", set())
+    monkeypatch.setattr(db, "_RUNTIME_CACHE", None)
+    monkeypatch.setattr(prices._SESSION, "get",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
+    monkeypatch.setattr(config, "IS_DEMO", True)
+    csv = tmp_path / "shiller_cape.csv"
+    if cape is not None:
+        df = pd.read_csv(ROOT / "data" / "shiller_cape.csv", dtype=str)
+        df.loc[df.index[-1], "cape"] = f"{cape:.2f}"
+        df.to_csv(csv, index=False)
+    monkeypatch.setattr(shiller, "_CACHE_CSV", csv)
+    st.cache_data.clear()
+    try:
+        at = AppTest.from_file(str(ROOT / "pages" / "1_SAA.py"), default_timeout=600).run()
+        assert not at.exception, [str(e.value) for e in at.exception]
+        return " ".join(m.value for m in at.markdown)
+    finally:
+        st.cache_data.clear()
+
+
+@pytest.mark.parametrize("cape, reads, claims", [
+    (35.0, "CAPE is 35.0 as of December 2026", True),       # the evidence's floor
+    (34.9, "CAPE is 34.9 as of December 2026", False),      # just below it
+    (None, "US equity valuations could not be read", False),  # no CAPE file
+], ids=["at-35", "just-below-35", "no-cape-file"])
+def test_the_thesis_says_what_readings_this_high_were_followed_by_only_from_35(
+        monkeypatch, tmp_path, cape, reads, claims):
+    """The page keeps the 35 itself: from 35 up it says what readings this high have been
+    followed by; below it, or with no reading, it says only that valuation alone has been a
+    poor market-timing signal. It made the claim with no reading at all when the CAPE file
+    did not load (December 2026)."""
+    text = _thesis_with_cape(monkeypatch, tmp_path, cape)
+    assert reads in text
+    assert (_CLAIM in text, _NO_CLAIM in text) == (claims, not claims)
+    if not claims:
+        assert "readings this high" not in text and "low or negative real returns" not in text
