@@ -413,16 +413,19 @@ with col:
             f'⚠ Allocated: <b>{total:.1f}%</b> — does not sum to 100%</span>',
             unsafe_allow_html=True,
         )
-    with st.expander("Implementation note", expanded=False):
-        st.caption(
-            f"The SAA is applied to a paper-trade portfolio from {demo_inception_month()}"
-            + (f", and simulated by its own rules from {start_month()} to then" if start_month()
-               else "") + ". The "
-            "author's brokerage account holds a partial implementation; this site treats the SAA as "
-            "fully implemented at target weights, with the listed ETFs and blended benchmarks. The "
-            "methodology (Brinson-Fachler attribution, factor regressions, macro regime monitoring) is "
-            "real; the position sizing is paper."
-        )
+    # The demo only: the note calls the book a paper trade and its sizing paper, which the
+    # personal book is not.
+    if IS_DEMO:
+        with st.expander("Implementation note", expanded=False):
+            st.caption(
+                f"The SAA is applied to a paper-trade portfolio from {demo_inception_month()}"
+                + (f", and simulated by its own rules from {start_month()} to then"
+                   if start_month() else "") + ". The "
+                "author's brokerage account holds a partial implementation; this site treats the "
+                "SAA as fully implemented at target weights, with the listed ETFs and blended "
+                "benchmarks. The methodology (Brinson-Fachler attribution, factor regressions, "
+                "macro regime monitoring) is real; the position sizing is paper."
+            )
     st.divider()
 
 # ── Rationale expanders ────────────────────────────────────────────────────────
