@@ -211,6 +211,23 @@ def test_on_todays_synthetic_file_it_names_the_funds_it_holds(
     accounts = tsp.PAGE_POSITIONS["pseudonym"].nunique()
     assert f"across {accounts} accounts" in said and "seven accounts" not in said
     assert "plus workplace plans invested mainly in target-date funds" in said
+    p = tsp.PAGE_POSITIONS
+    share = (float(p.loc[p["symbol"].isin(["RFUTX", "GAOSX"]), "current_value"].sum())
+             / float(p["current_value"].sum()) * 100)
+    assert f"blobs would hide what {share:.0f}% of the household really holds." in said
+    assert "exposure is actually those funds' glide paths, not discretionary" in said
+
+
+def test_with_no_fund_to_look_through_decision_1_ends_after_saying_so(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    import tests.test_sell_plan as tsp
+    p = tsp.PAGE_POSITIONS
+    said = _page_holding(monkeypatch, tmp_path, bootstrapped_book,
+                         p[~p["symbol"].isin(["GAOSX", "RFUTX"])].reset_index(drop=True))
+    assert ("**Methodology decision 1 — look-through over as-held.** The household holds no "
+            "fund-of-funds today.\n\n**Methodology decision 2") in said
+    assert "of the household really holds" not in said
+    assert "those funds' glide paths" not in said
 
 
 def test_with_gaosx_and_rfutx_gone_it_names_neither_and_does_not_raise(
@@ -230,4 +247,6 @@ def test_with_gaosx_and_rfutx_gone_it_names_neither_and_does_not_raise(
             "sleeve exposures") in said
     assert ("The household holds one fund-of-funds, largest first: BlackRock LifePath Index "
             "2065 Fund.") in said
+    share = rfutx / float(positions["current_value"].sum()) * 100
+    assert f"blobs would hide what {share:.0f}% of the household really holds." in said
     assert "token-sized real-asset diversifiers." in said, "the synthesis ends on its last clause"

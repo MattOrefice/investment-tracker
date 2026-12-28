@@ -1457,16 +1457,46 @@ def funds_of_funds_sentence(funds: "list[dict]", positions_df: pd.DataFrame) -> 
     return f"The household holds {count} {kind}, largest first: {and_list(parts)}."
 
 
-def methodology_note_markdown() -> str:
+def looked_through_share(funds: "list[dict]", total_aum: float) -> "str | None":
+    """What share of the household the funds looked_through_funds lists hold: their value
+    over the household's total, as a whole percent. None when there is no total, so the
+    methodology note's placeholder raises rather than printing a share of nothing.
+
+    Methodology decision 1 typed it as "roughly a third" (December 2026)."""
+    if not total_aum:
+        return None
+    return f"{sum(f['value'] for f in funds) / total_aum * 100:.0f}%"
+
+
+# Methodology decision 1 after its first sentence (funds_of_funds_sentence): why the funds
+# are looked through, and what share of the household they hold. It said they "would
+# misstate the household's true exposure by roughly a third" and that the exposure was "one
+# workplace fund's glide path", both typed (December 2026).
+_LOOK_THROUGH_CASE = (
+    " Treating these as opaque \"target-date\" or \"multi-asset\" blobs would hide what "
+    "{looked_through_share} of the household really holds. I decompose each into underlying "
+    "sleeves at approximate prospectus glide-path weights, sourced and flagged as estimates. "
+    "The look-through reveals that a large share of the household's apparent US-equity and "
+    "international-developed exposure is actually those funds' glide paths, not discretionary "
+    "positioning — invisible at the account level, obvious once decomposed."
+)
+
+
+def methodology_note_markdown(looks_through: bool = True) -> str:
     """Returns the household asset-location methodology note as a markdown TEMPLATE.
     Personal-mode editorial content — must never render in demo mode.
 
     Dollar/percent figures are {placeholders} (total_aum, self_aum, external_pct,
-    off_saa_value), and so are the facts that change with the positions file
-    (account_count; funds_of_funds, from funds_of_funds_sentence), resolved by the
-    caller from the live CSV via location_actions.render_prose — same rule as the Asset
-    Location page: an unresolvable placeholder RAISES rather than rendering a stale
-    number."""
+    off_saa_value, looked_through_share), and so are the facts that change with the
+    positions file (account_count; funds_of_funds, from funds_of_funds_sentence), resolved
+    by the caller from the live CSV via location_actions.render_prose — same rule as the
+    Asset Location page: an unresolvable placeholder RAISES rather than rendering a stale
+    number.
+
+    ``looks_through`` says whether the household holds a fund the page looks through.
+    Without one, decision 1 ends after its first sentence, which says so, and the note
+    has no {looked_through_share}."""
+    case = _LOOK_THROUGH_CASE if looks_through else ""
     return """\
 ### Methodology Note — Household-Level Asset Location
 *An allocator's analysis of a multi-manager household*
@@ -1475,7 +1505,7 @@ def methodology_note_markdown() -> str:
 
 **The structural fact that shapes everything.** Of ~{total_aum} across {account_count} accounts, exactly {self_aum} — the self-directed brokerage I opened in May 2026 — is under my discretion. The other {external_pct} is externally managed: the accounts the advisor runs, plus workplace plans invested mainly in target-date funds. This means household drift against my SAA is largely *observed*, not *actionable*. The framework is mine; the dollars mostly aren't. A tool that surfaced drift as if I could rebalance it would imply a control I don't have, so this page distinguishes self-directed (actionable) exposure from externally-managed (observed) context throughout.
 
-**Methodology decision 1 — look-through over as-held.** {funds_of_funds} Treating these as opaque "target-date" or "multi-asset" blobs would misstate the household's true exposure by roughly a third. I decompose each into underlying sleeves at approximate prospectus glide-path weights, sourced and flagged as estimates. The look-through reveals that a large share of the household's apparent US-equity and international-developed exposure is actually one workplace fund's glide path, not discretionary positioning — invisible at the account level, obvious once decomposed.
+**Methodology decision 1 — look-through over as-held.** {funds_of_funds}""" + case + """
 
 **Methodology decision 2 — honest off-SAA reporting over forced mapping.** My SAA prescribes factor tilts: quality (SPHQ), value (VTV), small-value (AVUV). The advisor book holds broad-market equivalents — IXUS/VXUS for international, broad small-core rather than small-value, a range of thematic and hedged-equity strategies. The temptation is to map these onto the nearest SAA sleeve and call it close enough. I don't. Exposures that don't map cleanly to a factor-tilted SAA target are reported as "off-SAA" — held, real, but counted against no target. Roughly {off_saa_value} of the household sits in off-SAA categories: broad international, small-core, hedged equity (JHEQX, JEPI, JEPQ, HELO), thematic ETFs, multi-sector and high-yield fixed income. Forcing these into SAA sleeves would manufacture false precision; reporting them honestly is the analytical point.
 

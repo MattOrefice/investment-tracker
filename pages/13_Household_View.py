@@ -43,6 +43,7 @@ from src.household import (
     build_single_stock_summary,
     funds_of_funds_sentence,
     looked_through_funds,
+    looked_through_share,
     methodology_note_markdown,
     load_household_performance,
     build_performance_table,
@@ -536,7 +537,10 @@ with col:
             "external_pct":  f"{_ext_pct:.1f}%" if _ext_pct is not None else None,
             "account_count": str(summary["account_count"]),
             "funds_of_funds": funds_of_funds_sentence(_funds, positions_df),
+            "looked_through_share": looked_through_share(_funds, summary["total_aum"]),
             "off_saa_value": f"${_off_saa_value:,.0f}" if _off_saa_value else None,
         }
         # render_prose raises on any unresolvable figure; escape_md guards the "$" swallow.
-        st.markdown(escape_md(render_prose(methodology_note_markdown(), _methodology_vars)))
+        # Decision 1 says why the funds are looked through only while the file holds one.
+        st.markdown(escape_md(render_prose(methodology_note_markdown(looks_through=bool(_funds)),
+                                           _methodology_vars)))
