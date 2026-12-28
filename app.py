@@ -90,6 +90,16 @@ def _inject_global_styles():
             html { font-size: clamp(16px, 9.6px + 0.28vw, 19px) !important; }
             [data-testid="stSidebar"][aria-expanded="true"] { min-width: 18.75rem; }
         }
+        /* Macro's panels two to a row (pages/3_Macro.py puts each section's in one
+           container); a section of one panel gives it both columns */
+        @media (min-width: 2200px) {
+            [class*="st-key-endow-grid-macro-"] {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                column-gap: 3.5rem;
+            }
+            [class*="st-key-endow-grid-macro-"] > :only-child { grid-column: 1 / -1; }
+        }
         /* neither that mark nor a stylesheet's own element takes a line */
         [data-testid="stLayoutWrapper"]:has(> .st-key-endow-wide-page),
         [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style:only-child) {
