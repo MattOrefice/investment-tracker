@@ -35,6 +35,7 @@ import pandas as pd
 from src.household import (
     compute_embedded_gain, compute_sleeve_by_account, sleeve_display_name,
 )
+from src.location_config import ROLLOVER_SOURCE_PSEUDONYM
 from src.prose_helpers import and_list, escape_md
 
 # Distinguishes "argument omitted — resolve it" from an explicit None, which means
@@ -1753,6 +1754,50 @@ def _pop_holdings(
     reg_pairs = {(r["symbol"], disp_to_pseudo.get(r["account"])) for _, r in reg.iterrows()}
     keep = matched.apply(lambda r: (r["symbol"], r["pseudonym"]) in reg_pairs, axis=1)
     return matched[keep] if len(matched) else matched
+
+
+# WHICH ACCOUNT EACH OF _household_placeholders' FIGURES COMES FROM (December 2026). The
+# Traditional IRA's figures are read by tax treatment; the household holds one, this.
+# A rollover empties an account, and the positions file then stops holding it: a card
+# whose text prints a figure from it prints CARD_ACCOUNT_GONE in place of its text
+# (card_account_gone), where it used to raise. The two tilt figures are the household's,
+# from no one account. tests/test_rollover_pages.py fails when a figure that goes missing
+# with an account has no entry here; any other missing figure still raises.
+_TRAD_IRA_PSEUDONYM = "acct_trad_ira_01"
+HOUSEHOLD_FIGURE_ACCOUNTS: "dict[str, tuple[str, ...]]" = {
+    "trad_ira_equity":           (_TRAD_IRA_PSEUDONYM,),
+    "pretax_capacity":           (_TRAD_IRA_PSEUDONYM,),
+    "pretax_capacity_threshold": (_TRAD_IRA_PSEUDONYM,),
+    "workplace_plan_value":      (ROLLOVER_SOURCE_PSEUDONYM,),
+    "rollover_source_label":     (ROLLOVER_SOURCE_PSEUDONYM,),
+    "pretax_capacity_after":     (_TRAD_IRA_PSEUDONYM, ROLLOVER_SOURCE_PSEUDONYM),
+    "self_directed_value":       (_SELF_DIRECTED_PSEUDONYM,),
+}
+CARD_ACCOUNT_GONE = ("This card was written around {accounts}, which the positions file does "
+                     "not hold. It needs a new decision.")
+
+
+def card_account_gone(group: dict, positions_df: pd.DataFrame,
+                      accounts_df: pd.DataFrame) -> "str | None":
+    """What a card prints in place of its text when its text prints a figure from an
+    account the positions file does not hold (HOUSEHOLD_FIGURE_ACCOUNTS), or None. Its
+    heading and its rows stay. The account is named by its label in the accounts table."""
+    texts = [group.get(k) or "" for k in ("action", "pros", "cons", "below_floor_action",
+                                          "caption")]
+    for sentences in (group.get("stateful_prose") or {}).values():
+        texts += [s for s in sentences.values() if isinstance(s, str)]
+    named = {k for t in texts if isinstance(t, str) for k in _PLACEHOLDER_RE.findall(t)}
+    held = set(positions_df["pseudonym"])
+    gone: "list[str]" = []
+    for key in HOUSEHOLD_FIGURE_ACCOUNTS:
+        if key in named:
+            gone += [a for a in HOUSEHOLD_FIGURE_ACCOUNTS[key] if a not in held and a not in gone]
+    if not gone:
+        return None
+    labels = (accounts_df.set_index("pseudonym")["display_name"].to_dict()
+              if "display_name" in accounts_df else {})
+    return CARD_ACCOUNT_GONE.format(
+        accounts=and_list([f"the {labels.get(a) or a}" for a in gone]))
 
 
 def _household_placeholders(
