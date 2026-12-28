@@ -848,18 +848,22 @@ def test_em_disclosure_is_non_empty_string():
     assert isinstance(text, str) and len(text) > 50
 
 
-def test_em_disclosure_untilted_book_keeps_iemg_composition_framing():
-    """Single developed sleeve (personal book) → the original IEMG framing."""
+def test_em_disclosure_untilted_book_says_why_the_sleeve_has_no_regression():
+    """Single developed sleeve (personal book): IEMG at cap weight, and no regression of
+    its own because French's EM factors are monthly. It said one would be added once
+    enough monthly history had accumulated (December 2026)."""
     with patch(
         "src.sleeve_config.international_sleeves",
         return_value=("International Developed",),
     ):
         text = em_disclosure()
-    assert "IEMG" in text
-    # The composition framing, without the typed "~27% China weight" (#478 I05).
-    assert "IEMG provides passive cap-weighted broad EM exposure." in text
-    assert "China" not in text
-    assert "held at cap weight" not in text  # no cap-weight-exception framing
+    assert text == (
+        "IEMG is held at cap weight for broad emerging-markets exposure. This sleeve has no "
+        "factor regression of its own: the regressions here are daily, and Ken French "
+        "publishes emerging-markets factors monthly only.")
+    # Without the typed "~27% China weight" (#478 I05), and not the tilted book's framing.
+    assert "will be added" not in text and "China" not in text
+    assert "one equity region held at cap weight" not in text
 
 
 def test_em_disclosure_tilted_book_uses_cap_weight_exception_framing():
