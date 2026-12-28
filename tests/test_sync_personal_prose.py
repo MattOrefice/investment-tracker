@@ -2,11 +2,13 @@
 step (December 2026).
 
 It replaced seven steps that patched sentences one change at a time and kept missing some.
-Every fund in the seed gets the seed's text; every sleeve whose name is in the seed gets the
+Every fund in the seed gets the seed's text, unless the page could not render it on the book:
+then the fund keeps its own, the run says why and goes on, and a later run gives it the
+seed's once the book holds what was missing. Every sleeve whose name is in the seed gets the
 seed's, unless a placeholder in that text names an asset class the book does not hold. Such
 a sleeve, and one the seed has no sleeve for, keeps its own text with its own typed weight
-replaced by {{w:<sleeve>}}. Theses are not touched. A text the page could not render on the
-book is refused, and nothing is written.
+replaced by {{w:<sleeve>}}. Theses are not touched. A sleeve's seed text the page could not
+render otherwise is refused, and nothing is written.
 
 Every write here is to a synthetic book in a temporary directory. The sleeves are a book
 whose developed region is one sleeve, as the seed's was before Phase 39 split it into four:
@@ -139,28 +141,67 @@ def test_a_second_run_changes_nothing(tmp_path, capsys):
     assert "carries {{w:Emerging Markets}} already" in out
 
 
-def test_a_seed_text_the_page_could_not_render_is_refused_and_nothing_is_written(tmp_path,
-                                                                                 capsys):
-    """IDHQ's seed text prints IQLT's fee. A book with no IQLT row could not render it."""
+def test_a_fund_whose_seed_text_could_not_render_keeps_its_own_and_the_run_goes_on(tmp_path,
+                                                                                  capsys):
+    """IDHQ's seed text prints IQLT's fee, and a book with no IQLT row could not render it:
+    IDHQ keeps its own text, the run says why, and every other text is written (decided by
+    the owner on December 28, 2026). It was refused, and nothing written."""
     funds = {**FUNDS, "IDHQ": ("IDHQ's own text.", 0.0029)}
     book = _book(tmp_path, funds)
+    assert sync.run(book) == 0
+    out = capsys.readouterr().out
+    after = _texts(book)
+    assert after["fund IDHQ"] == "IDHQ's own text."
+    assert ("as it is fund IDHQ: keeps its own text; the seed's names the expense ratio of "
+            "IQLT, which this book does not hold") in out
+    assert "Funds keeping their own text: IDHQ." in out
+    assert after["fund VOO"] == SEED_FUND["VOO"], "the run goes on"
+    assert after["sleeve US Large Core"] == SEED_SLEEVE["US Large Core"]
+
+
+def test_a_later_run_gives_the_fund_the_seeds_text_once_the_book_holds_the_row(tmp_path,
+                                                                               capsys):
+    funds = {**FUNDS, "IDHQ": ("IDHQ's own text.", 0.0029)}
+    book = _book(tmp_path, funds)
+    assert sync.run(book) == 0
+    assert _texts(book)["fund IDHQ"] == "IDHQ's own text."
+    with closing(sqlite3.connect(book)) as c:
+        c.execute("INSERT INTO securities VALUES ('IQLT', NULL, 0.003)")
+        c.commit()
+    capsys.readouterr()
+    assert sync.run(book) == 0
+    assert _texts(book)["fund IDHQ"] == SEED_FUND["IDHQ"]
+    assert "changed  fund IDHQ: the seed's text" in capsys.readouterr().out
+
+
+def test_a_sleeve_whose_seed_text_names_a_fee_the_book_lacks_is_refused(tmp_path, capsys):
+    """Sleeves have no such rule. International Quality's seed text prints IDHQ's fee, among
+    others, and names only the US sleeves, which the book holds."""
+    assert "{{er:IDHQ}}" in SEED_SLEEVE["International Quality"]
+    us = {"US Large Quality": ("Equity", 0.15 / 0.98, "Quality's own text."),
+          "US Large Value": ("Equity", 0.09 / 0.98, "Value's own text."),
+          "US Small Cap": ("Equity", 0.08 / 0.98, "Small cap's own text."),
+          "International Quality": ("Equity", 0.20 * 15 / 49 / 0.98, "Its own text, 6%.")}
+    fees = {t: (None, 0.001) for t in ("VEA", "AVDV", "SPHQ", "AVUV")}
+    book = _book(tmp_path, {**FUNDS, **fees}, {**SLEEVES, **us})
     sha = _sha(book)
     assert sync.run(book) == 1
-    out = capsys.readouterr().out
-    assert ("REFUSED: fund IDHQ: the seed's text names the expense ratio of IQLT, which this "
-            "book does not hold, so its page could not render it. Nothing was written.") in out
-    assert _sha(book) == sha
+    assert ("REFUSED: sleeve International Quality: the seed's text names the expense ratio of "
+            "IDHQ, which this book does not hold, so its page could not render it. Nothing was "
+            "written.") in capsys.readouterr().out
+    assert _sha(book) == sha, "nothing is written, the funds' texts included"
 
-    # The control: with IQLT's fee on file, IDHQ gets the seed's text.
-    ok = _book(tmp_path, {**funds, "IQLT": (None, 0.003)}, name="ok.db")
+    # The control: with IDHQ's fee on file, the sleeve takes the seed's text.
+    ok = _book(tmp_path, {**FUNDS, **fees, "IDHQ": (None, 0.0029)}, {**SLEEVES, **us},
+               name="ok.db")
     assert sync.run(ok) == 0
-    assert _texts(ok)["fund IDHQ"] == SEED_FUND["IDHQ"]
+    assert _texts(ok)["sleeve International Quality"] == SEED_SLEEVE["International Quality"]
 
 
 def test_the_premise_a_fee_the_book_lacks_raises_where_the_page_renders(tmp_path,
                                                                         monkeypatch):
-    """What the refusal stands for: src/prose_figures.py raises on it, and Research renders
-    every fund's text when it loads."""
+    """Why such a fund keeps its own text, and such a sleeve is refused:
+    src/prose_figures.py raises on it, and Research renders every fund's text when it loads."""
     from src.prose_figures import render
     from tests.conftest import point_at_frozen_book
     copy = point_at_frozen_book(monkeypatch, tmp_path)
