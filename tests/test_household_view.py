@@ -181,6 +181,58 @@ def test_strategic_comparison_key_cells():
     assert df.iloc[0]["SAA Framework"] == "Factor (Quality, Value, Small Value)"
     assert df.iloc[2]["SAA Framework"] == "Duration ballast (Treasury + TIPS)"
     assert df.iloc[4]["SAA Framework"] == "Strategic 10% (commodities + REIT)"
+    # It named GAOSX, which has left the household (December 2026).
+    active = df.set_index("Dimension").loc["Active management", "Advisor Book"]
+    assert active == "Hedged equity and multi-sector FI"
+
+
+# ── the funds the page looks through, read from the file (December 2026) ─────────
+
+_FUND_SECURITIES = pd.DataFrame([
+    {"ticker": "RFUTX", "name": "American Funds 2060 Target Date (R6)"},
+    {"ticker": "GAOSX", "name": "JPMorgan Global Allocation Fund I"},
+    {"ticker": "09259D548", "name": "BlackRock LifePath Index 2065 Fund"},
+    {"ticker": "VOO", "name": "Vanguard S&P 500 ETF"},
+])
+_FUND_COMPOSITIONS = pd.DataFrame(
+    {"fund_symbol": ["RFUTX", "GAOSX", "09259D548", "31564E540"]})
+
+
+def _held(**values) -> pd.DataFrame:
+    return pd.DataFrame([{"pseudonym": "a", "symbol": s, "current_value": v}
+                         for s, v in values.items()])
+
+
+def test_the_looked_through_funds_are_the_held_ones_largest_first_a_cusip_by_name():
+    from src.household import looked_through_funds
+    pos = pd.concat([_held(GAOSX=300.0, VOO=900.0, RFUTX=500.0),
+                     pd.DataFrame([{"pseudonym": "b", "symbol": "09259D548",
+                                    "current_value": 100.0},
+                                   {"pseudonym": "c", "symbol": "GAOSX",
+                                    "current_value": 250.0}])])
+    funds = looked_through_funds(pos, _FUND_COMPOSITIONS, _FUND_SECURITIES)
+    assert [(f["label"], f["value"]) for f in funds] == [
+        ("GAOSX", 550.0), ("RFUTX", 500.0), ("BlackRock LifePath Index 2065 Fund", 100.0)]
+    assert "31564E540" not in {f["symbol"] for f in funds}, "a fund no longer held"
+
+
+def test_rfutxs_value_and_its_rank_print_only_while_they_are_true():
+    from src.household import funds_of_funds_sentence, looked_through_funds
+
+    def said(pos):
+        return funds_of_funds_sentence(
+            looked_through_funds(pos, _FUND_COMPOSITIONS, _FUND_SECURITIES), pos)
+
+    largest = said(_held(RFUTX=500.0, GAOSX=300.0, VOO=100.0))
+    assert largest == ("The household holds two funds-of-funds, largest first: RFUTX "
+                       f"(American Funds 2060 Target Date (R6), my single largest position at "
+                       f"~${500:,.0f}) and GAOSX (JPMorgan Global Allocation Fund I).")
+    second = said(_held(RFUTX=500.0, VOO=900.0))
+    assert "my single largest position" not in second and f"at ~${500:,.0f})" in second
+    gone = said(_held(VOO=900.0, **{"09259D548": 100.0}))
+    assert gone == ("The household holds one fund-of-funds, largest first: BlackRock "
+                    "LifePath Index 2065 Fund.")
+    assert said(_held(VOO=900.0)) == "The household holds no fund-of-funds today."
 
 
 # ── sleeve_display_name ───────────────────────────────────────────────────────
@@ -268,10 +320,19 @@ def test_methodology_note_contains_load_bearing_phrases():
     assert "two-philosophy finding" in note
 
 
-def test_methodology_note_contains_real_ticker():
-    from src.household import methodology_note_markdown
+def test_methodology_note_names_its_funds_from_the_file():
+    """It typed RFUTX and GAOSX, and raised on {rfutx_value} once RFUTX left. The funds it
+    looks through now come from funds_of_funds_sentence (December 2026)."""
+    from src.household import (funds_of_funds_sentence, looked_through_funds,
+                               methodology_note_markdown)
     note = methodology_note_markdown()
-    assert "RFUTX" in note, "Expected RFUTX ticker in methodology note"
+    assert "{funds_of_funds}" in note and "{rfutx_value}" not in note
+    assert "RFUTX" not in note and "GAOSX" not in note
+    assert "JHEQX" in note, "the note still names the hedged-equity funds it discusses"
+    pos = _held(RFUTX=500.0, VOO=100.0)
+    said = funds_of_funds_sentence(
+        looked_through_funds(pos, _FUND_COMPOSITIONS, _FUND_SECURITIES), pos)
+    assert "RFUTX (American Funds 2060 Target Date (R6), my single largest position" in said
 
 
 def test_the_note_and_the_synthesis_name_roles_not_people():
@@ -294,7 +355,8 @@ def test_methodology_note_figures_are_templated_not_hardcoded():
     from src.household import methodology_note_markdown
     from src.location_actions import render_prose
     note = methodology_note_markdown()
-    for ph in ("{total_aum}", "{self_aum}", "{external_pct}", "{rfutx_value}", "{off_saa_value}"):
+    for ph in ("{total_aum}", "{self_aum}", "{external_pct}", "{off_saa_value}",
+               "{account_count}", "{funds_of_funds}"):
         assert ph in note, f"methodology note must template {ph}"
     # Invariant: the unresolved template carries NO hardcoded dollar figure — every
     # amount is a placeholder. Replaces a list of specific (real) stale literals;
@@ -305,7 +367,8 @@ def test_methodology_note_figures_are_templated_not_hardcoded():
     # Synthetic substitution values — arbitrary, only exercise render_prose.
     resolved = {
         "total_aum": "$100,000", "self_aum": "$5,000", "external_pct": "95.0%",
-        "rfutx_value": "$40,000", "off_saa_value": "$60,000",
+        "off_saa_value": "$60,000", "account_count": "8",
+        "funds_of_funds": "The household holds one fund-of-funds, largest first: X (Y).",
     }
     out = render_prose(note, resolved)
     assert all(v in out for v in resolved.values())
@@ -317,7 +380,8 @@ def test_methodology_note_raises_on_unresolvable_figure():
     note = methodology_note_markdown()
     with pytest.raises(ValueError):
         render_prose(note, {"total_aum": "$1", "self_aum": "$1", "external_pct": "1%",
-                            "rfutx_value": "$1", "off_saa_value": None})
+                            "account_count": "1", "funds_of_funds": "x",
+                            "off_saa_value": None})
 
 
 # ── load_household_performance / build_performance_table ─────────────────────

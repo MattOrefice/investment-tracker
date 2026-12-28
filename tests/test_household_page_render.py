@@ -142,3 +142,62 @@ def test_it_checks_the_trade_ledgers_shares_against_the_export(
 def test_the_sample_files_say_they_are_samples(name):
     head = (SAMPLES / name).read_text(encoding="utf-8")[:700]
     assert "NOT real returns" in head.replace("\n# ", " ") and f"private/{name}" in head
+
+
+# ── the funds it names come from the file (December 2026) ──────────────────────────
+
+def _page_holding(monkeypatch, tmp_path, book, positions):
+    """The page on ``positions`` in place of the synthetic file."""
+    from datetime import date
+
+    from streamlit.testing.v1 import AppTest
+    import src.household as household
+    import src.household_data as household_data
+    import tests.test_sell_plan as tsp
+    _personal_page(monkeypatch, book, tmp_path, SYNTHETIC_RESIDENCE)
+    monkeypatch.setattr(household, "RETURNS_DIR", tmp_path / "nothing_here")
+    path = tmp_path / "Portfolio_Positions_Nov-02-2026.csv"
+    monkeypatch.setattr(household_data, "load_latest_positions", lambda *a, **k:
+                        household_data.LoadedPositions(positions.copy(), path,
+                                                       date.fromisoformat(tsp.PAGE_AS_OF)))
+    at = AppTest.from_file(str(ROOT / "pages" / "13_Household_View.py"), default_timeout=120)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    return " ".join(str(e.value) for kind in (at.caption, at.markdown, at.info) for e in kind)
+
+
+def test_on_todays_synthetic_file_it_names_the_funds_it_holds(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    import tests.test_sell_plan as tsp
+    said = _page_holding(monkeypatch, tmp_path, bootstrapped_book, tsp.PAGE_POSITIONS)
+    rfutx = float(tsp.PAGE_POSITIONS.loc[tsp.PAGE_POSITIONS["symbol"] == "RFUTX",
+                                         "current_value"].sum())
+    assert "allocation funds (RFUTX, GAOSX) into their underlying sleeve exposures" in said
+    assert "one actively-managed multi-asset allocation fund (GAOSX)" in said
+    assert "a workplace-default target-date fund (RFUTX)" in said
+    assert ("The household holds two funds-of-funds, largest first: RFUTX (American Funds "
+            "2060 Target Date (R6), my single largest position at ~\\$"
+            f"{rfutx:,.0f}) and GAOSX (JPMorgan Global Allocation Fund I).") in said
+    accounts = tsp.PAGE_POSITIONS["pseudonym"].nunique()
+    assert f"across {accounts} accounts" in said and "seven accounts" not in said
+    assert "plus workplace plans invested mainly in target-date funds" in said
+
+
+def test_with_gaosx_and_rfutx_gone_it_names_neither_and_does_not_raise(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    """It raised on {rfutx_value} once RFUTX left the file, and named GAOSX after GAOSX had."""
+    import pandas as pd
+    import tests.test_sell_plan as tsp
+    p = tsp.PAGE_POSITIONS
+    rfutx = float(p.loc[p["symbol"] == "RFUTX", "current_value"].sum())
+    positions = pd.concat([p[~p["symbol"].isin(["GAOSX", "RFUTX"])], pd.DataFrame([
+        tsp._pos("acct_wkpl_03", "09259D548", rfutx, quantity=rfutx / 10)])],
+        ignore_index=True)
+    said = _page_holding(monkeypatch, tmp_path, bootstrapped_book, positions)
+    assert "GAOSX" not in said and "RFUTX" not in said
+    assert "multi-asset allocation fund" not in said and "single largest" not in said
+    assert ("allocation funds (BlackRock LifePath Index 2065 Fund) into their underlying "
+            "sleeve exposures") in said
+    assert ("The household holds one fund-of-funds, largest first: BlackRock LifePath Index "
+            "2065 Fund.") in said
+    assert "token-sized real-asset diversifiers." in said, "the synthesis ends on its last clause"
