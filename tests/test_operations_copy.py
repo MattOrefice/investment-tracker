@@ -7,9 +7,9 @@ modules wherever they hold a cell verbatim (the system theses' exit conditions, 
 SLEEVE_META's exit, invalidation and expected-return fields for the sleeve theses).
 
 Thesis 19's macro_view, vehicle_rationale and view_summary hold one sentence that
-tools/migrate_vgit_state_exemption.py rewrote after this sweep, so that the books name no
-state (#710). The sweep's table carries the rewritten text (#720), so a re-run writes
-today's prose and changes nothing, and the #710 tool finds nothing left to do.
+tools/migrate_vgit_state_exemption.py (removed in December 2026) rewrote after this sweep,
+so that the books name no state (#710). The sweep's table carries the rewritten text
+(#720), so a re-run writes today's prose and changes nothing, the sentence included.
 """
 import importlib.util
 import shutil
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-import tools.migrate_vgit_state_exemption as state_exemption
+from tests.test_vgit_jurisdiction import NEW_SENTENCE, OLD_SENTENCE
 from tests.us_states import codes_in_text, states_named
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -112,13 +112,15 @@ def _all_cells(book) -> dict:
 
 def test_a_second_run_changes_nothing(tmp_path, monkeypatch, capsys):
     """On the committed book the sweep finds every cell at its text, thesis 19's three
-    included, and writes nothing (#720); the #710 tool then finds nothing to do."""
+    included, and writes nothing (#720); each of those three still holds #710's sentence
+    once and the one it replaced not at all."""
     mod, copy, out = _run_on_copy(tmp_path, monkeypatch, capsys)
     assert "demo.db: 0 thesis cell(s) changed" in out, out
     assert _all_cells(copy) == _all_cells(BOOKS[0])
-    outcomes = state_exemption.migrate(copy)
-    assert {k: v for k, v in outcomes.items() if v == "updated"} == {}, outcomes
-    assert _all_cells(copy) == _all_cells(BOOKS[0])
+    cells = _all_cells(copy)
+    for key in REWRITTEN_BY_710:
+        assert cells[key].count(NEW_SENTENCE) == 1, key
+        assert not OLD_SENTENCE.findall(cells[key]), key
 
 
 def test_thesis_19_carries_the_710_sentence_and_names_no_state():
@@ -127,8 +129,8 @@ def test_thesis_19_carries_the_710_sentence_and_names_no_state():
     new = _tool().NEW
     for tid, col in REWRITTEN_BY_710:
         text = new[tid][col]
-        assert text.count(state_exemption.NEW_SENTENCE) == 1, (tid, col)
-        assert not state_exemption.OLD_SENTENCE.findall(text), (tid, col)
+        assert text.count(NEW_SENTENCE) == 1, (tid, col)
+        assert not OLD_SENTENCE.findall(text), (tid, col)
         assert states_named(text) == [] and codes_in_text(text) == [], (tid, col)
 
 

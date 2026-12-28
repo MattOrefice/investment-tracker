@@ -1,202 +1,229 @@
-"""The personal prose runner ends VGIT at the #710 text from any of its three texts (#720).
+"""tools/sync_personal_prose.py gives a personal book the seed's sleeve and fund texts, in one
+step (December 2026).
 
-tools/sync_personal_prose.py's step 5 (migrate_personal_vgit_jurisdiction, #283) used to
-abort on a book that carried #710's sentence, so the runner stopped there. Step 5 now
-reports that book as done, and the #710 tool runs as step 6. VGIT's rationale has held
-three texts: the one before #283, #283's, and #710's. From each, the runner ends at
-#710's, and a second run writes nothing.
+It replaced seven steps that patched sentences one change at a time and kept missing some.
+Every fund in the seed gets the seed's text; every sleeve whose name is in the seed gets the
+seed's, unless a placeholder in that text names an asset class the book does not hold. Such
+a sleeve, and one the seed has no sleeve for, keeps its own text with its own typed weight
+replaced by {{w:<sleeve>}}. Theses are not touched. A text the page could not render on the
+book is refused, and nothing is written.
 
-Every write here is to a scratch book in a temporary directory: a small fixture in CI,
-and in personal mode a copy of data/tracker.db, whose own bytes the test checks are
-unchanged. The #283 sentence is built from step 5's own data, so this file names no
-state.
-
-On the personal book the runner itself stops earlier, at step 2: steps 2 and 4 compare
-the book against today's seed, which has moved past them (#732). So the personal-mode
-test runs steps 5 and 6 through the runner, as the CI test does, on the copy.
+Every write here is to a synthetic book in a temporary directory. The sleeves are a book
+whose developed region is one sleeve, as the seed's was before Phase 39 split it into four:
+the seed has no International Developed, and its Emerging Markets text sizes the four.
 """
 from __future__ import annotations
 
 import hashlib
 import shutil
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-import tools.migrate_personal_vgit_jurisdiction as step5
-import tools.sync_personal_prose as runner
-from tools.migrate_vgit_state_exemption import NEW_SENTENCE, OLD_SENTENCE
+import tools.sync_personal_prose as sync
+from src.seed_saa import SUB_CLASSES
+from src.seed_securities import HOLDINGS
 
 ROOT = Path(__file__).resolve().parent.parent
-TRACKER_DB = ROOT / "data" / "tracker.db"
+SEED_FUND = {h["ticker"]: h["holding_rationale"] for h in HOLDINGS}
+SEED_SLEEVE = {s["name"]: s["rationale"] for s in SUB_CLASSES}
 
-# The #283 sentence as the personal book held it, its clauses joined by " — ".
-SENTENCE_283 = ("Critically, Treasury interest income is exempt from state and local taxes "
-                f"— {step5._NEW} with similar yield.")
-
-
-def three_texts(text_710: str) -> "dict[str, str]":
-    """VGIT's three texts, derived from one that carries #710's sentence once."""
-    assert text_710.count(NEW_SENTENCE) == 1
-    after_283 = text_710.replace(NEW_SENTENCE, SENTENCE_283)
-    assert len(OLD_SENTENCE.findall(after_283)) == 1, "the #710 tool would not match it"
-    before_283 = after_283.replace(step5._NEW, step5._OLD)
-    assert step5._OLD in before_283
-    return {"before #283": before_283, "after #283": after_283, "after #710": text_710}
-
-
-FIXTURE_710 = f"VGIT holds Treasuries. {NEW_SENTENCE} Cost minimization matters."
-
-# (step 5's status, step 6's status) from each text.
-EXPECTED = {
-    "before #283": ("applied", "applied"),
-    "after #283": ("already-applied", "applied"),
-    "after #710": ("already-applied", "already-applied"),
+# Its own weight, 8%, and figures the rule passes over: a range's end and an approximate
+# figure near the 9.2% target (8-10%, ~9%), an open one (50%+), and one far from it (25%).
+EM_OWN = ("The 8% weight respects the asymmetric risk: EM has had 50%+ drawdowns, China is "
+          "25% of the index, and a reader might hold 8-10% or ~9% of the region.")
+INTL_OWN = ("19% is overweight against home bias (10-15%) and under the global cap (~40%), "
+            "a 30-50% discount notwithstanding.")
+THESIS = "A thesis that types its weight, 16%, and is left as it is."
+PARENTS = {"Equity": 0.80, "Income": 0.10, "Real Assets": 0.10, "Cash": 0.0}
+SLEEVES = {  # name: (parent, target, the book's own text)
+    "US Large Core": ("Equity", 0.17 / 0.98, "Core is the anchor at 16% of the book."),
+    "Core Fixed Income": ("Income", 0.06 / 0.98, "6% in a growth book is thin."),
+    "Emerging Markets": ("Equity", 0.09 / 0.98, EM_OWN),
+    "International Developed": ("Equity", 0.20 / 0.98, INTL_OWN),
+}
+FUNDS = {  # ticker: (the book's own text, expense ratio)
+    "VOO": ("VOO's own text.", 0.0003), "VGIT": ("VGIT's own text.", 0.0004),
+    "SPY": (None, 0.000945), "IEF": (None, 0.0015), "OTHER": ("prose of its own", 0.001),
 }
 
 
-def _vgit(db: Path) -> str:
-    con = sqlite3.connect(db)
-    try:
-        return con.execute(
-            "SELECT holding_rationale FROM securities WHERE ticker = 'VGIT'").fetchone()[0]
-    finally:
-        con.close()
-
-
-def _set_vgit(db: Path, text: str) -> None:
-    con = sqlite3.connect(db)
-    try:
-        with con:
-            assert con.execute("UPDATE securities SET holding_rationale = ? "
-                               "WHERE ticker = 'VGIT'", (text,)).rowcount == 1
-    finally:
-        con.close()
-
-
-def _fixture(tmp_path: Path, text: str) -> Path:
-    p = tmp_path / "fixture.db"
-    con = sqlite3.connect(p)
-    con.execute("CREATE TABLE securities (ticker TEXT PRIMARY KEY, holding_rationale TEXT)")
-    con.executemany("INSERT INTO securities VALUES (?, ?)",
-                    [("VGIT", text), ("OTHER", "untouched prose")])
-    con.commit()
-    con.close()
+def _book(tmp_path: Path, funds=FUNDS, sleeves=SLEEVES, name: str = "book.db") -> Path:
+    p = tmp_path / name
+    with closing(sqlite3.connect(p)) as c:
+        c.execute("CREATE TABLE securities (ticker TEXT PRIMARY KEY, holding_rationale TEXT, "
+                  "expense_ratio REAL)")
+        c.executemany("INSERT INTO securities VALUES (?, ?, ?)",
+                      [(t, text, fee) for t, (text, fee) in funds.items()])
+        c.execute("CREATE TABLE asset_classes (asset_class_id INTEGER PRIMARY KEY, name TEXT, "
+                  "parent_id INTEGER, target_weight REAL, rationale TEXT)")
+        ids = {}
+        for name_, weight in PARENTS.items():
+            ids[name_] = c.execute("INSERT INTO asset_classes (name, parent_id, target_weight, "
+                                   "rationale) VALUES (?, NULL, ?, ?)",
+                                   (name_, weight, f"{name_}, the parent")).lastrowid
+        for name_, (parent, weight, text) in sleeves.items():
+            c.execute("INSERT INTO asset_classes (name, parent_id, target_weight, rationale) "
+                      "VALUES (?, ?, ?, ?)", (name_, ids[parent], weight, text))
+        c.execute("CREATE TABLE theses (thesis_id INTEGER PRIMARY KEY, title TEXT, "
+                  "macro_view TEXT, vehicle_rationale TEXT, view_summary TEXT)")
+        c.execute("INSERT INTO theses VALUES (1, 'US Large Core — VOO', ?, ?, ?)",
+                  (THESIS, THESIS, THESIS))
+        c.commit()
     return p
 
 
-def _statuses(out: str) -> "dict[str, str]":
-    """{step name: status} from the runner's '[i/n] name: status' lines."""
-    got = {}
-    for line in out.splitlines():
-        if line.startswith("[") and "] " in line and ": " in line:
-            name, status = line.split("] ", 1)[1].split(": ", 1)
-            got[name] = status
-    return got
+def _texts(db: Path) -> "dict[str, str]":
+    with closing(sqlite3.connect(db)) as c:
+        out = {f"fund {t}": r for t, r in c.execute(
+            "SELECT ticker, holding_rationale FROM securities")}
+        out.update({f"sleeve {n}": r for n, r in c.execute(
+            "SELECT name, rationale FROM asset_classes WHERE parent_id IS NOT NULL")})
+        out.update({f"parent {n}": r for n, r in c.execute(
+            "SELECT name, rationale FROM asset_classes WHERE parent_id IS NULL")})
+        out.update({f"thesis {i} {col}": v for i, *cells in c.execute(
+            "SELECT thesis_id, macro_view, vehicle_rationale, view_summary FROM theses")
+            for col, v in zip(("macro_view", "vehicle_rationale", "view_summary"), cells)})
+    return out
 
 
-# ── step 5 alone ──────────────────────────────────────────────────────────────
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
 
-def test_step_5_reports_the_710_sentence_as_done_and_writes_nothing(monkeypatch, tmp_path,
-                                                                     capsys):
-    db = _fixture(tmp_path, FIXTURE_710)
-    monkeypatch.setattr(step5, "TRACKER_DB", db)
-    before = db.read_bytes()
-    assert step5.main() == 0
+
+def test_every_fund_and_sleeve_the_seed_has_gets_its_text(tmp_path, capsys):
+    book = _book(tmp_path)
+    before = _texts(book)
+    assert sync.run(book) == 0
     out = capsys.readouterr().out
-    assert "already superseded by #710's sentence — nothing to do." in out, out
-    assert db.read_bytes() == before
+    after = _texts(book)
+
+    assert after["fund VOO"] == SEED_FUND["VOO"] and after["fund VGIT"] == SEED_FUND["VGIT"]
+    assert after["sleeve US Large Core"] == SEED_SLEEVE["US Large Core"]
+    assert after["sleeve Core Fixed Income"] == SEED_SLEEVE["Core Fixed Income"]
+    # The seed's Emerging Markets text names the four international sleeves: kept, with
+    # only its own weight replaced. The seed has no International Developed: the same.
+    assert after["sleeve Emerging Markets"] == EM_OWN.replace(
+        "8%", "{{w:Emerging Markets}}", 1)
+    assert after["sleeve International Developed"] == INTL_OWN.replace(
+        "19%", "{{w:International Developed}}", 1)
+    # Everything else is as it was: the funds the seed lacks, the parents, the theses.
+    changed = {k for k in before if before[k] != after[k]}
+    assert changed == {"fund VOO", "fund VGIT", "sleeve US Large Core",
+                       "sleeve Core Fixed Income", "sleeve Emerging Markets",
+                       "sleeve International Developed"}
+    assert all(after[f"thesis 1 {c}"] == THESIS
+               for c in ("macro_view", "vehicle_rationale", "view_summary"))
+
+    assert "changed  fund VOO: the seed's text" in out
+    assert ("changed  sleeve Emerging Markets: keeps its own text (the seed's text names "
+            "International Core, International Large Value, International Quality, "
+            "International Small Value, which this book does not hold); its typed weight 8% "
+            "is now {{w:Emerging Markets}}") in out
+    assert ("changed  sleeve International Developed: keeps its own text (the seed has no "
+            "such sleeve); its typed weight 19% is now {{w:International Developed}}") in out
+    assert "Done: 2 fund text(s) and 4 sleeve text(s) changed." in out
 
 
-def test_step_5_still_aborts_on_text_it_cannot_reason_about(monkeypatch, tmp_path):
-    db = _fixture(tmp_path, "something a human rewrote by hand")
-    monkeypatch.setattr(step5, "TRACKER_DB", db)
-    assert step5.main() == 1
-    assert _vgit(db) == "something a human rewrote by hand"
+def test_a_second_run_changes_nothing(tmp_path, capsys):
+    book = _book(tmp_path)
+    assert sync.run(book) == 0
+    once = _sha(book)
+    capsys.readouterr()
+    assert sync.run(book) == 0
+    out = capsys.readouterr().out
+    assert _sha(book) == once
+    assert "Done: nothing changed." in out
+    assert "carries {{w:Emerging Markets}} already" in out
 
 
-# ── steps 5 and 6 through the runner, in CI ───────────────────────────────────
+def test_a_seed_text_the_page_could_not_render_is_refused_and_nothing_is_written(tmp_path,
+                                                                                 capsys):
+    """IDHQ's seed text prints IQLT's fee. A book with no IQLT row could not render it."""
+    funds = {**FUNDS, "IDHQ": ("IDHQ's own text.", 0.0029)}
+    book = _book(tmp_path, funds)
+    sha = _sha(book)
+    assert sync.run(book) == 1
+    out = capsys.readouterr().out
+    assert ("REFUSED: fund IDHQ: the seed's text names the expense ratio of IQLT, which this "
+            "book does not hold, so its page could not render it. Nothing was written.") in out
+    assert _sha(book) == sha
 
-@pytest.mark.parametrize("start", list(EXPECTED))
-def test_steps_5_and_6_end_every_text_at_the_710_text(monkeypatch, tmp_path, capsys, start):
-    """The runner's wiring for the two VGIT steps: step 6 is handed the book, its
-    outcome is read for whether it wrote, and from each text the book ends at #710's."""
-    monkeypatch.setattr(runner, "_MIGRATIONS", runner._MIGRATIONS[4:6])
-    assert runner._MIGRATIONS == ["migrate_personal_vgit_jurisdiction",
-                                  "migrate_vgit_state_exemption"]
-    db = _fixture(tmp_path, three_texts(FIXTURE_710)[start])
-    assert runner.run(db) == 0
-    got = _statuses(capsys.readouterr().out)
-    assert (got["migrate_personal_vgit_jurisdiction"],
-            got["migrate_vgit_state_exemption"]) == EXPECTED[start]
-    assert _vgit(db) == FIXTURE_710
-    once = db.read_bytes()
-    assert runner.run(db) == 0
-    assert set(_statuses(capsys.readouterr().out).values()) == {"already-applied"}
-    assert db.read_bytes() == once, "a second run wrote"
+    # The control: with IQLT's fee on file, IDHQ gets the seed's text.
+    ok = _book(tmp_path, {**funds, "IQLT": (None, 0.003)}, name="ok.db")
+    assert sync.run(ok) == 0
+    assert _texts(ok)["fund IDHQ"] == SEED_FUND["IDHQ"]
 
 
-def test_the_runner_refuses_the_committed_books(capsys):
-    for book in (ROOT / "data" / "demo.db", ROOT / "tests" / "fixtures" / "frozen_book.db"):
-        before = hashlib.sha256(book.read_bytes()).hexdigest()
-        assert runner.run(book) == 1
-        assert "is a committed book" in capsys.readouterr().out
-        assert hashlib.sha256(book.read_bytes()).hexdigest() == before
+def test_the_premise_a_fee_the_book_lacks_raises_where_the_page_renders(tmp_path,
+                                                                        monkeypatch):
+    """What the refusal stands for: src/prose_figures.py raises on it, and Research renders
+    every fund's text when it loads."""
+    from src.prose_figures import render
+    from tests.conftest import point_at_frozen_book
+    copy = point_at_frozen_book(monkeypatch, tmp_path)
+    assert "{{er:IQLT}}" in SEED_FUND["IDHQ"]
+    render(SEED_FUND["IDHQ"])            # the frozen book holds IQLT
+    with closing(sqlite3.connect(copy)) as c:
+        c.execute("DELETE FROM securities WHERE ticker = 'IQLT'")
+        c.commit()
+    with pytest.raises(KeyError, match="IQLT"):
+        render(SEED_FUND["IDHQ"])
 
 
-def test_the_runner_runs_and_documents_step_6_after_step_5():
-    steps = runner._MIGRATIONS
-    assert steps.index("migrate_vgit_state_exemption") == 5
-    assert steps.index("migrate_personal_vgit_jurisdiction") == 4
-    assert "6. migrate_vgit_state_exemption" in (runner.__doc__ or "")
+@pytest.mark.parametrize("own, found", [
+    ("The 8% weight, and 9% at the most, respects the risk.", "8%, 9%"),
+    ("The weight respects the asymmetric risk.", "none"),
+])
+def test_a_kept_text_whose_own_weight_cannot_be_told_is_refused(tmp_path, capsys, own, found):
+    sleeves = {**SLEEVES, "Emerging Markets": ("Equity", 0.09 / 0.98, own)}
+    book = _book(tmp_path, sleeves=sleeves)
+    sha = _sha(book)
+    assert sync.run(book) == 1
+    out = capsys.readouterr().out
+    assert ("Emerging Markets keeps its own text, and its own typed weight cannot be told: "
+            f"the percentages within 2 points of its 9.2% target are {found}") in out
+    assert _sha(book) == sha, "nothing is written, the funds' texts included"
 
 
-# ── steps 5 and 6 through the runner, on a copy of the personal book ──────────
-
-def _cells(db: Path) -> "dict[tuple, tuple]":
-    """Every row of every table, keyed by (table, rowid), as stored."""
-    con = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
-    try:
-        out = {}
-        for (t,) in con.execute("SELECT name FROM sqlite_master WHERE type='table' "
-                                "AND name NOT LIKE 'sqlite_%'"):
-            for row in con.execute(f'SELECT rowid, * FROM "{t}"'):
-                out[(t, row[0])] = row[1:]
-        return out
-    finally:
-        con.close()
+def test_a_book_on_the_never_list_is_refused(tmp_path, monkeypatch, capsys):
+    book = _book(tmp_path)
+    sha = _sha(book)
+    monkeypatch.setattr(sync, "_NEVER", (*sync._NEVER, book))
+    assert sync.run(book) == 1
+    assert "is a committed book" in capsys.readouterr().out
+    assert _sha(book) == sha
+    assert {p.resolve() for p in sync._NEVER} >= {
+        (ROOT / "data" / "demo.db").resolve(),
+        (ROOT / "tests" / "fixtures" / "frozen_book.db").resolve()}
 
 
-@pytest.mark.parametrize("start", list(EXPECTED))
-def test_steps_5_and_6_on_a_copy_of_the_personal_book_from_each_text(monkeypatch, tmp_path,
-                                                                     capsys, start):
-    """Personal mode only. A copy of tracker.db is set to each of VGIT's three texts, and
-    steps 5 and 6 run on it: VGIT ends at the book's own #710 text, no
-    other cell moves, a second run writes nothing, and tracker.db itself is not
-    written. Steps 1 to 4 are not run here: the runner stops at step 2 on this book
-    (#732)."""
-    if not TRACKER_DB.exists() or TRACKER_DB.stat().st_size == 0:
-        pytest.skip("no personal book (personal-mode only)")
-    sha = hashlib.sha256(TRACKER_DB.read_bytes()).hexdigest()
-    copy = tmp_path / "tracker-copy.db"
-    shutil.copyfile(TRACKER_DB, copy)
-    text_710 = _vgit(copy)
-    assert text_710.count(NEW_SENTENCE) == 1, "the personal book carries #710's sentence"
-    original = _cells(copy)
-    _set_vgit(copy, three_texts(text_710)[start])
-    assert _cells(copy) != original or start == "after #710"
+def test_it_is_not_a_bootstrap_migration(capsys):
+    """bootstrap.run_pending_migrations runs a tools/migrate_*.py that exposes migrate_db,
+    before the seed writes the rows this reads."""
+    assert not hasattr(sync, "migrate_db")
+    assert not Path(sync.__file__).name.startswith("migrate_")
+    assert sync.main(["a.db", "b.db"]) == 2
+    assert "usage" in capsys.readouterr().out
 
-    monkeypatch.setattr(runner, "_MIGRATIONS", runner._MIGRATIONS[4:6])
-    assert runner._MIGRATIONS == ["migrate_personal_vgit_jurisdiction",
-                                  "migrate_vgit_state_exemption"]
-    assert runner.run(copy) == 0
-    got = _statuses(capsys.readouterr().out)
-    assert (got["migrate_personal_vgit_jurisdiction"],
-            got["migrate_vgit_state_exemption"]) == EXPECTED[start]
-    assert _cells(copy) == original, "the steps moved a cell other than back to the book's"
-    once = copy.read_bytes()
-    assert runner.run(copy) == 0
-    assert set(_statuses(capsys.readouterr().out).values()) == {"already-applied"}
-    assert copy.read_bytes() == once, "a second run wrote"
-    assert hashlib.sha256(TRACKER_DB.read_bytes()).hexdigest() == sha
+
+def test_the_seven_steps_it_replaced_are_gone():
+    left = [n for n in ("migrate_personal_vea_rationale", "migrate_personal_intl_rationales",
+                        "migrate_personal_revisit_clause_bold",
+                        "migrate_personal_missing_falsifiers",
+                        "migrate_personal_vgit_jurisdiction", "migrate_vgit_state_exemption",
+                        "migrate_outdated_claims")
+            if (ROOT / "tools" / f"{n}.py").exists()]
+    assert not left
+
+
+def test_a_copy_is_written_and_not_its_source(tmp_path):
+    """The scratch-copy run the owner makes before the real book: the source is untouched."""
+    source = _book(tmp_path, name="source.db")
+    sha = _sha(source)
+    copy = tmp_path / "copy.db"
+    shutil.copyfile(source, copy)
+    assert sync.main([str(copy)]) == 0
+    assert _sha(source) == sha and _sha(copy) != sha

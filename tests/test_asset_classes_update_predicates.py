@@ -99,6 +99,12 @@ def _rules():
         ("tools/migrate_saa_phase38a.py", parent): _name_keyed(p38.PARENT_UPDATES),
         ("tools/migrate_saa_phase38a.py", sub): _name_keyed(p38.SUBCLASS_UPDATES),
         ("tools/migrate_saa_phase39.py", em): _name_keyed(["Emerging Markets"]),
+        # The personal prose sync (December 2026) writes a sleeve's text keyed on its name
+        # and the sleeve row, for sleeves the book holds: exactly one row each. It checks
+        # rowcount == 1 at run time too, and rolls the whole run back otherwise.
+        ("tools/sync_personal_prose.py", em): lambda conn: [
+            ((name,), "one") for name in sorted({r[0] for r in conn.execute(
+                "SELECT name FROM asset_classes WHERE parent_id IS NOT NULL")})],
         ("tools/migrate_saa_phase39.py",
          "UPDATE asset_classes SET name = ? WHERE asset_class_id = ?"): "primary-key",
         ("tools/migrate_saa_phase39.py",

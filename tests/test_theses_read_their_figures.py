@@ -218,10 +218,10 @@ def test_the_items_421_and_447_named(book_copy):
     # thesis 16: 0.25% is not the highest expense ratio in the portfolio
     assert "highest in the portfolio" not in r[16]["vehicle_rationale"]
     assert "Its 0.25% expense ratio buys factor exposure." in r[16]["vehicle_rationale"]
-    # thesis 19: the exemption sentence names no state and cites its source (#710),
-    # as tools/migrate_vgit_state_exemption.py rewrote it after 776e1e6's correction
+    # thesis 19: the exemption sentence names no state and cites its source (#710), as
+    # the books carry it after 776e1e6's correction (tests/test_vgit_jurisdiction.py)
+    from tests.test_vgit_jurisdiction import NEW_SENTENCE
     from tests.us_states import codes_in_text, states_named
-    from tools.migrate_vgit_state_exemption import NEW_SENTENCE
     t = r[19]["vehicle_rationale"]
     assert NEW_SENTENCE in t and "DC" not in t and "high-income-tax" not in t
     assert states_named(t) == [] and codes_in_text(t) == []

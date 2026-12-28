@@ -11,9 +11,11 @@ replaced the jurisdiction with the owner's home state of the day and dropped the
 #710 TOOK THE STATE OUT. No committed code, comment, doc or test names a home state
 (#706), and seeded prose is held to the rule too, so the sentence now says what its
 source says and nothing more: Treasury interest is exempt from state and local income
-tax under federal law, citing 31 U.S.C. § 3124(a) with the edition it was read in
-(tools/migrate_vgit_state_exemption.py). The half that was right is kept; the state,
-and the comparison the source does not make, are gone.
+tax under federal law, citing 31 U.S.C. § 3124(a) with the edition it was read in. The
+half that was right is kept; the state, and the comparison the source does not make, are
+gone. The tool that wrote it into the books, tools/migrate_vgit_state_exemption.py, was
+removed in December 2026, when tools/sync_personal_prose.py came to take the seed's texts
+whole; the books carry the sentence, and the tests below hold them to it.
 
 WHY THIS FILE TESTS A DATABASE. src/seed_securities.py is INSERT-ONLY (`if existing
 is None`, no UPDATE path), so editing the seed changes nothing for a database that
@@ -30,7 +32,6 @@ import pytest
 
 import src.seed_securities as seed
 from tests.us_states import codes_in_text, states_named
-from tools.migrate_vgit_state_exemption import NEW_SENTENCE
 
 ROOT = pathlib.Path(seed.__file__).resolve().parent.parent
 DEMO_DB = ROOT / "data" / "demo.db"
@@ -40,6 +41,18 @@ BOOKS = {"demo.db": DEMO_DB, "frozen book": FROZEN_BOOK}
 OLD_FRAGMENT = "high-income-tax jurisdiction like DC"
 EXEMPTION = "Treasury interest is exempt from state and local income tax under federal law"
 CITATION = "(31 U.S.C. § 3124(a); U.S. Code, 2024 edition, read November 17, 2026)"
+# #710's sentence, and the one it replaced, which named a place; the pattern takes any
+# capitalised name, so this file names none.
+NEW_SENTENCE = f"{EXEMPTION} {CITATION}."
+OLD_SENTENCE = re.compile(
+    r"Critically, Treasury interest income is exempt from state and local taxes(?::| —) "
+    r"a real, if modest, after-tax advantage at [A-Z][A-Za-z .]*'s flat rate over "
+    r"investment-grade corporate bond funds with similar yield\.")
+# The cells #710 rewrote: VGIT's rationale and thesis 19's three prose columns.
+CELLS_710 = (("securities", "holding_rationale", "ticker", "VGIT"),
+             ("theses", "macro_view", "thesis_id", 19),
+             ("theses", "vehicle_rationale", "thesis_id", 19),
+             ("theses", "view_summary", "thesis_id", 19))
 
 
 def _seed_text() -> str:
@@ -87,9 +100,33 @@ def test_the_sentence_names_no_state_and_cites_its_source(where):
     carries its source and the edition read."""
     t = _text(where)
     assert states_named(t) == [] and codes_in_text(t) == []
-    assert NEW_SENTENCE == f"{EXEMPTION} {CITATION}."
     assert NEW_SENTENCE in t
     assert "flat rate" not in t and "high-income-tax" not in t
+
+
+def test_the_new_sentence_says_what_its_source_says_and_names_no_state():
+    s = NEW_SENTENCE
+    assert s.startswith("Treasury interest is exempt from state and local income tax "
+                        "under federal law (31 U.S.C. § 3124(a);")
+    assert "2024 edition" in s and "read November 17, 2026" in s
+    assert states_named(s) == [] and codes_in_text(s) == []
+    assert "%" not in s and "corporate" not in s
+
+
+@pytest.mark.parametrize("book", list(BOOKS))
+def test_each_cell_710_rewrote_carries_the_sentence_once_and_the_old_one_not_at_all(book):
+    """The four cells, in each committed book: what the #710 tool found "already" there
+    on copies of them, held without the tool."""
+    con = sqlite3.connect(f"file:{BOOKS[book].resolve().as_posix()}?mode=ro", uri=True)
+    try:
+        for table, column, key, value in CELLS_710:
+            row = con.execute(f'SELECT "{column}" FROM "{table}" WHERE "{key}" = ?',
+                              (value,)).fetchone()
+            assert row and row[0], (table, column, value)
+            assert row[0].count(NEW_SENTENCE) == 1, (table, column, value)
+            assert not OLD_SENTENCE.findall(row[0]), (table, column, value)
+    finally:
+        con.close()
 
 
 @pytest.mark.parametrize("where", WHERE)
@@ -245,33 +282,7 @@ def test_the_migration_preserves_the_surrounding_prose_byte_for_byte(monkeypatch
 
 # ── wiring ────────────────────────────────────────────────────────────────────
 
-def test_the_personal_migration_is_in_the_runners_LIST():
-    """tracker.db is gitignored, so the only way this reaches another machine is the
-    documented entry point. An unregistered migration is one nobody will run.
-
-    ASSERTS THE LIST, NOT THE FILE TEXT. The first version searched the source for
-    the module name and a mutant deleting it from `_MIGRATIONS` SURVIVED — because
-    the module docstring names it too, as step 5. A positive source assertion
-    satisfied by prose promising the thing: the runner would have documented a
-    migration it no longer runs.
-    """
-    import tools.sync_personal_prose as runner
-    assert "migrate_personal_vgit_jurisdiction" in runner._MIGRATIONS
-
-
-def test_the_runner_documents_every_migration_it_runs():
-    """The other half, and the reason the two must be separate assertions: the
-    docstring's numbered list and `_MIGRATIONS` are two copies of one fact, and
-    either can drift from the other. This pins them together."""
-    import tools.sync_personal_prose as runner
-    doc = runner.__doc__ or ""
-    missing = [m for m in runner._MIGRATIONS if m not in doc]
-    assert not missing, f"runs but does not document: {missing}"
-
-
-@pytest.mark.parametrize("mod", ["migrate_demo_vgit_jurisdiction",
-                                 "migrate_personal_vgit_jurisdiction",
-                                 "migrate_vgit_state_exemption"])
+@pytest.mark.parametrize("mod", ["migrate_demo_vgit_jurisdiction"])
 def test_the_migrations_expose_main_only(mod):
     """bootstrap.run_pending_migrations auto-runs any tools/migrate_*.py exposing
     migrate_db(db_path). These must NOT be auto-run: at bootstrap step 3 the
@@ -282,12 +293,3 @@ def test_the_migrations_expose_main_only(mod):
     assert hasattr(m, "main")
     assert not hasattr(m, "migrate_db"), (
         f"{mod} exposes migrate_db and would be auto-run on bootstrap")
-
-
-def test_the_runner_states_no_hardcoded_migration_count():
-    """The sibling docstrings said "sequences all four". Adding a fifth made four
-    stale copies at once — a count in prose is a second copy of a fact the list
-    already holds."""
-    for f in sorted((ROOT / "tools").glob("migrate_personal_*.py")):
-        t = f.read_text(encoding="utf-8")
-        assert "sequences all four" not in t, f"{f.name} hardcodes a migration count"

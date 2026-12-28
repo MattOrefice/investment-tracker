@@ -12,10 +12,10 @@ jurisdiction that replaced it, so the replacement dropped the characterisation a
 kept the claim. No rate was stated: TAX_PROFILE held the rate then, and duplicating
 it here is the mechanism #228 and #284 are about.
 
-SUPERSEDED (#710). tools/migrate_vgit_state_exemption.py rewrites the same sentence so
-that it names no state. _OLD and _NEW below are this migration's data and are kept as
+SUPERSEDED (#710). tools/migrate_vgit_state_exemption.py, removed in December 2026, rewrote
+the same sentence so that it names no state. _OLD and _NEW below are this migration's data and are kept as
 they were; _NEW names a state, because it is the text this migration wrote. On a book
-the newer tool has rewritten, this migration finds neither and aborts, writing nothing.
+the newer tool rewrote, this migration finds neither and aborts, writing nothing.
 
 WHY A MIGRATION AT ALL. src/seed_securities.py is INSERT-ONLY: it guards every write
 with `if existing is None` and has no UPDATE path, so editing the seed changes
@@ -31,9 +31,9 @@ for why prose migrations are deliberately manual.
 HOW THIS DIFFERS FROM ITS TEMPLATE (tools/migrate_demo_vea_rationale.py):
 
   - a TARGETED SUBSTRING SWAP rather than copying the whole seed string in, so the
-    rest of the prose is preserved byte-for-byte. That is the personal template's
-    approach (migrate_personal_vea_rationale.py); taking it here keeps the two sides
-    of this pair identical in mechanism.
+    rest of the prose is preserved byte-for-byte. That was the personal template's
+    approach (migrate_personal_vea_rationale.py, removed in December 2026); taking it
+    here kept the two sides of this pair identical in mechanism.
   - it ASSERTS cursor.rowcount == 1. No existing migration in tools/ checks rowcount,
     and a rationale UPDATE whose WHERE matches too widely succeeds SILENTLY — it
     would surface only in a rendered diff, on a tracked binary, after the commit.
