@@ -630,9 +630,12 @@ for group in _ordered_groups:
                     else:
                         _total[_c] = ""
                 show = pd.concat([show, pd.DataFrame([_total])], ignore_index=True)
+                # A dash where the Total row has no figure, as Liquidity's tables print it:
+                # the money columns it leaves blank printed "None".
                 st.dataframe(
                     show.round({"Embedded Gain ($)": 0}),
                     height=table_height(len(show)), width="stretch", hide_index=True,
+                    placeholder="—",
                     column_config={
                         "Value ($)":           st.column_config.NumberColumn(format="dollar"),
                         "Annual Benefit ($)":  st.column_config.NumberColumn(format="dollar"),
