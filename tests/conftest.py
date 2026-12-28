@@ -16,6 +16,7 @@ restore it after the test, so a test's DB is a property of the test, not of
 whatever the shell exported. TRACKER_MODE is the real knob; DB_PATH the env var
 is inert and is deliberately not used here.
 """
+import atexit
 import functools
 import os
 import sqlite3
@@ -38,9 +39,54 @@ _ROOT = Path(__file__).resolve().parent.parent
 # process or in a subprocess (which inherits this environment), must neither read
 # what a local run fetched nor leave its own writes there: one private file per
 # session instead (#368).
-os.environ["DEMO_RUNTIME_CACHE"] = str(
-    Path(tempfile.mkdtemp(prefix="demo-runtime-cache-")) / "demo_runtime_cache.db")
-# And the demo's daily price refresh never runs in the suite: tests keep reading
+#
+# THE RUN REMOVES WHAT IT MAKES IN TEMP (#715). Every interpreter that imports this file
+# made that folder and none removed it, and the PDF tests' Chrome (kaleido) left its
+# scoped_dir folders and extension downloads in the OS temp directory. One CI-style run
+# at 970ff99 left 8 of the folders (142 MiB), 17 scoped_dir folders (497 MiB) and 51 of
+# Chrome's .tmp files (150 MiB) on December 28, 2026. So the folder is this interpreter's
+# own temp folder: the runtime cache sits in it, and so does CHILD_TEMP, which TMP, TEMP
+# and TMPDIR name for every process this one starts. Chrome is given a copy of this
+# environment when it starts, so whatever it leaves is this run's and nobody else's. This
+# process's own temp files stay where they were: tempfile is pinned to the OS temp
+# directory, which TRACKER_TEST_SYSTEM_TEMP carries to the interpreters this one starts.
+# The folder is removed when the interpreter exits, by atexit: a pytest session, an xdist
+# worker and an interpreter that imports this file outside pytest all run it
+# (tests/test_run_temp.py).
+SYSTEM_TEMP = os.environ.get("TRACKER_TEST_SYSTEM_TEMP") or tempfile.gettempdir()
+tempfile.tempdir = SYSTEM_TEMP
+os.environ["TRACKER_TEST_SYSTEM_TEMP"] = SYSTEM_TEMP
+RUN_TEMP = Path(tempfile.mkdtemp(prefix="demo-runtime-cache-"))
+os.environ["DEMO_RUNTIME_CACHE"] = str(RUN_TEMP / "demo_runtime_cache.db")
+CHILD_TEMP = RUN_TEMP / "child-processes"
+CHILD_TEMP.mkdir()
+for _name in ("TMP", "TEMP", "TMPDIR"):
+    os.environ[_name] = str(CHILD_TEMP)
+
+
+def remove_run_temp() -> "list[str]":
+    """Remove RUN_TEMP, and return one line per entry that could not be removed (a file
+    still open: on Windows, one a process this run started still holds)."""
+    failures: "list[str]" = []
+
+    def _record(func, p, exc_info):
+        failures.append(f"{p}: {type(exc_info[1]).__name__}: {exc_info[1]}")
+
+    if RUN_TEMP.exists():
+        shutil.rmtree(RUN_TEMP, onerror=_record)
+    return failures
+
+
+def _remove_run_temp_reporting() -> None:
+    failures = remove_run_temp()
+    if failures:
+        print("\ntest-run temp folder cleanup left entries in use (#715):\n  "
+              + "\n  ".join(failures), file=sys.__stderr__)
+
+
+atexit.register(_remove_run_temp_reporting)
+
+# The demo's daily price refresh never runs in the suite: tests keep reading
 # fixed data (#368 item 3). A test of the refresh turns it on for itself.
 os.environ["DEMO_DAILY_FETCH"] = "0"
 # Nor does the Macro page's background FRED warm (audit item 15f). A test that turned
