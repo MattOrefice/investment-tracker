@@ -53,7 +53,6 @@ THE_LIST = "tests/us_states.py"
 # file -> the module-level constants that hold a migration's data.
 MIGRATION_DATA: dict[str, frozenset[str]] = {
     "tools/migrate_demo_vgit_jurisdiction.py": frozenset({"_NEW"}),
-    "tools/migrate_personal_vgit_jurisdiction.py": frozenset({"_NEW"}),
 }
 
 
@@ -132,7 +131,7 @@ def test_the_premise_the_check_reads_the_tree(tracked):
     rels = {r for r, _ in tracked}
     for must in ("src/location_config.py", "src/location_actions.py",
                  "pages/14_Asset_Location.py", "src/seed_securities.py", "README.md",
-                 "tools/migrate_vgit_state_exemption.py", "tests/test_vgit_jurisdiction.py",
+                 "tests/test_vgit_jurisdiction.py",
                  *MIGRATION_DATA):
         assert must in rels, must
     assert "CHANGELOG.md" not in rels

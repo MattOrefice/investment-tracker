@@ -33,7 +33,7 @@ HOLDINGS = [
             "horizon I'm not willing to pay SPY's {{er:SPY}} for intraday liquidity I don't need.\n"
             "\n"
             # The relief: Federal Register, May 14, 2026, 91 FR 27475 (SEC Release 34-105427), read
-            # December 24, 2026. The text said none had been granted (tools/migrate_outdated_claims.py).
+            # December 24, 2026. The text said none had been granted.
             "**Would revisit if** a competing S&P 500 fund proved materially cheaper or more "
             "tax-efficient. Vanguard's edge was offering an ETF as a share class of a larger fund. "
             "Its patent on that structure expired in 2023, and since late 2025 the SEC has granted "
@@ -144,9 +144,10 @@ HOLDINGS = [
     },
     # The three international tilt holdings (added Phase 39). Holding-level
     # rationales were authored after the fact; a fresh seed inserts them directly
-    # from the fields below, and the existing demo.db / tracker.db pick them up via
-    # tools/migrate_{demo,personal}_intl_rationales.py (pages/8_Research.py guards
-    # on truthiness, so an un-migrated DB simply omits the expander).
+    # from the fields below; the existing demo.db picked them up via
+    # tools/migrate_demo_intl_rationales.py, and a personal book takes the seed's texts
+    # from tools/sync_personal_prose.py (pages/8_Research.py guards on truthiness, so a
+    # book without them simply omits the expander).
     {
         "ticker": "IDHQ",
         "name": "Invesco S&P International Developed Quality ETF",
@@ -289,8 +290,8 @@ HOLDINGS = [
             # under federal law, 31 U.S.C. § 3124(a), read on November 17, 2026, in the
             # U.S. Code's 2024 edition. The comparison with corporate bond funds the
             # sentence used to make is not in that source, so it went.
-            # tools/migrate_vgit_state_exemption.py writes the same sentence into a book
-            # that already holds the row, because this seed is insert-only.
+            # The committed books carry it, and tools/sync_personal_prose.py gives it to a
+            # personal book that already holds the row, because this seed is insert-only.
             #
             # NO RATE STATED. The rate is the residence's (load_tax_residence); putting
             # it here mints a second copy of a config value, which is the mechanism

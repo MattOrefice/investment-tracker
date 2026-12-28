@@ -10,9 +10,9 @@ Each UPDATE is keyed on the thesis id and the cell's current text, must change e
 one row, or the run rolls back; a second run changes nothing. Targets data/demo.db
 explicitly and runs from main() only. The personal book is not touched.
 
-THESIS 19 CARRIES THE #710 TEXT (#720). tools/migrate_vgit_state_exemption.py rewrote one
-sentence in thesis 19's macro_view, vehicle_rationale and view_summary after this sweep, so
-that the books name no state. NEW holds those three cells as the books hold them now, so a
+THESIS 19 CARRIES THE #710 TEXT (#720). tools/migrate_vgit_state_exemption.py, removed in
+December 2026, rewrote one sentence in thesis 19's macro_view, vehicle_rationale and
+view_summary after this sweep, so that the books name no state. NEW holds those three cells as the books hold them now, so a
 run writes today's prose and, on the committed book, changes nothing.
 tests/test_operations_copy.py asserts it.
 """

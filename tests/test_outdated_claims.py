@@ -1,58 +1,75 @@
-"""tools/migrate_outdated_claims.py: thirteen claims in the sleeve and fund prose that had
-gone out of date, that nothing cited, or that the book did not bear out (December 2026).
+"""Thirteen claims in the sleeve and fund prose that had gone out of date, that nothing cited,
+or that the book did not bear out (December 2026), held out of the committed books and the
+seeds.
 
 The demo's Research page said no fund company but Vanguard had relief to offer ETF share
 classes, a year after the SEC began granting it, and gave its reader's age as 27. The SAA
 page put the value spread at its widest since 2000, beside a Macro page whose own series
 has 2021 wider. The Trade Log called AVUV the highest-conviction factor pick beside its three
 stars, and AVDV the highest-conviction position beside four that four other funds have.
+
+tools/migrate_outdated_claims.py took them out of the committed books, sentence by sentence.
+It was removed when tools/sync_personal_prose.py came to give the personal book the seed's
+texts whole (December 2026). OLD below is every spelling of the thirteen that a seed gave.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import re
-import shutil
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 import pytest
 
-import tools.migrate_outdated_claims as m
-import tools.sync_personal_prose as runner
-
 ROOT = Path(__file__).resolve().parent.parent
-TRACKER_DB = ROOT / "data" / "tracker.db"
 BOOKS = {"demo.db": ROOT / "data" / "demo.db",
          "frozen book": ROOT / "tests" / "fixtures" / "frozen_book.db"}
-HISTORY = json.loads((ROOT / "tests" / "fixtures" / "rationale_history.json")
-                     .read_text(encoding="utf-8"))
-SCHP = ("The choice of broad TIPS reflects the long-horizon inflation thesis: at 27, the risk "
-        "being hedged is not near-term inflation volatility.")
-OLD = [old for s in m.SWAPS for old in s.old]
+
+_RELIEF_HEAD = ("the SEC grants ETF share-class relief to competing issuers and a materially "
+                "cheaper or more tax-efficient S&P 500 vehicle results. Vanguard's patent "
+                "expired in May 2023, but no competitor has launched under the structure "
+                "because no relief has been granted")
+_RELIEF_TAIL = ("he edge is intact until that changes, and it is a regulatory question rather "
+                "than a permanent moat.")
+OLD = (
+    f"{_RELIEF_HEAD}. T{_RELIEF_TAIL}", f"{_RELIEF_HEAD} — t{_RELIEF_TAIL}",
+    " with the best tax efficiency of any large-cap passive fund.",
+    "creating cash drag and incremental tax events that accumulate over decades.",
+    "inflation thesis: at 27, the risk being hedged",
+    "is the only factor that has strengthened since academic publication.",
+    "The Russell 1000 Value versus Growth spread is at its deepest valuation gap since 2000.",
+    ", especially with valuation discounts to large caps at multi-decade lows, without "
+    "anchoring",
+    "sized for a young investor's actual risk. At 27, the biggest fixed-income risk",
+    "of the fixed-income sleeve, heavier than typical institutional allocations (usually "
+    "20-30%), because the horizon",
+    "At 27 with a 30+ year horizon, holding meaningful cash",
+    "No equivalent daily series exists for emerging markets, and the monthly history is too "
+    "short to regress against this portfolio's inception. A tilt here could be asserted but "
+    "not shown: with no factor series to price it,",
+    "AVUV is the highest-conviction factor pick in the portfolio.",
+    "AVUV is the highest-conviction factor pick in the US book.",
+    "costliest positions and its highest-conviction one;",
+    "costliest positions, and its highest-conviction one —",
+)
+# Every prose column the seeds write: (table, key column, prose columns).
+CELLS = (
+    ("securities", "ticker", ("holding_rationale",)),
+    ("asset_classes", "asset_class_id", ("rationale",)),
+    ("theses", "thesis_id", ("macro_view", "vehicle_rationale", "view_summary")),
+)
 
 
 def _prose(db: Path) -> "dict[tuple, str]":
     out = {}
     with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as c:
-        for table, key, columns in m.CELLS:
+        for table, key, columns in CELLS:
             held = {r[1] for r in c.execute(f'PRAGMA table_info("{table}")')}
             for column in columns:
                 if column in held:
                     for k, text in c.execute(f'SELECT "{key}", "{column}" FROM "{table}"'):
                         out[(table, column, k)] = text or ""
     return out
-
-
-def _book(tmp_path: Path, voo: str, schp: str = SCHP) -> Path:
-    p = tmp_path / "book.db"
-    with closing(sqlite3.connect(p)) as c:
-        c.execute("CREATE TABLE securities (ticker TEXT PRIMARY KEY, holding_rationale TEXT)")
-        c.executemany("INSERT INTO securities VALUES (?, ?)",
-                      [("VOO", voo), ("SCHP", schp), ("OTHER", "prose of its own")])
-        c.commit()
-    return p
 
 
 # ── the committed books, and what their pages read ───────────────────────────
@@ -97,98 +114,3 @@ def test_the_seeds_and_the_sweeps_carry_no_outdated_claim() -> None:
     assert not [old for text in rows for old in OLD if old in text]
     sweep = (ROOT / "tools" / "migrate_operations_copy.py").read_text(encoding="utf-8")
     assert not [old for old in OLD if old in sweep], "a re-run would bring the old text back"
-
-
-# ── the tool ─────────────────────────────────────────────────────────────────
-
-@pytest.mark.parametrize("entry", HISTORY["VOO"], ids=lambda e: e["commit"])
-def test_every_text_the_seed_gave_voo_ends_without_a_stale_claim(tmp_path, entry) -> None:
-    """The first of them has no revisit clause until step 4 adds it, so the relief sentence
-    is neither old nor new there and the tool refuses: the runner runs step 4 first."""
-    book = _book(tmp_path, entry["text"])
-    if "**Would revisit if**" not in entry["text"]:
-        with pytest.raises(m.MigrationRefused, match="VOO relief"):
-            m.migrate(book)
-        return
-    m.migrate(book)
-    text = _prose(book)[("securities", "holding_rationale", "VOO")]
-    assert not [old for old in OLD if old in text]
-    assert m.migrate(book) == {}, "a second run writes nothing"
-
-
-def test_only_the_sentences_named_change(tmp_path) -> None:
-    before = HISTORY["VOO"][-2]["text"]
-    book = _book(tmp_path, before)
-    assert set(m.migrate(book)) == {"securities.holding_rationale VOO",
-                                    "securities.holding_rationale SCHP"}
-    after = _prose(book)
-    assert after[("securities", "holding_rationale", "VOO")] == HISTORY["VOO"][-1]["text"]
-    assert after[("securities", "holding_rationale", "SCHP")] == SCHP.replace("at 27, ", "")
-    assert after[("securities", "holding_rationale", "OTHER")] == "prose of its own"
-
-
-@pytest.mark.parametrize("voo, schp, named", [
-    ("prose someone rewrote by hand", SCHP, "VOO relief"),
-    (HISTORY["VOO"][-1]["text"], "prose someone rewrote by hand", "SCHP age"),
-])
-def test_text_it_cannot_reason_about_refuses_and_writes_nothing(tmp_path, voo, schp, named):
-    book = _book(tmp_path, voo, schp)
-    sha = hashlib.sha256(book.read_bytes()).hexdigest()
-    with pytest.raises(m.MigrationRefused, match=named):
-        m.migrate(book)
-    assert m.main([str(book)]) == 1
-    assert hashlib.sha256(book.read_bytes()).hexdigest() == sha
-
-
-def test_the_book_is_named_on_the_command_line_and_never_defaulted(capsys) -> None:
-    assert m.main([]) == 2
-    assert "usage" in capsys.readouterr().out
-
-
-# ── the runner ───────────────────────────────────────────────────────────────
-
-def test_the_runner_runs_and_documents_it_last() -> None:
-    assert runner._MIGRATIONS[-1] == "migrate_outdated_claims"
-    assert "migrate_outdated_claims" in runner._TAKES_THE_BOOK
-    assert "7. migrate_outdated_claims" in (runner.__doc__ or "")
-
-
-@pytest.mark.parametrize("ticker, entry", [(t, e) for t in ("AVUV", "AVDV") for e in HISTORY[t]],
-                         ids=lambda x: x if isinstance(x, str) else x["commit"])
-def test_steps_2_and_7_settle_from_every_text_the_two_titles_had(tmp_path, monkeypatch, capsys,
-                                                                 ticker, entry) -> None:
-    """Step 2 writes these two texts and step 7 rewords them. Run again, step 2 must read
-    step 7's words as past it, or the sync stops there."""
-    monkeypatch.setattr(runner, "_MIGRATIONS",
-                        ["migrate_personal_intl_rationales", "migrate_outdated_claims"])
-    book = tmp_path / "tracker.db"
-    shutil.copyfile(BOOKS["frozen book"], book)
-    book.chmod(0o644)
-    with closing(sqlite3.connect(book)) as c:
-        c.execute("UPDATE securities SET holding_rationale = ? WHERE ticker = ?",
-                  (entry["text"], ticker))
-        c.commit()
-    assert runner.run(book) == 0, capsys.readouterr().out
-    text = _prose(book)[("securities", "holding_rationale", ticker)]
-    assert not [old for old in OLD if old in text]
-    assert ("small-cap value pick" if ticker == "AVUV" else "highest-conviction ones;") in text
-    once = book.read_bytes()
-    assert runner.run(book) == 0, capsys.readouterr().out
-    assert book.read_bytes() == once
-
-
-def test_the_runner_leaves_the_personal_book_without_a_stale_claim(tmp_path, capsys) -> None:
-    """Personal mode only: on a copy of tracker.db, end to end, twice."""
-    if not TRACKER_DB.exists() or TRACKER_DB.stat().st_size == 0:
-        pytest.skip("no personal book (personal-mode only)")
-    sha = hashlib.sha256(TRACKER_DB.read_bytes()).hexdigest()
-    copy = tmp_path / "tracker.db"
-    shutil.copyfile(TRACKER_DB, copy)
-    copy.chmod(0o644)
-    assert runner.run(copy) == 0, capsys.readouterr().out
-    held = {k: t for k, t in _prose(copy).items() if k[0] == "securities"}
-    assert not [(k, old) for k, text in held.items() for old in OLD if old in text]
-    once = copy.read_bytes()
-    assert runner.run(copy) == 0
-    assert copy.read_bytes() == once
-    assert hashlib.sha256(TRACKER_DB.read_bytes()).hexdigest() == sha
