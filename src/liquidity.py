@@ -164,6 +164,14 @@ def build_liquidity_ladder(
             "10% penalty + ordinary income on the whole withdrawal if before 59½")
     eg, _ = compute_embedded_gain(positions_df)
 
+    def _priced(value: float, cost: float) -> dict:
+        """A rung's value, cost and net cash as the page prints them: each to the cent, the
+        net the value less the cost, so the row and the running total add up as printed.
+        The net was the unrounded value less the unrounded cost, a cent from the printed
+        figures' difference where both rounded the same way."""
+        value, cost = round(float(value), 2), round(float(cost), 2)
+        return {"value": value, "cost_to_cash": cost, "net_cash": round(value - cost, 2)}
+
     # One row an account and symbol, as the gains above are: the export prints a holding on
     # two lines when part of it is on margin, and each line then owed the whole gain's tax.
     held = positions_df.groupby(["pseudonym", "symbol"], as_index=False, sort=False)[
@@ -198,8 +206,7 @@ def build_liquidity_ladder(
                 note = f"Pending activity — cash in {kind}: {why}"
             rows.append({
                 "symbol": PENDING_ACTIVITY_LABEL, "account": account, "tax_treatment": tt,
-                "value": round(value, 2), "embedded_gain": None, "tier": tier,
-                "cost_to_cash": round(float(cost), 2), "net_cash": round(value - float(cost), 2),
+                **_priced(value, cost), "embedded_gain": None, "tier": tier,
                 "note": note, "_cash": True,
             })
             continue
@@ -227,11 +234,9 @@ def build_liquidity_ladder(
             "symbol": r["symbol"],
             "account": r.get("display_name") or "",
             "tax_treatment": tt,
-            "value": round(value, 2),
+            **_priced(value, cost),
             "embedded_gain": (round(float(egv), 2) if pd.notna(egv) else None),
             "tier": tier,
-            "cost_to_cash": round(float(cost), 2),
-            "net_cash": round(value - float(cost), 2),
             "note": note,
             "_cash": pd.isna(egv),
         })
@@ -248,8 +253,7 @@ def build_liquidity_ladder(
             rows.append({
                 "symbol": "Roth IRA — contribution basis (free)",
                 "account": roth_account, "tax_treatment": "roth_ira",
-                "value": round(free_tranche, 2), "embedded_gain": None,
-                "tier": 1, "cost_to_cash": 0.0, "net_cash": round(free_tranche, 2),
+                **_priced(free_tranche, 0.0), "embedded_gain": None, "tier": 1,
                 "note": "Roth contributions come out first — tax- and penalty-free at any age (basis you entered)",
             })
         if earnings_tranche > 0:
@@ -264,9 +268,8 @@ def build_liquidity_ladder(
             rows.append({
                 "symbol": e_sym,
                 "account": roth_account, "tax_treatment": "roth_ira",
-                "value": round(earnings_tranche, 2), "embedded_gain": None,
-                "tier": e_tier, "cost_to_cash": round(float(e_cost), 2),
-                "net_cash": round(earnings_tranche - float(e_cost), 2),
+                **_priced(earnings_tranche, e_cost), "embedded_gain": None,
+                "tier": e_tier,
                 "note": e_note,
             })
 
@@ -299,7 +302,7 @@ def build_liquidity_ladder(
             if left <= 0.005:
                 break
             room = float(out.at[i, "net_cash"])
-            take = min(room, left)
+            take = round(min(room, left), 2)
             if take <= 0:
                 continue
             out.at[i, "pending_netted"] = round(take, 2)

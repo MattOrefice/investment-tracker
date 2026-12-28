@@ -124,6 +124,30 @@ def test_an_hsa_is_priced_by_its_own_rule():
     assert set(lad["tier"]) == {3}
 
 
+def test_each_rungs_net_is_its_value_less_its_cost_to_the_cent():
+    """As the page prints them (December 2026). A pre-tax holding worth 1.10 at the
+    synthetic profile's 35% costs 0.385, printed 0.39, so its net is 0.71. The net was the
+    unrounded difference, 0.715, printed 0.72: a cent over the row's value less its cost. So
+    were an HSA's 0.50 at 45% and a locked Roth's 1.70 at 35%. Synthetic figures, in
+    dollars."""
+    accounts = pd.DataFrame([
+        {"pseudonym": "trad", "tax_treatment": "traditional_ira", "display_name": "Trad IRA"},
+        {"pseudonym": "hsa",  "tax_treatment": "hsa",             "display_name": "HSA"},
+        {"pseudonym": "roth", "tax_treatment": "roth_ira",        "display_name": "Roth IRA"},
+    ])
+    rows = [("trad", "TDX", 1.10), ("hsa", "HFUND", 0.50), ("roth", "RGROW", 1.70)]
+    positions = pd.DataFrame([{"pseudonym": a, "symbol": s, "current_value": v,
+                               "total_gain_loss": float("nan"), "cost_basis_total": float("nan")}
+                              for a, s, v in rows])
+    lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE).set_index("symbol")
+    got = {s: (r["value"], r["cost_to_cash"], r["net_cash"]) for s, r in lad.iterrows()}
+    assert got == {"TDX": (1.10, 0.39, 0.71), "HFUND": (0.50, 0.23, 0.27),
+                   _ROTH_EARN_LOCKED: (1.70, 0.59, 1.11)}
+    nets = [round(n * 100) for n in lad["net_cash"]]
+    assert [round(c * 100) for c in lad["cumulative_net_cash"]] == [
+        sum(nets[:i + 1]) for i in range(len(nets))], "the running total of the nets"
+
+
 def test_liquidity_roth_basis_tranches():
     """Basis-aware Roth ordering (contributions first, then earnings) — NOT pro-rata.
     With a $1,500 basis on a $2,500 Roth and the owner under 59½: $1,500 becomes a
@@ -475,6 +499,54 @@ def test_the_page_says_why_the_roth_entries_were_not_read(
     assert any("could not be read (Invalid isoformat string: '1/31/1990')" in w.value
                for w in at.warning)
     assert not any("No Roth contribution basis is configured" in i.value for i in at.info)
+
+
+_LADDER_DOLLARS = ("Value ($)", "Embedded Gain ($)", "Cost to cash ($)", "Net cash ($)",
+                   "Cumulative net cash ($)")
+
+
+def test_the_ladder_prints_every_dollar_column_to_the_cent(
+        monkeypatch, tmp_path, bootstrapped_book):  # noqa: F811
+    """Each row's value less its cost is its net, and the running total adds up, as printed
+    (December 2026). In whole dollars an HSA's 1.01 dollars of cash, 50% to take out at the
+    page's rates, printed a dollar of value, a dollar of cost and no net, and a locked row's
+    cost under 50 cents printed none. Synthetic figures."""
+    import json
+    from datetime import date
+
+    import src.household_data as household_data
+    import tests.test_sell_plan as tsp
+
+    positions = pd.concat([tsp.PAGE_POSITIONS, pd.DataFrame([
+        tsp._pos("acct_hsa_01", "FDRXX", 1.01, quantity=tsp.NAN),
+        tsp._pos("acct_trad_ira_01", "FZFXX", 0.75, quantity=tsp.NAN)])], ignore_index=True)
+    at, _copy = _personal_page(monkeypatch, bootstrapped_book, tmp_path, SYNTHETIC_RESIDENCE)
+    path = tmp_path / "Portfolio_Positions_Nov-02-2026.csv"
+    monkeypatch.setattr(household_data, "load_latest_positions", lambda *a, **k:
+                        household_data.LoadedPositions(positions.copy(), path,
+                                                       date.fromisoformat(tsp.PAGE_AS_OF)))
+    at.run()
+    assert not at.exception, at.exception
+    table = next(d for d in at.dataframe if "Cumulative net cash ($)" in list(d.value.columns))
+    config = json.loads(table.proto.columns)
+    for column in _LADDER_DOLLARS:
+        printed = config[column]["type_config"]
+        assert printed.get("format") == "dollar" and printed.get("step") is None, (
+            f"{column} does not print to the cent: {printed}")
+
+    t = table.value
+
+    def cents(column: str) -> pd.Series:
+        return t[column].map(lambda v: round(float(v) * 100))
+
+    assert (cents("Value ($)") - cents("Cost to cash ($)") == cents("Net cash ($)")).all(), (
+        "a row's printed value less its printed cost must be its printed net")
+    assert list(cents("Cumulative net cash ($)")) == list(cents("Net cash ($)").cumsum()), (
+        "the running total must be the printed nets added up")
+    rung = t.set_index("Symbol")
+    assert tuple(rung.loc["FDRXX", ["Value ($)", "Cost to cash ($)", "Net cash ($)"]]) == (
+        1.01, 0.51, 0.50)
+    assert rung.loc["FZFXX", "Cost to cash ($)"] == 0.30, "a locked row's cost, to the cent"
 
 
 # ── Headroom is a budget, and unknown income must collapse it ──────────────────
