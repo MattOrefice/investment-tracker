@@ -6,7 +6,14 @@ the seed changed later stays as it was in a book that already held the row: data
 which is gitignored and never travels with the repo. Seven steps used to patch sentences in
 place, one change at a time, and kept missing some. This replaces them:
 
-  * each fund in the seed that the book holds gets the seed's holding_rationale;
+  * each fund in the seed that the book holds gets the seed's holding_rationale, unless a
+    placeholder in the seed's text names what the book does not hold: an asset class, or a
+    fund whose expense ratio is not on file. src/prose_figures.py raises on either, and
+    Research renders every fund's text when it loads. Such a fund keeps the text it has, the
+    run says which fund and what is missing, and goes on. A later run gives it the seed's
+    text once the book holds the missing row (decided by the owner on December 28, 2026).
+    The seed's IDHQ and AVIV texts print the fees of their benchmarks, IQLT and EFV, which
+    a book without the four international sleeves has no row for;
   * each sleeve whose name is in the seed gets the seed's rationale;
   * a sleeve keeps its own text when the seed has no such sleeve, or when a placeholder in
     the seed's text names an asset class the book does not hold, which the text could not
@@ -19,12 +26,10 @@ place, one change at a time, and kept missing some. This replaces them:
     already carries {{w:<sleeve name>}} is left as it is;
   * theses are not touched.
 
-Any other text it would write that names what the book does not hold, an asset class or a
-fund whose expense ratio is not on file, is refused, and nothing is written: the page that
-renders it would raise. The seed's IDHQ and AVIV texts print the fees of their benchmarks,
-IQLT and EFV, which a book without the four international sleeves has no row for.
+A sleeve's seed text that names a fee the book has no record of is refused, and nothing is
+written: the page that renders it would raise, and no rule says what such a sleeve keeps.
 
-It prints every text it changes and every sleeve that keeps its own, and a second run
+It prints every text it changes and every fund and sleeve that keeps its own, and a second run
 changes nothing. The writes are one transaction, and each UPDATE must match exactly one row
 or the whole run is rolled back.
 
@@ -114,16 +119,21 @@ def plan(con: sqlite3.Connection) -> "tuple[list[tuple], list[str]]":
         if fee is not None:
             fees.add(ticker)
 
+    def lacking(text: str) -> "list[str]":
+        """What ``text`` names that this book does not hold, so that the page could not
+        render it: src/prose_figures.py raises on an asset class the book does not hold
+        and on a fee it has no record of, and the page with it."""
+        return (sorted(classes_named(text) - held)
+                + [f"the expense ratio of {t}" for t in sorted(fees_named(text) - fees)])
+
     def renders(owner: str, text: str) -> bool:
-        """Whether the page could render ``text`` on this book: src/prose_figures.py
-        raises on an asset class the book does not hold and on a fee it has no record of,
-        and the page with it. A text it could not is a problem, refused below."""
-        lacking = (sorted(classes_named(text) - held)
-                   + [f"the expense ratio of {t}" for t in sorted(fees_named(text) - fees)])
-        if lacking:
-            problems.append(f"{owner}: the seed's text names {', '.join(lacking)}, which "
+        """Whether the page could render ``text``. A sleeve text it could not is a
+        problem, refused below."""
+        missing = lacking(text)
+        if missing:
+            problems.append(f"{owner}: the seed's text names {', '.join(missing)}, which "
                             "this book does not hold, so its page could not render it")
-        return not lacking
+        return not missing
 
     for h in HOLDINGS:
         ticker, text = h["ticker"], h["holding_rationale"]
@@ -131,7 +141,10 @@ def plan(con: sqlite3.Connection) -> "tuple[list[tuple], list[str]]":
             kept.append(f"fund {ticker}: not in this book")
         elif funds[ticker] == text:
             kept.append(f"fund {ticker}: the seed's text already")
-        elif renders(f"fund {ticker}", text):
+        elif missing := lacking(text):
+            kept.append(f"fund {ticker}: keeps its own text; the seed's names "
+                        f"{', '.join(missing)}, which this book does not hold")
+        else:
             writes.append(("securities", ticker, text, f"fund {ticker}: the seed's text"))
 
     sleeves = {name: (rationale or "", float(target or 0.0)) for name, rationale, target in
@@ -205,8 +218,11 @@ def run(db_path: Path) -> int:
     for said in kept:
         print(f"  as it is {said}")
     funds = sum(1 for w in writes if w[0] == "securities")
-    print(f"Done: {funds} fund text(s) and {len(writes) - funds} sleeve text(s) changed."
-          if writes else "Done: nothing changed.")
+    own = [k.split(":")[0].removeprefix("fund ") for k in kept
+           if k.startswith("fund ") and "keeps its own text" in k]
+    done = (f"{funds} fund text(s) and {len(writes) - funds} sleeve text(s) changed"
+            if writes else "nothing changed")
+    print(f"Done: {done}." + (f" Funds keeping their own text: {', '.join(own)}." if own else ""))
     return 0
 
 
