@@ -24,13 +24,45 @@ def test_saa_runs_without_exception(saa_app: AppTest) -> None:
     assert not saa_app.exception, f"SAA page raised: {saa_app.exception}"
 
 
-def test_implementation_note_paper_trade(saa_app: AppTest) -> None:
-    """Implementation note must use paper-trade framing. Pinned: Phase 37."""
-    all_text = " ".join(c.value for c in saa_app.caption)
+def _saa_page() -> AppTest:
+    import streamlit as st
+    # st.cache_data outlives an AppTest and is not keyed on the book or the mode.
+    st.cache_data.clear()
+    return AppTest.from_file("pages/1_SAA.py", default_timeout=60).run()
+
+
+def test_implementation_note_paper_trade(monkeypatch) -> None:
+    """Implementation note must use paper-trade framing. Pinned: Phase 37. The note is
+    the demo's, so the demo is pinned: the local harness runs in personal mode."""
+    from tests.conftest import _pin_mode
+    _pin_mode(monkeypatch, "demo")
+    at = _saa_page()
+    assert ["Implementation note"] == [e.label for e in at.expander
+                                       if e.label == "Implementation note"]
+    all_text = " ".join(c.value for c in at.caption)
     assert "applied to a paper-trade portfolio from May 2025" in all_text, (
         "Implementation note missing 'applied to a paper-trade portfolio from May 2025' — "
         "old 'exercise the analytical framework' framing may have been restored"
     )
+
+
+def test_the_personal_book_has_no_implementation_note(monkeypatch, tmp_path) -> None:
+    """The note says the SAA is applied to a paper-trade portfolio and that the position
+    sizing is paper. On the personal book that calls the real portfolio a paper trade, so
+    it shows in the demo only. Rendered on the frozen test book, offline, so CI runs it."""
+    import src.db as db
+    from tests.conftest import _pin_mode, pin_today, point_at_frozen_book
+    _pin_mode(monkeypatch, "personal")
+    pin_today(monkeypatch)
+    point_at_frozen_book(monkeypatch, tmp_path)
+    monkeypatch.setattr(db, "_RUNTIME_CACHE", None)
+    at = _saa_page()
+    assert not at.exception, at.exception
+    assert any("Endowment Context" in h.value for h in at.subheader), (
+        "the page did not render to its last section")
+    assert "Implementation note" not in [e.label for e in at.expander]
+    said = " ".join(e.value for kind in (at.caption, at.markdown) for e in kind)
+    assert "paper-trade" not in said and "position sizing is paper" not in said
 
 
 def test_endowment_context_illiquidity_premium(saa_app: AppTest) -> None:
