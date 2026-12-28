@@ -15,7 +15,7 @@ st.set_page_config(page_title="Liquidity", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import WHOLE_DOLLARS, render_page_header, table_height, wide_page
+from src.ui_helpers import render_page_header, table_height, wide_page
 
 render_page_header()
 
@@ -429,10 +429,12 @@ with col:
     _dollars = ["Value ($)", "Embedded Gain ($)", "Cost to cash ($)", "Net cash ($)",
                 "Cumulative net cash ($)"]
     st.dataframe(
-        _disp.assign(**{c: _disp[c].round(0) + 0.0 for c in _dollars}),     # never -$0
+        # To the cent, as the ladder is built: each row's value less its cost is its net,
+        # and the running total adds up, as printed (build_liquidity_ladder).
+        _disp.assign(**{c: _disp[c].round(2) + 0.0 for c in _dollars}),     # never -$0.00
         height=table_height(len(_disp)), width="stretch", hide_index=True, placeholder="—",
         column_config={
-            **{c: st.column_config.NumberColumn(**WHOLE_DOLLARS) for c in _dollars},
+            **{c: st.column_config.NumberColumn(format="dollar") for c in _dollars},
             "Cost %": st.column_config.NumberColumn(format="%.1f%%"),
             # Wide enough for the longest account name and "Pending activity", both cut off.
             "Account": st.column_config.TextColumn(width=225),
