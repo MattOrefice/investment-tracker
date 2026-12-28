@@ -15,8 +15,11 @@ What counts:
     it, and tests use it as a ticker. It may not stand beside "employer".
 
 Every tracked text file is read. A tracked SQLite book is read cell by cell (every text
-value of every table), because its bytes are not text. Other binaries (the two README
-images) are not read.
+value of every table), because its bytes are not text. An Excel workbook (.xls, Shiller's
+file as test fixtures since #759) is read with python-calamine, every sheet name and text
+cell, through both scanners; its raw bytes, read as Latin-1 and as UTF-16-LE, are searched
+for the names, which covers its properties. Other binaries (the README's .png images)
+are not read.
 
 In place of the names, the seeds carry placeholders, written only when a row is first
 created and never over an existing label (#743, tests/test_placeholder_never_overwrites.py).
@@ -92,6 +95,31 @@ def book_text_cells(db: Path) -> "list[tuple[str, str, str]]":
         con.close()
 
 
+def workbook_text(path: Path) -> str:
+    """Every sheet name and text cell of an Excel workbook, read with python-calamine (the
+    reader pandas uses for Shiller's .xls): each sheet name on a line, then each row's
+    text cells on one line, blank cells left out, so ties_in's window counts rows."""
+    from python_calamine import CalamineWorkbook
+    wb = CalamineWorkbook.from_path(str(path))
+    lines = []
+    for name in wb.sheet_names:
+        lines.append(name)
+        for row in wb.get_sheet_by_name(name).to_python():
+            cells = [v for v in row if isinstance(v, str) and v.strip()]
+            if cells:
+                lines.append("\t".join(cells))
+    return "\n".join(lines)
+
+
+def raw_texts(data: bytes) -> "list[str]":
+    """A binary's bytes read as text the ways a workbook stores it: Latin-1, and UTF-16-LE
+    from both byte alignments, since a UTF-16 string can begin at an odd offset. They
+    cover what the cells do not, such as the file's properties (author, company)."""
+    return [data.decode("latin-1"),
+            data.decode("utf-16-le", errors="replace"),
+            data[1:].decode("utf-16-le", errors="replace")]
+
+
 def _tracked() -> "list[str]":
     out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True,
                          check=True).stdout.decode("utf-8")
@@ -158,6 +186,26 @@ def test_the_scanner_reads_every_text_cell_of_a_book(tmp_path):
     assert hits == [("a", "label")]
 
 
+SHILLER_XLS = ROOT / "tests" / "fixtures" / "ie_data_2025_2026.xls"
+
+
+def test_the_scanner_reads_a_tracked_workbook_cell_by_cell():
+    """The cells of Shiller's .xls, which hold the title of his book, reach the scanner,
+    and so do its raw bytes."""
+    assert names_in(workbook_text(SHILLER_XLS), ["Irrational Exuberance"])
+    assert any(names_in(t, ["Irrational Exuberance"])
+               for t in raw_texts(SHILLER_XLS.read_bytes()))
+
+
+@pytest.mark.parametrize("offset", [0, 1])
+def test_the_scanner_finds_a_name_stored_as_utf16_at_either_alignment(offset):
+    data = (b"\xd0\xcf\x11\xe0" + b"\x01" * offset
+            + "the Sample Firm plan".encode("utf-16-le") + b"\x00\x00")
+    texts = raw_texts(data)
+    assert not names_in(texts[0], INVENTED), "Latin-1 alone cannot read UTF-16"
+    assert any(names_in(t, INVENTED) for t in texts)
+
+
 # ── the tree and the books, against the private names (personal mode) ─────────
 
 def _withheld() -> dict:
@@ -183,6 +231,14 @@ def test_no_tracked_file_names_an_employer_or_ties_its_stock():
         data = path.read_bytes()
         if _is_book(data):
             continue                     # read cell by cell below
+        if path.suffix.lower() == ".xls":
+            text = workbook_text(path)
+            read += 1
+            named += [f"{rel}:{n}" for n in names_in(text, w["names"])]
+            tied += [f"{rel}:{n}" for n in ties_in(text, w["employer_stock_tickers"])]
+            named += [f"{rel}:bytes" for raw in raw_texts(data)
+                      if names_in(raw, w["names"])][:1]
+            continue
         if b"\0" in data[:8192]:
             assert path.suffix.lower() in {".png"}, f"an unread binary: {rel}"
             continue

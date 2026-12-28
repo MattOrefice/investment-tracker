@@ -2305,8 +2305,12 @@ def test_page14_live_kpi_states_the_same_below_floor_balance_as_the_card(monkeyp
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "pages" / "14_Asset_Location.py"), default_timeout=90).run()
     exact = escape_md(f"${tier['cash']:,.2f}")
-    kpi = [m.value for m in at.markdown if m.value.startswith("Deploy **")]
-    assert kpi and exact in kpi[0], f"KPI does not state {exact}: {kpi}"
+    # Below the floor the line says there is nothing to deploy (45ca92b, December 24,
+    # 2026); it said "Deploy **...**" before. The balance follows "idle cash of".
+    kpi = [m.value for m in at.markdown if m.value.startswith("Nothing to deploy (idle cash of")]
+    assert len(kpi) == 1, f"no single below-floor KPI line: {kpi}"
+    assert kpi[0].startswith(f"Nothing to deploy (idle cash of {exact} "), (
+        f"KPI does not state {exact} to the cent: {kpi[0]}")
 
 
 def test_a_measured_zero_is_scored_below_the_floor_but_keeps_its_wording():
