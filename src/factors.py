@@ -387,12 +387,14 @@ def em_disclosure() -> str:
         # data": an undated index weight, and two counts nothing in the code computes.
         # The only threshold here is the daily regressions' 30-observation minimum,
         # which is not a monthly one, so the counts are dropped, not re-derived.
+        # December 2026: it said a decomposition "will be added when the portfolio has
+        # accumulated enough monthly history". No length of history adds one: French's
+        # emerging-markets factors are monthly and the regressions are daily, the reason
+        # the SAA text gives.
         return (
-            "Ken French does not publish daily EM factor data, and the monthly history "
-            "since this portfolio's inception is too short for stable inference. "
-            "IEMG provides passive cap-weighted broad EM exposure. Factor decomposition "
-            "for this sleeve will be added when the portfolio has accumulated enough "
-            "monthly history."
+            "IEMG is held at cap weight for broad emerging-markets exposure. This sleeve "
+            "has no factor regression of its own: the regressions here are daily, and "
+            "Ken French publishes emerging-markets factors monthly only."
         )
     return (
         "This is the one equity region held at cap weight, and the only equity sleeve "

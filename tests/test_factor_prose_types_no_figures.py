@@ -117,7 +117,8 @@ def test_the_scan_reaches_the_prose_it_checks():
                    "Real assets are excluded", "loads on Mkt-RF at {}"):
         assert phrase in prose, phrase
     em = literal_texts(SOURCE, "em_disclosure")
-    assert sum("cap-weighted broad EM exposure" in t for t in em) == 2, (
+    assert (any("held at cap weight for broad emerging-markets exposure" in t for t in em)
+            and any("provides cap-weighted broad EM exposure" in t for t in em)), (
         "premise: both the tilted and the untilted text are read")
     assert not any("Resolved at CALL time" in t for t in em), "the docstring is not prose"
     assert ".2f" not in prose and ".0f" not in prose, "format specs are not prose"
@@ -165,18 +166,21 @@ REMOVED = {
     "the FI sleeve's mix": (
         "f\"The FI sleeve ({fi_mix}, ",
         "f\"The FI sleeve (VGIT 60% / SCHP 40%, ", ["60%", "40%"]),
+    # December 2026: the untilted EM note was rewritten. These three type back into it the
+    # figures its earlier wordings typed.
     "the China weight": (
-        "\"IEMG provides passive cap-weighted broad EM exposure. Factor decomposition \"",
-        "\"IEMG provides passive cap-weighted broad EM exposure (~27% China weight at \"\n"
-        "            \"current index composition). Factor decomposition \"", ["27%"]),
+        "\"IEMG is held at cap weight for broad emerging-markets exposure. This sleeve \"",
+        "\"IEMG is held at cap weight for broad emerging-markets exposure (~27% China \"\n"
+        "            \"weight at current index composition). This sleeve \"", ["27%"]),
     "the observation count": (
-        "is too short for stable inference. \"",
-        "would yield approximately 12 observations over the current 1-year window. \"",
+        "Ken French publishes emerging-markets factors monthly only.",
+        "Ken French publishes emerging-markets factors monthly only: approximately 12 "
+        "observations over the current 1-year window.",
         ["12observations", "1-year"]),
     "the years of history": (
-        "accumulated enough \"\n            \"monthly history.\"",
-        "accumulated sufficient history (target: 3+ years of \"\n"
-        "            \"monthly data).\"", ["3+years"]),
+        "has no factor regression of its own: the regressions",
+        "has no factor regression of its own until 3+ years of monthly data: the regressions",
+        ["3+years"]),
     # #481: the methodology notes.
     "the notes' US weights": (
         "f\"return of its funds at the regression's fixed weights: {us_mix}. \"",
@@ -298,13 +302,14 @@ def test_the_em_disclosure_keeps_its_reason_and_prints_no_number(monkeypatch, sl
     text = em_disclosure()
     assert not re.search(r"\d", text), text
     assert "China" not in text
-    assert "cap-weighted broad EM exposure" in text and "IEMG" in text
+    assert "IEMG" in text
     if len(sleeves) == 1:
         assert text == (
-            "Ken French does not publish daily EM factor data, and the monthly history since "
-            "this portfolio's inception is too short for stable inference. IEMG provides "
-            "passive cap-weighted broad EM exposure. Factor decomposition for this sleeve "
-            "will be added when the portfolio has accumulated enough monthly history.")
+            "IEMG is held at cap weight for broad emerging-markets exposure. This sleeve has no "
+            "factor regression of its own: the regressions here are daily, and Ken French "
+            "publishes emerging-markets factors monthly only.")
+    else:
+        assert "cap-weighted broad EM exposure" in text
 
 
 # ── the locked report ────────────────────────────────────────────────────────
