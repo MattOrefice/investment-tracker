@@ -208,7 +208,7 @@ FIGURES: dict[str, dict[str, str]] = {
     "tests/test_household_aggregation.py": {
         f: _BOOK_FREE for f in ("$6,000", "$1,000", "$3,000", "$10,000")},
     "tests/test_household_view.py": {
-        f: _BOOK_FREE for f in ("$100,000", "$5,000", "$40,000", "$60,000")},
+        f: _BOOK_FREE for f in ("$100,000", "$5,000", "$60,000")},
     "tests/test_liquidity.py": {
         f: _BOOK_FREE for f in ("$2,500", "$1,500", "$1,000", "$20k")},
     "tests/test_location_actions.py": {

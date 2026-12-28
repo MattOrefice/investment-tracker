@@ -41,6 +41,8 @@ from src.household import (
     build_top_holdings,
     build_issuer_concentration,
     build_single_stock_summary,
+    funds_of_funds_sentence,
+    looked_through_funds,
     methodology_note_markdown,
     load_household_performance,
     build_performance_table,
@@ -113,6 +115,23 @@ _coordination_names = [n for p, n in zip(_present_accts["pseudonym"], _present_a
 # Counted, since the household gains and loses accounts: the page typed "six of seven".
 _external_count = (f"{int((_present_accts['managed_by'] == 'external').sum())} of "
                    f"{len(_present_accts)} accounts")
+# The funds this page looks through, read from the file, largest first (December 2026):
+# the text typed them, and named GAOSX after it had left the household.
+_funds = looked_through_funds(positions_df, compositions_df, securities_df)
+_held = set(positions_df["symbol"])
+_multi_asset = sorted(securities_df.loc[
+    (securities_df["sleeve_category"] == "multi_asset") & securities_df["ticker"].isin(_held),
+    "ticker"])
+# The advisor synthesis's last clauses: a multi-asset fund and RFUTX are named only while
+# the file holds them.
+_synthesis_tail = (
+    ["a series of small thematic and sector satellite positions",
+     "token-sized real-asset diversifiers"]
+    + ([("one actively-managed multi-asset allocation fund" if len(_multi_asset) == 1
+         else "actively-managed multi-asset allocation funds")
+        + f" ({', '.join(_multi_asset)})"] if _multi_asset else [])
+    + (["a workplace-default target-date fund (RFUTX) that drives a large share of the "
+        "equity exposure on auto-pilot"] if "RFUTX" in _held else []))
 
 _BLUE     = "#3D5A80"
 _BLUE_LT  = "rgba(61, 90, 128, 0.30)"
@@ -135,8 +154,11 @@ with col:
             f"({', '.join(_coordination_names)}) are externally managed and shown as "
             "observed context; changes there require coordination with the manager.\n\n"
             "**Look Through vs As Held.** Look Through decomposes target-date and "
-            "allocation funds (RFUTX, GAOSX, 31564E540) into their underlying sleeve "
-            "exposures. As Held treats every fund by its own sleeve label (target\\_date, "
+            + (f"allocation funds ({escape_md(', '.join(f['label'] for f in _funds))}) into "
+               "their underlying sleeve exposures. " if _funds else
+               "allocation funds into their underlying sleeve exposures; the positions file "
+               "holds none. ")
+            + "As Held treats every fund by its own sleeve label (target\\_date, "
             "multi\\_asset).\n\n"
             "**Off-SAA Exposure.** Sleeves that do not map to any SAA target are reported "
             "honestly as off-SAA — they are held, real exposures, but are not counted as "
@@ -193,11 +215,8 @@ with col:
             "JEPQ, HELO) that participate in upside while explicitly pricing left-tail "
             f"risk; a multi-sector fixed income book{_fi_list} built around yield "
             "generation through credit and "
-            "floating-rate exposure rather than duration ballast; a series of small "
-            "thematic and sector satellite positions; token-sized real-asset "
-            "diversifiers; one actively-managed multi-asset allocation fund (GAOSX); "
-            "and a workplace-default target-date fund (RFUTX) that drives a large "
-            "share of the equity exposure on auto-pilot."
+            "floating-rate exposure rather than duration ballast; "
+            + "; ".join(_synthesis_tail[:-1]) + "; and " + _synthesis_tail[-1] + "."
         )
         st.markdown(
             "This is a thoughtful diversifier, the kind of book a careful manager builds "
@@ -498,7 +517,6 @@ with col:
     with st.expander("Methodology note — household asset location", expanded=False):
         # Resolve the note's figures from the live CSV (never hardcoded). off-SAA is
         # the household-wide look-through total, independent of the page's toggles.
-        _rfutx_value = float(positions_df[positions_df["symbol"] == "RFUTX"]["current_value"].sum())
         _note_alloc = compute_household_allocation(
             positions_df, accounts_df, securities_df, compositions_df, saa_targets_df,
             mode="look_through", scope="total",
@@ -509,7 +527,8 @@ with col:
             "total_aum":     f"${summary['total_aum']:,.0f}",
             "self_aum":      f"${summary['self_aum']:,.0f}",
             "external_pct":  f"{_ext_pct:.1f}%" if _ext_pct is not None else None,
-            "rfutx_value":   f"${_rfutx_value:,.0f}" if _rfutx_value else None,
+            "account_count": str(summary["account_count"]),
+            "funds_of_funds": funds_of_funds_sentence(_funds, positions_df),
             "off_saa_value": f"${_off_saa_value:,.0f}" if _off_saa_value else None,
         }
         # render_prose raises on any unresolvable figure; escape_md guards the "$" swallow.

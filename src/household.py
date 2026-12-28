@@ -4,6 +4,7 @@ Accounts are keyed by pseudonym; raw Fidelity account numbers are never
 stored or joined on (ingestion resolves them to pseudonyms). UI code renders
 display_name and never surfaces the join key.
 """
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -596,7 +597,7 @@ def build_strategic_comparison() -> pd.DataFrame:
         ("Real assets",           "Strategic 10% (commodities + REIT)",         "Token gestures (gold + REIT)"),
         ("Thematic",              "None (Bitcoin was evaluated and declined)", "Many small positions across themes"),
         ("Single stocks",         "None",                                       "One position (employer stock)"),
-        ("Active management",     "None",                                       "Hedged equity, multi-sector FI and GAOSX"),
+        ("Active management",     "None",                                       "Hedged equity and multi-sector FI"),
         ("Tax-location",          "Designed-in",                                "Not the priority"),
     ]
     return pd.DataFrame(rows, columns=["Dimension", "SAA Framework", "Advisor Book"])
@@ -1392,23 +1393,75 @@ def build_single_stock_summary(
     return f"Single-stock exposure: ${ss_total:,.0f} ({pct:.1f}%) — {', '.join(names)}."
 
 
+_CUSIP = re.compile(r"[0-9A-Z]{8}[0-9]")
+_NUMBER_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+
+
+def looked_through_funds(positions_df: pd.DataFrame, compositions_df: pd.DataFrame,
+                         securities_df: pd.DataFrame) -> "list[dict]":
+    """The held funds that have fund_compositions rows, largest first, as {symbol, label,
+    name, value}. ``label`` is the ticker, or the fund's name for a fund the file lists by
+    its CUSIP; ``name`` is the securities table's name.
+
+    The Household View prints this list wherever it names the funds it looks through
+    (December 2026). It typed them, so it named GAOSX after GAOSX had left the household,
+    and printed RFUTX's value whether or not RFUTX was held."""
+    held = (positions_df.groupby("symbol")["current_value"].sum()
+            .sort_index().sort_values(ascending=False, kind="stable"))
+    funds = set(compositions_df["fund_symbol"])
+    names = dict(zip(securities_df["ticker"], securities_df["name"]))
+    out = []
+    for symbol, value in held.items():
+        if symbol not in funds:
+            continue
+        name = names.get(symbol) or symbol
+        out.append({"symbol": symbol, "label": name if _CUSIP.fullmatch(symbol) else symbol,
+                    "name": name, "value": float(value)})
+    return out
+
+
+def funds_of_funds_sentence(funds: "list[dict]", positions_df: pd.DataFrame) -> str:
+    """The methodology note's account of the funds it looks through, from
+    looked_through_funds. RFUTX prints its value while it is held, and is called "my
+    single largest position" only while it is the household's largest holding."""
+    if not funds:
+        return "The household holds no fund-of-funds today."
+    largest = positions_df.groupby("symbol")["current_value"].sum().idxmax()
+    parts = []
+    for f in funds:
+        if f["symbol"] == "RFUTX":
+            at = (f"my single largest position at ~${f['value']:,.0f}" if largest == "RFUTX"
+                  else f"at ~${f['value']:,.0f}")
+            parts.append(f"RFUTX ({f['name']}, {at})")
+        elif f["label"] == f["symbol"]:
+            parts.append(f"{f['symbol']} ({f['name']})")
+        else:
+            parts.append(f["label"])
+    n = len(funds)
+    count = _NUMBER_WORDS[n] if n < len(_NUMBER_WORDS) else str(n)
+    kind = "fund-of-funds" if n == 1 else "funds-of-funds"
+    return f"The household holds {count} {kind}, largest first: {and_list(parts)}."
+
+
 def methodology_note_markdown() -> str:
     """Returns the household asset-location methodology note as a markdown TEMPLATE.
     Personal-mode editorial content — must never render in demo mode.
 
     Dollar/percent figures are {placeholders} (total_aum, self_aum, external_pct,
-    rfutx_value, off_saa_value), resolved by the caller from the live CSV via
-    location_actions.render_prose — same rule as the Asset Location page: an
-    unresolvable placeholder RAISES rather than rendering a stale number."""
+    off_saa_value), and so are the facts that change with the positions file
+    (account_count; funds_of_funds, from funds_of_funds_sentence), resolved by the
+    caller from the live CSV via location_actions.render_prose — same rule as the Asset
+    Location page: an unresolvable placeholder RAISES rather than rendering a stale
+    number."""
     return """\
 ### Methodology Note — Household-Level Asset Location
 *An allocator's analysis of a multi-manager household*
 
 **The setup.** I'm a CFA charterholder, and an advisor has managed the bulk of my investable assets for years, in a good portfolio. As I built out my own strategic asset allocation framework, I wanted to answer a question most retail tooling can't: not "how is each account doing," but "what does my entire household look like as a single allocation, and how far does it sit from the framework I would run if I controlled every dollar?" This note documents what the household-aggregation view revealed and the methodology decisions behind it.
 
-**The structural fact that shapes everything.** Of ~{total_aum} across seven accounts, exactly {self_aum} — the self-directed brokerage I opened in May 2026 — is under my discretion. The other {external_pct} is externally managed: the accounts the advisor runs, plus one employer-default target-date fund (RFUTX) on auto-pilot in a profit-sharing plan. This means household drift against my SAA is largely *observed*, not *actionable*. The framework is mine; the dollars mostly aren't. A tool that surfaced drift as if I could rebalance it would imply a control I don't have, so this page distinguishes self-directed (actionable) exposure from externally-managed (observed) context throughout.
+**The structural fact that shapes everything.** Of ~{total_aum} across {account_count} accounts, exactly {self_aum} — the self-directed brokerage I opened in May 2026 — is under my discretion. The other {external_pct} is externally managed: the accounts the advisor runs, plus workplace plans invested mainly in target-date funds. This means household drift against my SAA is largely *observed*, not *actionable*. The framework is mine; the dollars mostly aren't. A tool that surfaced drift as if I could rebalance it would imply a control I don't have, so this page distinguishes self-directed (actionable) exposure from externally-managed (observed) context throughout.
 
-**Methodology decision 1 — look-through over as-held.** Three holdings are funds-of-funds: RFUTX (American Funds 2060, my single largest position at ~{rfutx_value}), GAOSX (JPMorgan Global Allocation), and a Fidelity Freedom 2065 fund. Treating these as opaque "target-date" or "multi-asset" blobs would misstate the household's true exposure by roughly a third. I decompose each into underlying sleeves at approximate prospectus glide-path weights, sourced and flagged as estimates. The look-through reveals that a large share of the household's apparent US-equity and international-developed exposure is actually one workplace fund's glide path, not discretionary positioning — invisible at the account level, obvious once decomposed.
+**Methodology decision 1 — look-through over as-held.** {funds_of_funds} Treating these as opaque "target-date" or "multi-asset" blobs would misstate the household's true exposure by roughly a third. I decompose each into underlying sleeves at approximate prospectus glide-path weights, sourced and flagged as estimates. The look-through reveals that a large share of the household's apparent US-equity and international-developed exposure is actually one workplace fund's glide path, not discretionary positioning — invisible at the account level, obvious once decomposed.
 
 **Methodology decision 2 — honest off-SAA reporting over forced mapping.** My SAA prescribes factor tilts: quality (SPHQ), value (VTV), small-value (AVUV). The advisor book holds broad-market equivalents — IXUS/VXUS for international, broad small-core rather than small-value, a range of thematic and hedged-equity strategies. The temptation is to map these onto the nearest SAA sleeve and call it close enough. I don't. Exposures that don't map cleanly to a factor-tilted SAA target are reported as "off-SAA" — held, real, but counted against no target. Roughly {off_saa_value} of the household sits in off-SAA categories: broad international, small-core, hedged equity (JHEQX, JEPI, JEPQ, HELO), thematic ETFs, multi-sector and high-yield fixed income. Forcing these into SAA sleeves would manufacture false precision; reporting them honestly is the analytical point.
 
