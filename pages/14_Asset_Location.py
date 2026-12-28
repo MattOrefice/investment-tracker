@@ -615,23 +615,26 @@ for group in _ordered_groups:
                 })
                 # Total row (Value summed) so the header count/value reconciles against
                 # the rows below — same style as the Deploy card's Total row. Only Value
-                # is totalled; the other money columns stay blank in the total row.
+                # is totalled; the other money columns stay blank in the total row. Value
+                # prints to the cent, as the register holds it, so the rows printed add
+                # up to the Total printed: in whole dollars each row was rounded on its
+                # own and the Total once, and they could miss by a dollar.
                 _total = {}
                 for _c in show.columns:
                     if _c == "Holding":
                         _total[_c] = "Total"
                     elif _c == "Value ($)":
-                        _total[_c] = float(reg_rows["current_value"].sum())
+                        _total[_c] = round(float(reg_rows["current_value"].sum()), 2)
                     elif pd.api.types.is_bool_dtype(show[_c]) or pd.api.types.is_numeric_dtype(show[_c]):
                         _total[_c] = float("nan")
                     else:
                         _total[_c] = ""
                 show = pd.concat([show, pd.DataFrame([_total])], ignore_index=True)
                 st.dataframe(
-                    show.round({"Value ($)": 0, "Embedded Gain ($)": 0}),
+                    show.round({"Embedded Gain ($)": 0}),
                     height=table_height(len(show)), width="stretch", hide_index=True,
                     column_config={
-                        "Value ($)":           st.column_config.NumberColumn(**WHOLE_DOLLARS),
+                        "Value ($)":           st.column_config.NumberColumn(format="dollar"),
                         "Annual Benefit ($)":  st.column_config.NumberColumn(format="dollar"),
                         "Embedded Gain ($)":   st.column_config.NumberColumn(**WHOLE_DOLLARS),
                         "Cost to Realize ($)": st.column_config.NumberColumn(format="dollar"),
