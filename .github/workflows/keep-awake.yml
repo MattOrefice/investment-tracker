@@ -6,16 +6,19 @@
 # in real headless Chromium (Playwright), which runs the page JS / opens the
 # WebSocket and clicks the wake button if the app has gone to sleep.
 #
-# NOTE: GitHub scheduled workflows are best-effort and can be delayed under
-# load, but a 3-hour cadence against a ~12-hour sleep timer leaves ample
-# margin even if a run or two slips.
+# NOTE: GitHub runs scheduled workflows best-effort. Its docs name the start of
+# every hour as a busy time, when scheduled runs are delayed or dropped. Set for
+# every 3 hours at minute 0, this job ran 25 times instead of 120 from December 1
+# to 15, 2026, up to 28 hours apart, while Streamlit puts an app to sleep after 12
+# hours without traffic. It runs every hour now, at minute 17, off the hour. A
+# visit takes about a minute.
 
 name: Keep Streamlit demo awake
 
 on:
   schedule:
-    # Every 3 hours.
-    - cron: "0 */3 * * *"
+    # Every hour, at minute 17 (tests/test_keep_awake_schedule.py).
+    - cron: "17 * * * *"
   workflow_dispatch: {}
 
 jobs:

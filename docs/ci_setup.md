@@ -80,12 +80,21 @@ SKIP_TESTS=1 bash tools/push-and-verify.sh main
 
 ## Keep-awake workflow
 
-`.github/workflows/keep-awake.yml` runs every 3 hours (plus manual dispatch) to keep the
-public Streamlit Cloud demo from sleeping. Community Cloud's free tier sleeps an app after
-~12h of inactivity, and a plain HTTP ping does not wake it — the request gets a static shell
-while the Python backend stays asleep. The workflow instead opens the app in headless
-Chromium via Playwright (`scripts/keep_awake.py`), which runs the page's JS, opens the
-WebSocket, and clicks the wake button if the app has gone to sleep.
+`.github/workflows/keep-awake.yml` runs every hour at minute 17 (`17 * * * *`, plus manual
+dispatch) to keep the public Streamlit Cloud demo from sleeping. Community Cloud's free tier
+sleeps an app after ~12h of inactivity, and a plain HTTP ping does not wake it — the request
+gets a static shell while the Python backend stays asleep. The workflow instead opens the app
+in headless Chromium via Playwright (`scripts/keep_awake.py`), which runs the page's JS, opens
+the WebSocket, and clicks the wake button if the app has gone to sleep. A visit takes about a
+minute.
+
+It ran every 3 hours at minute 0 until December 2026. GitHub runs schedules best-effort and
+names the start of every hour as a busy time, when scheduled runs are delayed or dropped: from
+December 1 to 15, 2026 GitHub ran the job 25 times instead of 120, up to 28 hours apart.
+`tests/test_keep_awake_schedule.py` reads the cron: every hour, and not at minute 0.
+
+GitHub also turns off a public repository's scheduled workflows after 60 days without
+activity in the repository. If that happens, re-enable the workflow from its Actions page.
 
 ---
 
