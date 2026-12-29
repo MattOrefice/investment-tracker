@@ -29,14 +29,15 @@ jobs:
     # verification leg rather than merely being annoying.
     #
     # Without this the job inherits GitHub's 360-minute default. Measured normal for
-    # the whole job: about 6 minutes on GitHub's runner, as of October 14, 2026, with
-    # the suite on four workers (run 38636521102, #544's trial: 368, 318 and 391 s,
-    # against 735 s for a serial job on the same commit). An approximation dated to its
-    # measurement, not a range: a single run can take longer. 30 is more than 2x the
-    # serial job too, and cannot fire on a merely slow run. This is the backstop for
-    # every step with no timeout of its own; the step-level values below are tighter
-    # where a normal has been measured.
-    timeout-minutes: 30
+    # the whole job: about 8.5 minutes on GitHub's runner, as of December 28, 2026, the
+    # median of main's last ten green push runs (52348820338 to 52391714500: 410 to
+    # 664 s, the suite on four workers). An approximation dated to its measurement, not
+    # a range: a single run can take longer. October 14's normal was about 6 minutes
+    # (run 38636521102, #544's trial). 45 is more than five times the normal and leaves the test
+    # step's limit room inside it (#786). This is the backstop for every step with no
+    # timeout of its own; the step-level values below are tighter where a normal has
+    # been measured.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v5
@@ -151,19 +152,22 @@ jobs:
         # message serially and in three runs with -n 4 (the run below). A test whose
         # outcome differs between a serial run and a parallel one, now or later, is a
         # STOP: compare them by test id, outcome and message, as the trial did.
-        # Measured normal: about 5 minutes on GitHub's runner, as of October 14, 2026
-        # (run 38636521102: 326, 274 and 346 s for this step with -n 4, against 694 s
-        # serially on the same commit). An approximation dated to its measurement, not
-        # a range: a single run can take longer, and the next measurement replaces this
-        # one. This is where the suite's duration is kept: the README states none,
+        # Measured normal: about 7.8 minutes on GitHub's runner, as of December 28, 2026,
+        # the median of main's last ten green push runs (52348820338 to 52391714500: 370
+        # to 618 s for this step with -n 4). An approximation dated to its measurement,
+        # not a range: a single run can take longer, and the next measurement replaces
+        # this one. October 14's normal was about 5 minutes (run 38636521102, #544's
+        # trial). This is where the suite's duration is kept: the README states none,
         # because a typed duration is out of date after the next PR that adds render
-        # tests (#533). Re-measure it here when a limit changes. 20
-        # leaves room for a slow runner while still bounding a hang — a slow test run
-        # and a hung one deserve different verdicts. At a limit of 10 the serial normal
-        # reached it: two push runs on main were cut off on October 13 with no test
-        # failing. 20 also holds a serial run (685 s, run 38596909747), so the limit
-        # stands if the suite ever runs without -n.
-        timeout-minutes: 20
+        # tests (#533). Re-measure it here when a limit changes. 30 leaves room for a
+        # slow runner while still bounding a hang — a slow test run and a hung one
+        # deserve different verdicts. At 20, #785's PR run (52408624225) was cut off at
+        # 38% with no test failed, on a runner about four times slower from its install
+        # step on (#786). 30 holds a runner about 3.9 times slower than the normal, so a
+        # runner as slow as that one can still reach it: CLAUDE.md's "Before every push"
+        # says when such a run is re-run. At a limit of 10 the serial normal reached it:
+        # two push runs on main were cut off on October 13 with no test failing.
+        timeout-minutes: 30
         env:
           TRACKER_MODE: demo
 

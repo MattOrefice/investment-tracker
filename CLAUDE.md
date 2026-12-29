@@ -80,6 +80,11 @@
   MemoryError, in a test the change doesn't touch, is re-run once, alone, on the
   same tip. A pass is reported with both runs and the run carries on; a second
   failure is a STOP.
+- CI that runs out of time with no test failed, after an install step at least twice
+  as long as main's last green run's, is re-run once (#786). A pass is reported with
+  both runs and the run carries on. A second red is a STOP. #785's PR run was cut off
+  that way on a runner about four times slower from its install step on, and the same
+  tip passed on its re-run.
 
 ## Modes
 - TRACKER_MODE controls demo (Streamlit Cloud, public, paper-trade)

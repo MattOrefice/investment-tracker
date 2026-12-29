@@ -17,10 +17,16 @@ Since #544's second decision (October 14, 2026) CI runs the suite on four worker
 each normal is the parallel trial's, read from run 38636521102, and the README names the
 command with its `-n 4`.
 
+Since #786 (December 28, 2026) each normal is the median of main's last ten green push
+runs, read on that day: about 8.5 minutes for the job and 7.8 for the test step, where
+October 14's trial gave 6 and 5. The limits went to 45 and 30 minutes then, after #785's
+PR run was cut off at the step's 20 with no test failed, on a runner about four times
+slower from its install step on.
+
 Pinned here:
   * the README's CI section states no duration;
   * the CI file states a measured normal for the job and for the test step, each an
-    approximation with the date and the run it was read from, and no range;
+    approximation with the date and the runs it was read from, and no range;
   * each limit has headroom over its normal: 2x for the job, 1.5x for the step.
 """
 from __future__ import annotations
@@ -68,11 +74,13 @@ def test_the_ci_file_carries_the_measured_normal_and_its_runs():
     text = CI.read_text(encoding="utf-8")
     normals = _normals()
     assert normals["step"][0] < normals["job"][0], "the job holds the step"
-    assert normals["step"][1] == normals["job"][1] == "October 14, 2026"
-    # The run it was read from, so the next measurement can be set beside it: #544's
-    # parallel trial, once for each normal.
-    assert text.count("38636521102") == 2
-    assert "#533" in text and "#544" in text
+    assert normals["step"][1] == normals["job"][1] == "December 28, 2026"
+    assert normals == {"job": (8.5, "December 28, 2026"), "step": (7.8, "December 28, 2026")}
+    # The runs they were read from, so the next measurement can be set beside them:
+    # main's last ten green push runs that day, once for each normal.
+    assert _flat().count("the median of main's last ten green push runs "
+                         "(52348820338 to 52391714500") == 2
+    assert "#533" in text and "#544" in text and "#786" in text
 
 
 def test_the_normal_is_a_dated_approximation_not_a_range():
@@ -105,7 +113,7 @@ def test_each_limit_has_headroom_over_its_measured_normal():
     """A dated approximation can be exceeded by a single run, so a limit sits well above
     it rather than just above it."""
     job, step = _limits()
-    assert (job, step) == (30, 20), "premise: the limits #508 set"
+    assert (job, step) == (45, 30), "premise: the limits #786 set"
     normals = _normals()
     assert job >= 2 * normals["job"][0], (job, normals)
     assert step >= 1.5 * normals["step"][0], (step, normals)
