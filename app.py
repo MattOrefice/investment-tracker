@@ -91,14 +91,22 @@ def _inject_global_styles():
             [data-testid="stSidebar"][aria-expanded="true"] { min-width: 18.75rem; }
         }
         /* Macro's panels two to a row (pages/3_Macro.py puts each section's in one
-           container); a section of one panel gives it both columns */
+           container). The odd panel out, a section's only one or its last of three or
+           five, takes both columns, so no row is left half empty. The two panels of a row
+           are as tall as each other and end in a divider at the same height, and a panel
+           with both columns keeps its text to a readable line */
         @media (min-width: 2200px) {
             [class*="st-key-endow-grid-macro-"] {
                 display: grid;
                 grid-template-columns: repeat(2, minmax(0, 1fr));
                 column-gap: 3.5rem;
+                align-items: stretch;
             }
-            [class*="st-key-endow-grid-macro-"] > :only-child { grid-column: 1 / -1; }
+            [class*="st-key-endow-grid-macro-"] > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+            [class*="st-key-endow-panel-macro-"] > :last-child:has(hr) { margin-top: auto; }
+            [class*="st-key-endow-grid-macro-"] > :last-child:nth-child(odd) :is([data-testid="stMarkdown"], [data-testid="stCaptionContainer"]) p {
+                max-width: 62rem;
+            }
         }
         /* neither that mark nor a stylesheet's own element takes a line */
         [data-testid="stLayoutWrapper"]:has(> .st-key-endow-wide-page),
