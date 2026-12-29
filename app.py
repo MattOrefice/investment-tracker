@@ -351,6 +351,29 @@ def _landing_page_render():
             line-height: 1.5;
             margin: 0;
         }
+        /* From 1,800px the figures stand beside the name and the text, two to a row */
+        @media (min-width: 1800px) {
+            .st-key-endow-hero {
+                display: grid;
+                grid-template-columns: minmax(0, 13fr) minmax(0, 10fr);
+                column-gap: 4rem;
+                row-gap: 1rem;
+                align-items: start;
+            }
+            .st-key-endow-hero > :has(.endow-title) { grid-area: 1 / 1; }
+            .st-key-endow-hero > :has(.endow-intro) { grid-area: 2 / 1; }
+            .st-key-endow-hero > :has([data-testid="stMetric"]) {
+                grid-area: 1 / 2 / span 2;
+                background-color: #f8fafb;
+                border-top: 3px solid #1e3a5f;
+                padding: 1.4rem 1.6rem 0.4rem;
+            }
+            .st-key-endow-hero [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+            .st-key-endow-hero [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+                min-width: calc(50% - 0.5rem) !important;
+                flex: 1 1 calc(50% - 0.5rem) !important;
+            }
+        }
         @media (max-width: 640px) {
             .endow-title { font-size: 1.9rem !important; }
             .endow-section { font-size: 1.3rem !important; }
@@ -361,43 +384,46 @@ def _landing_page_render():
         unsafe_allow_html=True,
     )
 
-    st.markdown(
-        f"""
-        <h1 class="endow-title">Investment Analytics Tracker</h1>
-        <p class="endow-tagline">Multi-asset portfolio analytics: performance attribution, factor regression, and macro regime monitoring.</p>
-        <p><span class="endow-byline">Built by Matt Orefice, CFA</span></p>
-        <p class="endow-recency">{as_of_banner()}</p>
-        """,
-        unsafe_allow_html=True,
-    )
+    # The name, the figures and the text: one block above 1,800px, where the stylesheet
+    # sets the figures beside the other two.
+    with st.container(key="endow-hero"):
+        st.markdown(
+            f"""
+            <h1 class="endow-title">Investment Analytics Tracker</h1>
+            <p class="endow-tagline">Multi-asset portfolio analytics: performance attribution, factor regression, and macro regime monitoring.</p>
+            <p><span class="endow-byline">Built by Matt Orefice, CFA</span></p>
+            <p class="endow-recency">{as_of_banner()}</p>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    # Filled last, so the cards are up while a freshly started server prices the book.
-    tiles = st.empty()
-    with tiles.container():
-        for column, label in zip(st.columns(4), (
-                "Annualized" if IS_DEMO else "Return since inception",
-                "vs. blended benchmark", "vs. S&P 500", "Sleeves within band")):
-            column.metric(label, "…")
-        st.caption("Pricing the portfolio.")
+        # Filled last, so the cards are up while a freshly started server prices the book.
+        tiles = st.empty()
+        with tiles.container():
+            for column, label in zip(st.columns(4), (
+                    "Annualized" if IS_DEMO else "Return since inception",
+                    "vs. blended benchmark", "vs. S&P 500", "Sleeves within band")):
+                column.metric(label, "…")
+            st.caption("Pricing the portfolio.")
 
-    _sleeves = _sleeve_phrase()
-    from src.simulated_history import start_month
-    _month = start_month()                    # the demo's; the personal book has none
-    _since = f" since {_month}" if _month else ""
-    st.markdown(
-        f"""
-        <p class="endow-intro">A {_sleeves} strategic asset allocation is the policy; the site
-        measures drift, attribution, and factor exposure against it. Returns are time-weighted and
-        measured against a blended benchmark at the SAA targets. Per-sleeve Fama-French
-        five-factor regressions with Newey-West HAC standard errors split excess return into
-        factor exposure and a residual. A macro regime dashboard gives context on growth,
-        inflation, monetary policy, credit, valuation, and cross-asset returns; positions follow
-        the SAA.</p>
-        <p class="endow-intro">Start with Strategic Asset Allocation for the policy, then
-        Performance for how it has done.</p>
-        """,
-        unsafe_allow_html=True,
-    )
+        _sleeves = _sleeve_phrase()
+        from src.simulated_history import start_month
+        _month = start_month()                    # the demo's; the personal book has none
+        _since = f" since {_month}" if _month else ""
+        st.markdown(
+            f"""
+            <p class="endow-intro">A {_sleeves} strategic asset allocation is the policy; the site
+            measures drift, attribution, and factor exposure against it. Returns are time-weighted and
+            measured against a blended benchmark at the SAA targets. Per-sleeve Fama-French
+            five-factor regressions with Newey-West HAC standard errors split excess return into
+            factor exposure and a residual. A macro regime dashboard gives context on growth,
+            inflation, monetary policy, credit, valuation, and cross-asset returns; positions follow
+            the SAA.</p>
+            <p class="endow-intro">Start with Strategic Asset Allocation for the policy, then
+            Performance for how it has done.</p>
+            """,
+            unsafe_allow_html=True,
+        )
 
     for group, cards in _CARDS.items():
         st.markdown(f'<h2 class="endow-section">{html.escape(group)}</h2>',
