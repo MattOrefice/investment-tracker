@@ -68,3 +68,17 @@ def test_each_sleeve_keeps_its_momentum_supplement_and_the_rest_keep_the_width(p
 
 def test_no_chart_on_the_page_grows():
     assert stretched_charts(PAGE) == []
+
+
+def test_a_divider_comes_before_each_grid_and_the_next_section_right_after_it(page):
+    """A grid is a container in the page's flow: an element written outside its panels
+    lands after it, between the grid and the next section, across the full width."""
+    elements = rendered(page)
+
+    def edges(grid):
+        held = [i for i, (_e, inside) in enumerate(elements) if grid in inside]
+        assert held == list(range(held[0], held[-1] + 1)), grid
+        return elements[held[0] - 1][0].type, heading(elements[held[-1] + 1][0])
+
+    assert edges(f"{G}sleeves") == ("divider", TILT)
+    assert edges(f"{G}tilts") == ("divider", FI)
