@@ -92,7 +92,7 @@ def test_the_table_shows_actual_and_drift_for_every_sleeve(saa_page):
     assert ((df["Actual (%)"] - df["Target (%)"] - df["Drift (pp)"]).abs() <= 0.1 + 1e-9).all()
     assert not [v for v in df["Drift (pp)"] if v == 0 and math.copysign(1, v) < 0], \
         "a rounded drift renders as -0.0"
-    assert kwargs.get("height") is not None and kwargs["height"] >= 35 * (len(df) + 1), kwargs
+    assert kwargs.get("height") == "content", kwargs
 
 
 def test_the_actual_column_matches_the_weights_the_band_verdict_uses(saa_page):

@@ -33,6 +33,28 @@ def test_every_table_states_its_height() -> None:
         f'height="content", or table_height(rows) for a table that can run long.')
 
 
+def _every_table():
+    """Every st.dataframe and st.data_editor the site draws, by whatever container."""
+    for path in [*PAGES, ROOT / "app.py", *sorted((ROOT / "src").rglob("*.py"))]:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr in ("dataframe", "data_editor")):
+                yield path, node
+
+
+def test_no_table_counts_its_height_in_pixels() -> None:
+    """SAA's sleeve table was 35px a row. From 2,200px the type grows and the rows with it,
+    so at 3,408px it showed 10 of its 12 sleeves (December 2026). A table of a fixed length
+    takes height="content"; table_height(rows) gives a long one a frame that scrolls."""
+    assert sum(1 for _ in _every_table()) > sum(1 for p in PAGES for _ in _tables(p))
+    pixels = [f"{path.name}:{n.lineno}" for path, n in _every_table() for k in n.keywords
+              if k.arg == "height"
+              and not (isinstance(k.value, ast.Constant) and k.value.value == "content")
+              and not (isinstance(k.value, ast.Call)
+                       and ast.unparse(k.value.func) == "table_height")]
+    assert not pixels, pixels
+
+
 def test_a_long_table_scrolls_and_a_short_one_does_not() -> None:
     assert table_height(12) == table_height(TABLE_ROWS_SHOWN) == "content"
     assert table_height(TABLE_ROWS_SHOWN + 1) == 35 * (TABLE_ROWS_SHOWN + 1) + 3

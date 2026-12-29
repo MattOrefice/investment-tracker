@@ -78,6 +78,14 @@ def test_from_1800px_the_hero_is_a_grid_of_two_columns():
     assert RULES[WIDE, figures]["grid-area"] == "1 / 2 / span 2"
 
 
+def test_from_1800px_the_texts_lines_run_to_the_figures():
+    """Every page stops a paragraph at 100ch. In the hero the text has a column of its own
+    beside the figures, and at 100ch it stopped short of them (December 2026)."""
+    lines = f'{HERO} [data-testid="stMarkdownContainer"] > p'
+    assert RULES[WIDE, lines] == {"max-width": "none"}
+    assert ("", lines) not in RULES, "below 1,800px the hero's text keeps its measure"
+
+
 def test_there_the_figures_sit_two_to_a_row_on_a_panel():
     figures = RULES[WIDE, list(PICKS)[1]]
     assert figures["background-color"] == "#f8fafb"
