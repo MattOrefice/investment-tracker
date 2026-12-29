@@ -4,6 +4,10 @@ Streamlit puts an app to sleep after 12 hours without traffic. The job was set f
 hours at minute 0, which GitHub's docs name as a busy time, when scheduled runs are delayed
 or dropped: from December 1 to 15, 2026 GitHub ran it 25 times instead of 120, up to 28
 hours apart.
+
+Every hour did not fix it: GitHub ran the hourly schedule once in its first 16 slots. Each
+run now starts the next visit itself (tests/test_keep_awake_starts_its_next_visit.py), and
+the schedule stays to restart that chain if a link is ever missed.
 """
 from __future__ import annotations
 

@@ -33,8 +33,10 @@ def test_the_workflows_that_run_the_suite_name_ubuntu_24_04():
         assert set(images) == {"ubuntu-24.04"}, (name, images)
 
 
-def test_the_keep_awake_job_names_ubuntu_24_04():
+def test_the_keep_awake_jobs_name_ubuntu_24_04():
+    """Both jobs: the visit, and since December 2026 the "next" job that starts the
+    following visit (tests/test_keep_awake_starts_its_next_visit.py)."""
     text = (WORKFLOWS / "keep-awake.yml").read_text(encoding="utf-8")
     assert "playwright install --with-deps chromium" in text, (
         "premise: the keep-awake job installs OS packages for its browser")
-    assert _runs_on(text) == ["ubuntu-24.04"], _runs_on(text)
+    assert _runs_on(text) == ["ubuntu-24.04", "ubuntu-24.04"], _runs_on(text)
