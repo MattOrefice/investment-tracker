@@ -24,7 +24,7 @@ Usage (from repo root):
     python scripts/keep_awake.py
 
 Requirements:
-    pip install playwright
+    pip install playwright, at the version .github/workflows/keep-awake.yml pins
     python -m playwright install chromium
 
 Playwright is imported only where the browser starts (main), so the logic below

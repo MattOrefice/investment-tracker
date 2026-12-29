@@ -39,9 +39,14 @@ jobs:
         with:
           python-version: "3.11"
 
+      # PINNED, like every pip install in these workflows
+      # (tests/test_workflow_installs_are_pinned.py): 1.66.1 is the version this job's
+      # last green run installed (run 52389874834, December 28, 2026). Unpinned, a new
+      # Playwright release could change the browser or its API under a wake, and a wake
+      # that fails lets the demo sleep. Moving it is its own PR, as for any pin.
       - name: Install Playwright + Chromium
         run: |
-          pip install playwright
+          pip install playwright==1.66.1
           playwright install --with-deps chromium
 
       - name: Visit demo (wake if asleep)
