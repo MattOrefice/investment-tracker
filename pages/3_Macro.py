@@ -2462,9 +2462,12 @@ with col:
                 st.caption(_left_out)
 
             _best, _worst = _ranked.iloc[0], _ranked.iloc[-1]
-            _b_col, _w_col = st.columns(2)
-            _b_col.metric(f"Best ({_sec_win})",  _best["Sector"],  f"{_best[_sec_win] * 100:+.2f}%")
-            _w_col.metric(f"Worst ({_sec_win})", _worst["Sector"], f"{_worst[_sec_win] * 100:+.2f}%")
+            # A sector's name is the figure here, and on a phone the stylesheet wraps it
+            # rather than cut "Consumer Discretionary" off (app.py, the 640px block).
+            with st.container(key="endow-sector-extremes"):
+                _b_col, _w_col = st.columns(2)
+                _b_col.metric(f"Best ({_sec_win})",  _best["Sector"],  f"{_best[_sec_win] * 100:+.2f}%")
+                _w_col.metric(f"Worst ({_sec_win})", _worst["Sector"], f"{_worst[_sec_win] * 100:+.2f}%")
             st.caption(
                 "Simple trailing total return on the dividend-adjusted close, keyed "
                 "off each ETF's latest close. 1D is the move since the prior close "

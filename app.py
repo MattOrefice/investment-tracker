@@ -157,6 +157,11 @@ def _inject_global_styles():
                 white-space: normal !important;
                 overflow: visible !important;
             }
+            /* and so does a sector's name, the figure in Macro's best and worst sector */
+            .st-key-endow-sector-extremes [data-testid="stMetricValue"] :is(div, p) {
+                white-space: normal !important;
+                overflow: visible !important;
+            }
             /* dataframes: slightly denser so more columns fit before scroll */
             [data-testid="stDataFrame"] { font-size: 0.85rem; }
             /* Plotly modebar: hover-only on desktop, but persistently visible on

@@ -125,12 +125,10 @@ def test_below_2200px_nothing_lays_a_grid_out():
 # ── rendered ─────────────────────────────────────────────────────────────────
 
 @pytest.fixture
-def rendered(tmp_path, monkeypatch):
+def macro_app(tmp_path, monkeypatch):
     """The page on a demo.db copy, offline, with FRED answering every series."""
     import streamlit as st
-    from streamlit.runtime.state.common import user_key_from_element_id
     from streamlit.testing.v1 import AppTest
-    from streamlit.testing.v1.element_tree import Block
 
     import src.config as config
     import src.db as db
@@ -156,10 +154,26 @@ def rendered(tmp_path, monkeypatch):
     st.cache_data.clear()
     at = AppTest.from_file(str(MACRO), default_timeout=600).run()
     assert not at.exception, [str(e.value) for e in at.exception]
+    yield at
+    st.cache_data.clear()
 
-    def key(node):
-        return isinstance(node, Block) and user_key_from_element_id(
-            getattr(node.proto, "id", "") or "") or ""
+
+def block_key(node) -> str:
+    """The key a block was given (st.container(key=...)), or ""."""
+    from streamlit.runtime.state.common import user_key_from_element_id
+    from streamlit.testing.v1.element_tree import Block
+
+    return isinstance(node, Block) and user_key_from_element_id(
+        getattr(node.proto, "id", "") or "") or ""
+
+
+@pytest.fixture
+def rendered(macro_app):
+    """Every element of the rendered page with its grid and panel, and every expander."""
+    from streamlit.testing.v1.element_tree import Block
+
+    at = macro_app
+    key = block_key
 
     def walk(node, grid=None, panel=None):
         """Every element, with the grid and the panel it is in."""
@@ -183,8 +197,7 @@ def rendered(tmp_path, monkeypatch):
                 yield from walk_blocks(child, grid)
 
     expanders = [(n.label, g) for n, g, _ in walk_blocks(at.main) if n.type == "expander"]
-    yield list(walk(at.main)), expanders
-    st.cache_data.clear()
+    return list(walk(at.main)), expanders
 
 
 def test_on_the_page_every_panel_heading_is_in_a_panel_in_a_grid(rendered):
