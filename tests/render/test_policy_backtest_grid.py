@@ -52,6 +52,27 @@ def test_each_section_is_in_its_panel_and_the_rest_keep_the_full_width(page):
     assert "metric" not in [e.type for e, inside in elements if inside], "the tiles keep the width"
 
 
+def test_every_element_from_the_tables_to_the_proxies_is_in_its_sections_panel(page):
+    """Each section's tables, charts, captions and read stay with its heading: an element
+    written between two panels would take the full width between two rows."""
+    elements = rendered(page)
+    first = next(i for i, (_e, inside) in enumerate(elements) if inside)
+    last = next(i for i, (e, _inside) in enumerate(elements)
+                if heading(e) == "Sleeves, Funds, and Proxies")
+    span = elements[first:last]
+    assert [e.type for e, inside in span if len(inside) != 2] == []
+    panel, sections = None, []
+    for e, inside in span:
+        if inside[1] != panel:
+            panel = inside[1]
+            sections.append((panel, heading(e)))
+    assert [section for _panel, section in sections] == [
+        "Return and Risk", "Against Each Comparison", "Growth", "Drawdowns",
+        "Rolling 5-Year Returns", "Calendar Years", "Sleeve Weights Over Time",
+        "Sleeves on Their Own"]
+    assert len(span) > 3 * len(sections), "premise: the panels hold more than headings"
+
+
 def test_from_2200px_the_history_is_growth_and_rolling_then_drawdowns_and_calendar(page):
     """Each panel is in a wrapper the grid lays out, by its "order" and then as written.
     The rule moves the drawdowns and the calendar years after the other two."""
