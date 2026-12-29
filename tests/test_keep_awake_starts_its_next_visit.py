@@ -53,11 +53,11 @@ def _next_job() -> "list[str]":
 
 
 def _step_script() -> str:
-    """The `run: |` block of the next job's one step, as the runner's shell receives it."""
+    """The `run: |` block of the "next" job's one step, as the runner's shell receives it."""
     lines = _text().splitlines()
     [start] = [i for i, ln in enumerate(lines) if ln == "  next:"]
     runs = [i for i, ln in enumerate(lines) if i > start and ln.strip() == "run: |"]
-    assert runs, "premise: the next job's step runs a shell block"
+    assert runs, "premise: the \"next\" job's step runs a shell block"
     head = lines[runs[0]]
     indent = len(head) - len(head.lstrip())
     body = []
@@ -77,7 +77,7 @@ def _run_step(tmp_path: Path, newest: str, run_id: str) -> "tuple[list[list[str]
     stand_in = (
         "gh() {\n"
         '  { printf "GH"; for a in "$@"; do printf "\\037%s" "$a"; done; printf "\\n"; } >&2\n'
-        '  if [ "$1 $2" = "run list" ]; then printf "%s\\n" "$FAKE_NEWEST"; fi\n'
+        '  case "$*" in "run list"*) printf "%s\\n" "$FAKE_NEWEST" ;; esac\n'
         "}\n"
     )
     empty = tmp_path / "no-gh-here"
@@ -97,7 +97,7 @@ LIST_CALL = ["run", "list", "--repo", REPO, "--workflow", "keep-awake.yml", "--l
 
 
 def test_the_workflow_can_be_dispatched_and_keeps_its_schedule():
-    """The next job starts its successor through workflow_dispatch, and the schedule stays
+    """The "next" job starts its successor through workflow_dispatch, and the schedule stays
     to restart the chain."""
     on = _block(_text(), "on:", 0)
     assert [ln for ln in on if re.fullmatch(r"[a-z_]+:.*", ln)] == [
