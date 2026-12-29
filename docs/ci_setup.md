@@ -93,6 +93,30 @@ names the start of every hour as a busy time, when scheduled runs are delayed or
 December 1 to 15, 2026 GitHub ran the job 25 times instead of 120, up to 28 hours apart.
 `tests/test_keep_awake_schedule.py` reads the cron: every hour, and not at minute 0.
 
+Every hour did not fix it: GitHub ran the hourly schedule once in its first 16 slots
+(December 28 to 29, 2026). So each run also starts the next visit. After the visit, the
+workflow's `next` job waits on the `keep-awake-timer` environment, whose wait timer holds the
+job without using a runner. Then it dispatches the workflow on main, unless a newer run of it
+exists. Only the newest run carries on, so two runs never keep two chains going: a run that
+starts while another waits, scheduled or by hand, becomes the newest one, and the older one
+starts nothing when its timer ends. `deployment: false` keeps the job out of the repository's
+Deployments. The job runs after a failed visit too, and starts nothing if the run is
+cancelled.
+
+The schedule stays, to restart the chain if a link is ever missed: a dispatch that fails, or
+a run cancelled while it waits. The two together mean a visit about every five hours from the
+chain, plus any scheduled run GitHub does start.
+`tests/test_keep_awake_starts_its_next_visit.py` reads the job and runs its shell step with a
+stand-in for `gh`.
+
+The wait timer is set in the repository's settings, not in the workflow: 300 minutes, with no
+reviewers. Read it with
+`gh api repos/MattOrefice/investment-tracker/environments/keep-awake-timer --jq .protection_rules`,
+and set it with
+`gh api -X PUT repos/MattOrefice/investment-tracker/environments/keep-awake-timer -F wait_timer=300`.
+Without the timer, each run would start the next one as soon as its visit ended, so keep it
+set.
+
 GitHub also turns off a public repository's scheduled workflows after 60 days without
 activity in the repository. If that happens, re-enable the workflow from its Actions page.
 

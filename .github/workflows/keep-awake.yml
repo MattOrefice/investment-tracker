@@ -12,13 +12,28 @@
 # to 15, 2026, up to 28 hours apart, while Streamlit puts an app to sleep after 12
 # hours without traffic. It runs every hour now, at minute 17, off the hour. A
 # visit takes about a minute.
+#
+# The hourly schedule cannot keep the app awake by itself: GitHub ran it once in its
+# first 16 slots (December 28 to 29, 2026). So each run also starts the next visit
+# (tests/test_keep_awake_starts_its_next_visit.py). After the visit, the "next" job
+# waits on the keep-awake-timer environment's wait timer, which is set in the
+# repository's settings (300 minutes) and holds the job without using a runner. Then
+# it dispatches this workflow on main, unless a newer run of it exists: the newest run
+# carries on and every older one starts nothing, so two runs never keep two chains
+# going. `deployment: false` keeps the job out of the repository's Deployments.
+#
+# The schedule stays, to restart the chain if a link is ever missed (a dispatch that
+# fails, a run cancelled while it waits). Any run that starts, scheduled or by hand,
+# becomes the newest one and carries the chain from there.
 
 name: Keep Streamlit demo awake
 
 on:
   schedule:
-    # Every hour, at minute 17 (tests/test_keep_awake_schedule.py).
+    # Every hour, at minute 17 (tests/test_keep_awake_schedule.py). It restarts the
+    # chain the "next" job keeps going if a link is ever missed.
     - cron: "17 * * * *"
+  # The "next" job starts each run's successor through this trigger.
   workflow_dispatch: {}
 
 jobs:
@@ -51,3 +66,28 @@ jobs:
 
       - name: Visit demo (wake if asleep)
         run: python scripts/keep_awake.py
+
+  next:
+    # Runs after the visit even when the visit failed, so one failed wake does not end
+    # the chain. Only a cancelled run starts nothing.
+    needs: wake
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The wait timer is the environment's, set in the repository's settings, not here.
+    environment:
+      name: keep-awake-timer
+      deployment: false
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next visit, unless a newer run will
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow keep-awake.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ "$newest" = "$GITHUB_RUN_ID" ]; then
+            gh workflow run keep-awake.yml --repo "$GITHUB_REPOSITORY" --ref main
+          else
+            echo "Run $newest is newer and carries on. Nothing started."
+          fi
