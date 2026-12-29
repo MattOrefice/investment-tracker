@@ -305,63 +305,67 @@ with col:
                    "the same region. Every t-statistic and interval is below.")
         st.divider()
 
+    # From 2,200px the two sleeves' regressions sit side by side, and the three tilt
+    # funds two to a row, the third across both columns (app.py's stylesheet).
+    _grid_sleeves = st.container(key="endow-grid-factor-sleeves")
     for key in _SLEEVE_ORDER:
         res = results.get(key)
         if res is None:
             continue
 
-        st.subheader(res["sleeve_label"])
-        st.caption(f"Tickers: {', '.join(res['tickers'])}")
+        with _grid_sleeves.container(key=f"endow-panel-factor-{key}"):
+            st.subheader(res["sleeve_label"])
+            st.caption(f"Tickers: {', '.join(res['tickers'])}")
 
-        if res.get("not_computed"):
-            # Not computed (#647, #651): why, in place of the loadings.
-            st.info(not_computed_sentence(
-                f"The {res['sleeve_label']} factor regression", None,
-                "no loadings or fit statistics are shown for it",
-                reason=res["not_computed"], where="this page"))
+            if res.get("not_computed"):
+                # Not computed (#647, #651): why, in place of the loadings.
+                st.info(not_computed_sentence(
+                    f"The {res['sleeve_label']} factor regression", None,
+                    "no loadings or fit statistics are shown for it",
+                    reason=res["not_computed"], where="this page"))
+                st.divider()
+                continue
+
+            if key == "developed_exus":
+                _render_factor_table(res, _FACTORS, label="FF5: Developed ex-US")
+                _render_fit_metrics(res)
+                st.write(build_factor_prose({"us": None, "developed_exus": res})[0])
+                res_mom = results_mom.get(key)
+                if res_mom is not None:
+                    with st.expander("Carhart Momentum Supplement (FF5 + UMD)", expanded=False):
+                        if res_mom.get("not_computed"):
+                            st.info(not_computed_sentence(
+                                "The momentum supplement's regression", None,
+                                "no loadings are shown for it",
+                                reason=res_mom["not_computed"], where="this page"))
+                        else:
+                            _render_factor_table(res_mom, _FACTORS + ["Mom"],
+                                                 label="FF5 + Momentum")
+                            # Read by the significance label's cut-offs (#551), and nothing
+                            # more: no fund, no cause (#584).
+                            st.caption(momentum_caption(res_mom["betas"]["Mom"],
+                                                        res_mom["t_stats"]["Mom"]))
+            else:
+                _render_factor_table(res, _FACTORS)
+                _render_fit_metrics(res)
+                st.write(build_factor_prose({"us": res})[0])
+                res_mom = results_mom.get(key)
+                if res_mom is not None:
+                    with st.expander("Carhart Momentum Supplement (FF5 + UMD)", expanded=False):
+                        if res_mom.get("not_computed"):
+                            st.info(not_computed_sentence(
+                                "The momentum supplement's regression", None,
+                                "no loadings are shown for it",
+                                reason=res_mom["not_computed"], where="this page"))
+                        else:
+                            _render_factor_table(res_mom, _FACTORS + ["Mom"],
+                                                 label="FF5 + Momentum")
+                            # Read by the significance label's cut-offs (#551), and nothing
+                            # more: no fund, no cause (#584).
+                            st.caption(momentum_caption(res_mom["betas"]["Mom"],
+                                                        res_mom["t_stats"]["Mom"]))
+
             st.divider()
-            continue
-
-        if key == "developed_exus":
-            _render_factor_table(res, _FACTORS, label="FF5: Developed ex-US")
-            _render_fit_metrics(res)
-            st.write(build_factor_prose({"us": None, "developed_exus": res})[0])
-            res_mom = results_mom.get(key)
-            if res_mom is not None:
-                with st.expander("Carhart Momentum Supplement (FF5 + UMD)", expanded=False):
-                    if res_mom.get("not_computed"):
-                        st.info(not_computed_sentence(
-                            "The momentum supplement's regression", None,
-                            "no loadings are shown for it",
-                            reason=res_mom["not_computed"], where="this page"))
-                    else:
-                        _render_factor_table(res_mom, _FACTORS + ["Mom"],
-                                             label="FF5 + Momentum")
-                        # Read by the significance label's cut-offs (#551), and nothing
-                        # more: no fund, no cause (#584).
-                        st.caption(momentum_caption(res_mom["betas"]["Mom"],
-                                                    res_mom["t_stats"]["Mom"]))
-        else:
-            _render_factor_table(res, _FACTORS)
-            _render_fit_metrics(res)
-            st.write(build_factor_prose({"us": res})[0])
-            res_mom = results_mom.get(key)
-            if res_mom is not None:
-                with st.expander("Carhart Momentum Supplement (FF5 + UMD)", expanded=False):
-                    if res_mom.get("not_computed"):
-                        st.info(not_computed_sentence(
-                            "The momentum supplement's regression", None,
-                            "no loadings are shown for it",
-                            reason=res_mom["not_computed"], where="this page"))
-                    else:
-                        _render_factor_table(res_mom, _FACTORS + ["Mom"],
-                                             label="FF5 + Momentum")
-                        # Read by the significance label's cut-offs (#551), and nothing
-                        # more: no fund, no cause (#584).
-                        st.caption(momentum_caption(res_mom["betas"]["Mom"],
-                                                    res_mom["t_stats"]["Mom"]))
-
-        st.divider()
 
     # ── International tilt sleeves — fund vs Canada-matched control ───────────
     # Tilted (demo) book only: run_intl_tilt_regressions returns {} on the
@@ -386,40 +390,42 @@ with col:
             st.markdown(intl_sources_list())
         st.divider()
 
+        _grid_tilts = st.container(key="endow-grid-factor-tilts")
         _avantis_read = None        # the first Avantis fund whose paragraphs were printed
         for _entry in _tilt_renderable.values():
-            _fr = _entry["fund_result"]
-            _cr = _entry["control_result"]
-            st.markdown(
-                f"#### {_entry['sleeve']}: {_entry['fund']} "
-                f"<span style='font-weight:normal'>({_entry['fund_name']})</span>",
-                unsafe_allow_html=True,
-            )
-            # A fund's or control's regression that is not computed says why (#651), and
-            # the other keeps its own table.
-            if not _fr.get("not_computed") and not _cr.get("not_computed"):
-                _render_pair_table(_entry, _fr, _cr)
-            else:
-                for _res, _who, _label in (
-                        (_fr, f"The {_entry['fund']} fund's", f"FF5: {_entry['fund']} (fund)"),
-                        (_cr, f"The {_entry['control']} control's",
-                         f"FF5: {_entry['control']} control ({_entry['control_index']}, "
-                         "Canada-matched)")):
-                    if _res.get("not_computed"):
-                        st.info(not_computed_sentence(
-                            f"{_who} factor regression", None, "no loadings are shown for it",
-                            reason=_res["not_computed"], where="this page"))
-                    else:
-                        _render_factor_table(_res, _FACTORS, label=_label)
-                        _render_fit_metrics(_res)
+            with _grid_tilts.container(key=f"endow-panel-factor-tilt-{_entry['fund'].lower()}"):
+                _fr = _entry["fund_result"]
+                _cr = _entry["control_result"]
+                st.markdown(
+                    f"#### {_entry['sleeve']}: {_entry['fund']} "
+                    f"<span style='font-weight:normal'>({_entry['fund_name']})</span>",
+                    unsafe_allow_html=True,
+                )
+                # A fund's or control's regression that is not computed says why (#651), and
+                # the other keeps its own table.
+                if not _fr.get("not_computed") and not _cr.get("not_computed"):
+                    _render_pair_table(_entry, _fr, _cr)
+                else:
+                    for _res, _who, _label in (
+                            (_fr, f"The {_entry['fund']} fund's", f"FF5: {_entry['fund']} (fund)"),
+                            (_cr, f"The {_entry['control']} control's",
+                             f"FF5: {_entry['control']} control ({_entry['control_index']}, "
+                             "Canada-matched)")):
+                        if _res.get("not_computed"):
+                            st.info(not_computed_sentence(
+                                f"{_who} factor regression", None, "no loadings are shown for it",
+                                reason=_res["not_computed"], where="this page"))
+                        else:
+                            _render_factor_table(_res, _FACTORS, label=_label)
+                            _render_fit_metrics(_res)
 
-            for _para in build_intl_tilt_disclosure(
-                    _entry, same_as=_avantis_read,
-                    ledger_from=demo_inception_month() if _years else None):
-                st.write(_para)
-            if _entry["disclosure"] == "avantis":
-                _avantis_read = _avantis_read or _entry["fund"]
-            st.divider()
+                for _para in build_intl_tilt_disclosure(
+                        _entry, same_as=_avantis_read,
+                        ledger_from=demo_inception_month() if _years else None):
+                    st.write(_para)
+                if _entry["disclosure"] == "avantis":
+                    _avantis_read = _avantis_read or _entry["fund"]
+                st.divider()
 
     # ── FI sleeve — TERM / CREDIT regression ─────────────────────────────────
     st.subheader(_FI_HEADING)
