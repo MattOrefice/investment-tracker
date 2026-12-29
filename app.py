@@ -91,23 +91,38 @@ def _inject_global_styles():
             html { font-size: clamp(16px, 5.9px + 0.472vw, 24px) !important; }
             [data-testid="stSidebar"][aria-expanded="true"] { min-width: 18.75rem; }
         }
-        /* Macro's panels two to a row (pages/3_Macro.py puts each section's in one
-           container). The odd panel out, a section's only one or its last of three or
-           five, takes both columns, so no row is left half empty. The two panels of a row
-           are as tall as each other and end in a divider at the same height, and a panel
-           with both columns keeps its text to a readable line */
+        /* Sections two to a row. A page puts each section that sits beside another in a
+           panel of its own (endow-panel-*), and the panels of a row in a grid (endow-grid-*).
+           The odd panel out, a grid's only one or its last of three or five, takes both
+           columns, so no row is left half empty. The two panels of a row are as tall as
+           each other and end in a divider at the same height, and a panel with both
+           columns keeps its text to a readable line. Expanders in a list sit two to a row
+           (endow-list-*), each as tall as itself, and long text runs in two columns
+           (endow-columns-*) */
         @media (min-width: 2200px) {
-            [class*="st-key-endow-grid-macro-"] {
+            [class*="st-key-endow-grid-"] {
                 display: grid;
                 grid-template-columns: repeat(2, minmax(0, 1fr));
                 column-gap: 3.5rem;
                 align-items: stretch;
             }
-            [class*="st-key-endow-grid-macro-"] > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-            [class*="st-key-endow-panel-macro-"] > :last-child:has(hr) { margin-top: auto; }
-            [class*="st-key-endow-grid-macro-"] > :last-child:nth-child(odd) :is([data-testid="stMarkdown"], [data-testid="stCaptionContainer"]) p {
+            [class*="st-key-endow-grid-"] > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+            [class*="st-key-endow-panel-"] > :last-child:has(hr) { margin-top: auto; }
+            [class*="st-key-endow-grid-"] > :last-child:nth-child(odd) :is([data-testid="stMarkdown"], [data-testid="stCaptionContainer"]) p {
                 max-width: 62rem;
             }
+            [class*="st-key-endow-list-"] {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                column-gap: 3.5rem;
+                align-items: start;
+            }
+            [class*="st-key-endow-columns-"] {
+                display: block;
+                columns: 2;
+                column-gap: 3.5rem;
+            }
+            [class*="st-key-endow-columns-"] > * + * { margin-top: 1rem; }
         }
         /* neither that mark nor a stylesheet's own element takes a line */
         [data-testid="stLayoutWrapper"]:has(> .st-key-endow-wide-page),

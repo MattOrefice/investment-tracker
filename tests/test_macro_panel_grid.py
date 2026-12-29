@@ -23,13 +23,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tests.stylesheets import rules, stylesheet
-
 ROOT = Path(__file__).resolve().parent.parent
 MACRO = ROOT / "pages" / "3_Macro.py"
 GRID, PANEL = "endow-grid-macro-", "endow-panel-macro-"
-BIG = "@media (min-width: 2200px)"
-GRIDS = '[class*="st-key-endow-grid-macro-"]'
 
 
 def _key(node: ast.AST) -> "str | None":
@@ -85,41 +81,8 @@ def test_headings_notes_and_expanders_stay_outside_the_grids():
     assert not any("Sector Leadership" in h for g in GRID_NODES for h in _headings(g, "####"))
 
 
-RULES = rules(stylesheet("_inject_global_styles"))
-
-
-ODD_ONE_OUT = f"{GRIDS} > :last-child:nth-child(odd)"
-
-
-def test_from_2200px_a_grid_is_two_columns_and_the_odd_panel_out_takes_both():
-    """A section of one, three or five panels leaves its last panel alone on a row, and
-    that panel takes both columns rather than leave half the row empty. Streamlit's
-    container sets align-items to start, so the grid sets stretch: the two panels of a
-    row are as tall as each other."""
-    assert RULES[BIG, GRIDS] == {
-        "display": "grid",
-        "grid-template-columns": "repeat(2, minmax(0, 1fr))",
-        "column-gap": "3.5rem",
-        "align-items": "stretch",
-    }
-    assert RULES[BIG, ODD_ONE_OUT] == {"grid-column": "1 / -1"}
-
-
-def test_from_2200px_the_dividers_under_a_rows_panels_line_up():
-    """Each panel ends in a divider. In a panel shorter than its neighbour the divider
-    goes to the panel's foot, so the two under a row sit at one height."""
-    assert RULES[BIG, '[class*="st-key-endow-panel-macro-"] > :last-child:has(hr)'] == {
-        "margin-top": "auto"}
-
-
-def test_from_2200px_a_panel_with_both_columns_keeps_its_text_readable():
-    text = ':is([data-testid="stMarkdown"], [data-testid="stCaptionContainer"]) p'
-    assert RULES[BIG, f"{ODD_ONE_OUT} {text}"] == {"max-width": "62rem"}
-
-
-def test_below_2200px_nothing_lays_a_grid_out():
-    assert [key for key in RULES if ("endow-grid-macro" in key[1] or "endow-panel-macro" in key[1])
-            and key[0] != BIG] == []
+# The stylesheet's rules for the grids are every page's now, and are held by
+# tests/test_section_grids.py (December 2026).
 
 
 # ── rendered ─────────────────────────────────────────────────────────────────
