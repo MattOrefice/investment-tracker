@@ -69,8 +69,9 @@ def _step_script() -> str:
 
 
 def _run_step(tmp_path: Path, newest: str, run_id: str) -> "tuple[list[list[str]], str]":
-    """Run the step under bash -eo pipefail, as GitHub's runner does, with `gh` a shell
-    function that writes its arguments to stderr and prints `newest` for `gh run list`.
+    """Run the step under `bash -e`, the shell GitHub's runner gives it (its log reads
+    `shell: /usr/bin/bash -e {0}`, run 52523942564), with `gh` a shell function that writes
+    its arguments to stderr and prints `newest` for `gh run list`.
     PATH names an empty folder, so a real gh cannot be reached if the stand-in were lost."""
     bash = shutil.which("bash")
     assert bash, "premise: a bash to run the step with, as the runner does"
@@ -84,8 +85,7 @@ def _run_step(tmp_path: Path, newest: str, run_id: str) -> "tuple[list[list[str]
     empty.mkdir()
     env = dict(os.environ, PATH=str(empty), FAKE_NEWEST=newest, GITHUB_RUN_ID=run_id,
                GITHUB_REPOSITORY=REPO)
-    proc = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c",
-                           stand_in + _step_script()],
+    proc = subprocess.run([bash, "-e", "-c", stand_in + _step_script()],
                           env=env, capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, (proc.returncode, proc.stdout, proc.stderr)
     calls = [ln.split(SEP)[1:] for ln in proc.stderr.splitlines() if ln.startswith("GH" + SEP)]
