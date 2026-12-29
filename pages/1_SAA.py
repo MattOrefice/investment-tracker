@@ -397,9 +397,9 @@ with col:
         df,
         width='stretch',
         hide_index=True,
-        # Tall enough for every sleeve (12 on the demo book) without scrolling:
-        # 35 px a row plus the header, and 3 px of border.
-        height=35 * (len(df) + 1) + 3,
+        # Every sleeve without scrolling. A height in pixels counted 35 a row, and from
+        # 2,200px the type and the rows grow, so it hid the last of twelve sleeves.
+        height="content",
         column_config={
             # Numeric columns right-align by default; whole-percent bands drop the
             # trailing ".0" and both columns are tightened so the figures line up
