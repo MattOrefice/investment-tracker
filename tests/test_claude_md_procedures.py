@@ -80,6 +80,16 @@ def test_a_local_suite_run_never_shares_the_machine():
     assert "A local suite run never shares the machine with another suite run (#612)" in flat
 
 
+def test_ci_cut_off_on_a_slow_runner_is_re_run_once():
+    """#786, decided by the owner on December 28, 2026: #785's PR run reached the test
+    step's limit with no test failed, its install step four times main's, and passed on
+    a re-run. The rule says when such a run is re-run, and that a second red stops."""
+    flat = " ".join(_section("Before every push").split())
+    assert ("CI that runs out of time with no test failed, after an install step at least "
+            "twice as long as main's last green run's, is re-run once (#786). A pass is "
+            "reported with both runs and the run carries on. A second red is a STOP.") in flat
+
+
 def test_the_scheduled_live_data_job_sets_no_fred_key():
     """The premise of "as the scheduled job does". If the job is ever given the key,
     this fails, and the pre-push step has to change with it: the two must run the
