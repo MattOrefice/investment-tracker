@@ -47,6 +47,22 @@ def test_two_grids_of_two(page):
     }
 
 
+def test_a_caption_does_not_place_what_sits_beside_it(page):
+    """From 2,200px the table sits beside the chart's caption, and the decomposition beside
+    the scenarios: the captions name them, without "below" and "above"."""
+    elements = rendered(page)
+
+    def captions(panel):
+        return [str(e.value) for e, inside in elements
+                if inside and inside[-1] == panel and e.type == "caption"]
+    chart, scenarios = captions(f"{P}contribution-chart"), captions(f"{P}scenarios")
+    assert chart[0].endswith("the sleeve diversifies. The table gives the exact figures.")
+    assert scenarios[0] == ("Estimated instantaneous portfolio impact under five factor "
+                            "shocks, applying the factor betas to duration-translated factor "
+                            "moves.")
+    assert not [c for c in chart + scenarios[:1] if "below" in c or "above" in c]
+
+
 def test_each_panel_holds_its_part_of_the_section(page):
     elements = rendered(page)
     assert first_heading(elements, f"{P}decomposition") == "Factor Decomposition"
