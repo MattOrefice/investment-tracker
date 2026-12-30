@@ -1911,8 +1911,10 @@ def _build_asset_eval_section() -> dict:
         corr = ae.compute_full_sample_correlations(btc_ret, slv_ret)
         if not corr.empty:
             fig_corr = correlation_bars(corr.reindex(ae.sleeve_names()), height=290)
+            # The page's chart takes the page's type; the PDF keeps its own sizes.
             fig_corr.update_layout(margin=dict(l=130, r=20, t=8, b=40),
-                                   font=dict(family="sans-serif", size=9, color="#333"))
+                                   font=dict(family="sans-serif", size=9, color="#333"),
+                                   yaxis=dict(tickfont_size=11))
             result["corr_chart_b64"] = _chart_b64(fig_corr, 700, 290)
             result["corr_prose"] = _correlation_prose(corr)
     except Exception:

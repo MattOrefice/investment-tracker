@@ -240,10 +240,10 @@ with col:
                     height=440,
                     margin=dict(l=0, r=10, t=10, b=0),
                     paper_bgcolor="white", plot_bgcolor="white",
-                    font=dict(color="#333333", size=12),
+                    font=dict(color="#333333"),
                     xaxis=dict(title="Share of total (%)", gridcolor="#EBEBEB", ticksuffix="%"),
                     yaxis=dict(autorange="reversed"),   # highest risk share at top
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, font_size=11),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
                     bargap=0.28, bargroupgap=0.12,
                 )
                 st.plotly_chart(_fig_rc, width="stretch", height="stretch")    # as tall as its row

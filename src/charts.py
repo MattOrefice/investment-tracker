@@ -28,6 +28,42 @@ def correlation_bars(values: pd.Series, height: int = 320) -> go.Figure:
         paper_bgcolor="white", plot_bgcolor="#FAFAFA",
         xaxis=dict(range=[min(-0.25, low - 0.2), 1.2], gridcolor="#EBEBEB",
                    title="Full-sample correlation (ρ)"),
-        yaxis=dict(tickfont_size=11),
+    )
+    return fig
+
+
+def labels_beside(fig: go.Figure) -> go.Figure:
+    """Each label at the plot's right edge, as a tick of a right-hand axis.
+
+    A line's label beside the plot (an annotation with xref "x domain", x 1 and xanchor
+    "left", which add_hline's annotation_position="right" makes) sits in the right margin,
+    and a margin is counted in pixels. Streamlit's chart theme sizes chart text from the
+    page's own type, 12px at 1,440 and 16.5px at 3,408, and a margin sized for the one ran
+    the other past the chart's edge (December 2026). An axis's tick labels make their own
+    room (automargin). So each such label leaves the annotations and becomes a tick of
+    yaxis2, which overlays y on the right and matches it, in a span of the label's color,
+    with no grid and no zero line. Its line moves onto yaxis2 too: plotly draws an axis
+    only once something is drawn on it. Call it once the y range is set: yaxis2 takes the
+    same one.
+    """
+    keep, beside = [], []
+    for a in fig.layout.annotations:
+        on_edge = a.xref == "x domain" and a.x == 1 and a.xanchor == "left"
+        (beside if on_edge else keep).append(a)
+    if not beside:
+        return fig
+    ys = [a.y for a in beside]
+    for shape in fig.layout.shapes:
+        if (shape.type == "line" and shape.xref == "x domain" and shape.yref in (None, "y")
+                and shape.y0 == shape.y1 and shape.y0 in ys):
+            shape.yref = "y2"
+    fig.layout.annotations = keep
+    fig.update_layout(
+        margin_r=0,
+        yaxis2=dict(overlaying="y", side="right", matches="y", range=fig.layout.yaxis.range,
+                    tickmode="array", tickvals=ys,
+                    ticktext=[f'<span style="color:{a.font.color}">{a.text}</span>'
+                              if a.font.color else a.text for a in beside],
+                    showgrid=False, zeroline=False, automargin=True),
     )
     return fig

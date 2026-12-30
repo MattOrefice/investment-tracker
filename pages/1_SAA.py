@@ -269,7 +269,7 @@ with col:
             text=label,
             textposition="inside",
             insidetextanchor="middle",
-            textfont=dict(color="white", size=13, family="Arial"),
+            textfont=dict(color="white"),
         ))
     fig.update_layout(
         barmode="stack",
@@ -517,7 +517,7 @@ with col:
             textposition="inside",
             insidetextanchor="middle",
             textangle=0,
-            textfont=dict(color="white", size=11),
+            textfont=dict(color="white"),
             hovertemplate=f"%{{y}}<br>{cat}: %{{x:.1f}}%<extra></extra>",
         ))
     _fig_endo.update_layout(

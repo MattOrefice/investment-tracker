@@ -483,7 +483,7 @@ def _policy_bands(bt: pb.Backtest) -> "list[tuple[str, str]]":
 def test_the_three_time_charts_share_a_height_a_palette_and_the_bands(page):
     bt = page.bt
     charts = [_chart(page.at, "Growth of"), _chart(page.at, "Drawdown from"),
-              _chart(page.at, "Rolling 5-year")]
+              _chart(page.at, "5-year annualized return")]
     assert {c["layout"]["height"] for c in charts} == {380}
     first, last = _end((pd.Period(bt.returns.index[0], "M") - 1).strftime("%Y-%m")), \
         _end(bt.returns.index[-1])
@@ -519,7 +519,7 @@ def test_the_growth_chart_ticks_only_at_five_values(page):
 
 def test_the_drawdown_chart_marks_the_policy_s_trough(page):
     bt = page.bt
-    chart = _chart(page.at, "Drawdown from")
+    chart = _chart(page.at, "Drawdown from the last high, hypothetical")
     dd = bt.statistics[pb.POLICY].drawdown
     notes = [a for a in chart["layout"]["annotations"] if a["text"].startswith("Policy ")]
     assert len(notes) == 1
@@ -533,7 +533,7 @@ def test_the_drawdown_chart_marks_the_policy_s_trough(page):
 
 def test_the_rolling_chart_draws_a_zero_line(page):
     bt = page.bt
-    chart = _chart(page.at, "Rolling 5-year")
+    chart = _chart(page.at, "5-year annualized return")
     lines = [s for s in chart["layout"]["shapes"] if s.get("type") == "line"]
     assert len(lines) == 1 and lines[0]["y0"] == lines[0]["y1"] == 0
     for trace, name in zip(chart["data"], bt.returns.columns):
@@ -832,7 +832,8 @@ def test_with_no_volatility_the_page_prints_a_dash_and_the_reason(case, tmp_path
         assert ("From March 2006 to March 2006, the history holds 1 month, fewer than the 60 "
                 "a rolling 5-year return needs, so none is shown.") in _paragraphs(shown.at)
         assert not [c for c in _charts(shown.at)
-                    if c["layout"]["title"]["text"].startswith("Rolling")]
+                    if c["layout"]["title"]["text"].startswith("5-year annualized return")]
+        assert len(_charts(shown.at)) >= 3, "premise: the page's other charts are drawn"
 
 
 # ── The personal book, on a scratch copy ─────────────────────────────────────

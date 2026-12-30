@@ -2,7 +2,9 @@
 
 The medians, the ±1σ lines and the 2% targets were labelled to the right of plots whose
 right margin was zero, so all ten labels were drawn past the figure's edge, and the page
-showed grey lines that said nothing (December 2026).
+showed grey lines that said nothing (December 2026). A margin counted in pixels was then
+made for them, and the page's type outgrew it on a big monitor: each label beside a plot is
+now a tick of a right-hand axis, which makes its own room (charts.labels_beside).
 
 Where a reference line's label and the current reading's share the lines' left ends, each
 sits on the outer side of its own line, so the two never share a row. The reading's stayed
@@ -33,12 +35,30 @@ def _labels(at):
                 yield layout, a
 
 
-def test_a_label_beside_the_plot_has_a_margin_to_sit_in(macro_page):
+def _beside(at):
+    """(figure layout, label) for each label beside a plot: a tick of its right-hand axis."""
+    for chart in at.get("plotly_chart"):
+        layout = json.loads(chart.proto.spec)["layout"]
+        axis = layout.get("yaxis2", {})
+        for y, text in zip(axis.get("tickvals", []), axis.get("ticktext", [])):
+            yield layout, y, text
+
+
+def test_each_label_beside_a_plot_is_on_a_right_hand_axis_with_automargin(macro_page):
     at, _ = macro_page
-    beside = [(lay, a) for lay, a in _labels(at) if a["x"] == 1 and a["xanchor"] == "left"]
-    assert len(beside) >= 8, [a["text"] for _, a in beside]
-    for layout, a in beside:
-        assert layout["margin"]["r"] >= 5 * len(a["text"]), a["text"]
+    beside = list(_beside(at))
+    assert len(beside) >= 8, [t for _, _, t in beside]
+    assert not [a["text"] for _, a in _labels(at) if a["x"] == 1 and a["xanchor"] == "left"]
+    for layout, y, text in beside:
+        axis = layout["yaxis2"]
+        assert (axis["overlaying"], axis["side"], axis["matches"]) == ("y", "right", "y"), text
+        assert axis["automargin"] is True and axis["range"] == layout["yaxis"]["range"], text
+        assert (axis["showgrid"], axis["zeroline"], layout["margin"]["r"]) == (False, False, 0)
+        # In the grey every reference label on the page is written in, and on the axis with
+        # its line: plotly draws an axis once something is drawn on it.
+        assert text.startswith('<span style="color:#6B6B6B">') and text.endswith("</span>")
+        assert [s["y1"] for s in layout["shapes"] if s.get("yref") == "y2" and s["y0"] == y] \
+            == [y], text
 
 
 def test_a_label_on_the_plot_has_the_plots_background_behind_it(macro_page):
@@ -130,7 +150,7 @@ def _render(tmp_path, monkeypatch, fred):
 def test_a_reading_close_to_its_line_keeps_the_labels_apart(tmp_path, monkeypatch, side):
     pairs = _pairs(_render(tmp_path, monkeypatch, _fred(side)))
     moved = {"0 = zero real yield", "0 = flat  |  above: normal  |  below: inverted",
-             "0 = historical average  |  above: tighter  |  below: looser",
+             "0 = average  |  above: tighter  |  below: looser",
              "2% (the Fed's target is set for PCE inflation)"}
     assert moved <= set(pairs), sorted(pairs)
     for text in moved:
@@ -145,3 +165,25 @@ def test_an_excess_cape_yield_just_under_zero_clears_the_zero_lines_label(tmp_pa
     now, ref = pairs["0 = bonds match equities"]
     assert now["text"].startswith("Current -0.05%") and now["y"] < ref["y"] == 0
     _assert_apart(pairs)
+
+
+def test_the_two_axis_titles_that_ran_past_the_chart_read_short(macro_page):
+    """At 3,408px, in the page's type, two y-axis titles ran past the top of their charts
+    (December 2026): the US less international spread's and the value spread's."""
+    at, _ = macro_page
+    titles = set()
+    for chart in at.get("plotly_chart"):
+        title = json.loads(chart.proto.spec)["layout"].get("yaxis", {}).get("title", {})
+        titles.add(title.get("text") if isinstance(title, dict) else title)
+    assert {"US less international (%)", "Log B/M ratio, value ÷ growth"} <= titles
+    assert not titles & {"12M return spread (%, US minus Intl)",
+                         "Value spread: log(B/M value ÷ growth)"}
+
+
+def test_no_chart_keeps_a_right_margin_counted_in_pixels(macro_page):
+    """_apply_style summed a right margin for its labels; the labels make their own room."""
+    at, _ = macro_page
+    margins = [json.loads(c.proto.spec)["layout"].get("margin", {}).get("r")
+               for c in at.get("plotly_chart")]
+    assert len(margins) >= 20 and set(margins) == {0}, margins
+

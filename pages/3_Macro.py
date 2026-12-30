@@ -11,6 +11,7 @@ st.set_page_config(page_title="Macro Dashboard", layout="wide")
 
 from src import factor_regime, factor_valuation, fomc, macro, shiller
 from src.asof import _when, as_of_banner, format_long_date, today_et
+from src.charts import labels_beside
 from src.config import IS_DEMO
 from src.macro import (
     format_ur_delta,
@@ -126,20 +127,20 @@ def _pctile_scope_note(pct, window_label: str, series: pd.Series) -> None:
 
 
 def _apply_style(fig: go.Figure, height: int = _CHART_H) -> go.Figure:
-    # A label beside the plot needs a margin to sit in. With none, every median, ±1σ and
-    # target label on this page was drawn past the figure's edge, where nobody saw it.
-    beside = [a.text for a in fig.layout.annotations if a.x == 1 and a.xanchor == "left"]
+    # A label beside the plot needs room to sit in, or it is drawn past the figure's edge,
+    # as every median, ±1σ and target label on this page once was. It becomes a tick of a
+    # right-hand axis, which makes its own (labels_beside, once the range is set).
     fig.update_layout(
         height=height,
-        margin=dict(l=0, r=max((8 + 5.5 * len(t) for t in beside), default=0), t=8, b=0),
+        margin=dict(l=0, r=0, t=8, b=0),
         paper_bgcolor="white",
         plot_bgcolor="#FAFAFA",
-        font=dict(color="#333333", size=12),
+        font=dict(color="#333333"),
         showlegend=False,
         hovermode="x unified",
     )
-    fig.update_xaxes(gridcolor="#EBEBEB", showgrid=True, zeroline=False, tickfont_size=11, automargin=True)
-    fig.update_yaxes(gridcolor="#EBEBEB", showgrid=True, zeroline=False, tickfont_size=11, automargin=True)
+    fig.update_xaxes(gridcolor="#EBEBEB", showgrid=True, zeroline=False, automargin=True)
+    fig.update_yaxes(gridcolor="#EBEBEB", showgrid=True, zeroline=False, automargin=True)
     return fig
 
 
@@ -192,7 +193,6 @@ def _add_current_annotation(fig: go.Figure, val: float, label: str, *,
         annotation_text=label,
         annotation_position="bottom left" if clear_of is not None and val < clear_of
         else "top left",
-        annotation_font_size=10,
         annotation_font_color=_C["current"],
         annotation_bgcolor=_LABEL_BG,
     )
@@ -202,7 +202,8 @@ def _add_reference_line(fig: go.Figure, y: float, label: str, *, dash: str = "da
                         away_from: "float | None" = None, side: str = "right") -> None:
     """A grey line at ``y`` with its label.
 
-    By default the label sits right of the plot, in the margin _apply_style leaves for it.
+    By default the label sits right of the plot, as a tick of a right-hand axis
+    (labels_beside).
     A label too long for a margin goes at the line's left end: with ``away_from`` (the
     current reading, labeled there too), on the far side of the line from it. The reading's
     own label takes the far side from this one (_add_current_annotation's ``clear_of``), so
@@ -216,7 +217,7 @@ def _add_reference_line(fig: go.Figure, y: float, label: str, *, dash: str = "da
     fig.add_hline(
         y=y, line_dash=dash, line_color=_C["ref"], line_width=1,
         annotation_text=label, annotation_position=position,
-        annotation_font_size=10, annotation_font_color="#6B6B6B",
+        annotation_font_color="#6B6B6B",
         annotation_bgcolor=None if position == "right" else _LABEL_BG,
     )
 
@@ -805,7 +806,7 @@ with col:
                 _yr = _tight_yrange(_gdp_base, [current_gdp, 0.0])
                 if _yr:
                     fig_gdp.update_yaxes(range=_yr)
-                st.plotly_chart(fig_gdp, width='stretch')
+                st.plotly_chart(labels_beside(fig_gdp), width='stretch')
                 st.metric("Real GDP Growth (QoQ ann.)", f"{current_gdp:.1f}%")
                 _reading("Real GDP growth", f"{current_gdp:.1f}%", gdp_pctile_w, gdp_scope,
                          gdp_clean.index[-1])
@@ -874,7 +875,7 @@ with col:
                 if _yr:
                     _yr[0] = max(0.0, _yr[0])
                     fig_ur.update_yaxes(range=_yr)
-                st.plotly_chart(fig_ur, width='stretch')
+                st.plotly_chart(labels_beside(fig_ur), width='stretch')
                 st.metric("Unemployment Rate", f"{current_ur:.1f}%")
                 _reading("Unemployment rate", f"{current_ur:.1f}%", ur_pctile_w, ur_scope,
                          ur_clean.index[-1])
@@ -956,7 +957,7 @@ with col:
                 _yr = _tight_yrange(cfnai_data, [current_cfnai, 0.0])
                 if _yr:
                     fig_cfnai.update_yaxes(range=_yr)
-                st.plotly_chart(fig_cfnai, width='stretch')
+                st.plotly_chart(labels_beside(fig_cfnai), width='stretch')
                 st.metric("CFNAIDIFF (PMI Proxy)", f"{sign_cfnai}{current_cfnai:.2f}")
                 _reading("CFNAI diffusion index", f"{sign_cfnai}{current_cfnai:.2f}",
                          cfnai_pctile_w, cfnai_scope, cfnai_diff.dropna().index[-1])
@@ -1035,14 +1036,14 @@ with col:
                 fig_pce.update_layout(
                     showlegend=True,
                     legend=dict(orientation="h", yanchor="bottom", y=1.02,
-                                xanchor="left", x=0, font_size=11),
+                                xanchor="left", x=0),
                 )
                 fig_pce.update_yaxes(title_text="YoY Change (%)")
                 _yr = _tight_yrange(pd.concat([pce_yoy.loc[pce_start:], cpce_yoy.loc[pce_start:]]),
                                     [current_pce, current_cpce, 2.0])
                 if _yr:
                     fig_pce.update_yaxes(range=_yr)
-                st.plotly_chart(fig_pce, width='stretch')
+                st.plotly_chart(labels_beside(fig_pce), width='stretch')
                 _pc1, _pc2 = st.columns(2)
                 _pc1.metric("Headline PCE YoY", f"{current_pce:.1f}%")
                 _pc2.metric("Core PCE YoY", f"{current_cpce:.1f}%")
@@ -1114,7 +1115,7 @@ with col:
                 _yr = _tight_yrange(cpi_data, [current_cpi, 2.0])
                 if _yr:
                     fig_cpi.update_yaxes(range=_yr)
-                st.plotly_chart(fig_cpi, width='stretch')
+                st.plotly_chart(labels_beside(fig_cpi), width='stretch')
                 st.metric("Core CPI YoY", f"{current_cpi:.1f}%")
                 _reading("Core CPI, 12-month", f"{current_cpi:.1f}%", cpi_pctile_w, cpi_scope,
                          cpi_yoy.index[-1])
@@ -1185,7 +1186,7 @@ with col:
                 _yr = _tight_yrange(be_data, [current_be, 2.0])
                 if _yr:
                     fig_be.update_yaxes(range=_yr)
-                st.plotly_chart(fig_be, width='stretch')
+                st.plotly_chart(labels_beside(fig_be), width='stretch')
                 st.metric("10Y Breakeven Inflation", f"{current_be:.2f}%")
                 _reading("10-year breakeven inflation", f"{current_be:.2f}%", be_pctile_w, be_scope,
                          be_clean.index[-1], daily=True)
@@ -1253,7 +1254,7 @@ with col:
                 _yr = _tight_yrange(real10y_data, [current_real10y, 0.0])
                 if _yr:
                     fig_r10.update_yaxes(range=_yr)
-                st.plotly_chart(fig_r10, width='stretch')
+                st.plotly_chart(labels_beside(fig_r10), width='stretch')
                 st.metric("Real 10Y Yield (TIPS)", f"{current_real10y:+.2f}%")
                 _reading("10-year real yield (TIPS)", f"{current_real10y:+.2f}%", real10y_pctile_w,
                          real10y_scope, dfii10_clean.index[-1], daily=True)
@@ -1324,7 +1325,7 @@ with col:
                 _yr = _tight_yrange(yc_data, [current_spread_bps, 0.0])
                 if _yr:
                     fig_yc.update_yaxes(range=_yr)
-                st.plotly_chart(fig_yc, width='stretch')
+                st.plotly_chart(labels_beside(fig_yc), width='stretch')
                 st.metric("10Y − 2Y Spread", f"{sign}{current_spread_bps:.0f} bps")
                 _reading("10-year less 2-year yield", f"{sign}{current_spread_bps:.0f} bps",
                          yc_pctile_w, yc_scope, t10y2y.dropna().index[-1], daily=True)
@@ -1390,7 +1391,7 @@ with col:
                 _yr_spot = _tight_yrange(pd.Series([v for _, v in _yc_pts]), [])
                 if _yr_spot:
                     fig_yc_spot.update_yaxes(range=_yr_spot)
-                st.plotly_chart(fig_yc_spot, width="stretch")
+                st.plotly_chart(labels_beside(fig_yc_spot), width="stretch")
 
                 _metric_pts = [(m, v) for m, v in [("3M", _yc_3m), ("2Y", _yc_2y), ("10Y", _yc_10y)] if v is not None]
                 _mcols = st.columns(len(_metric_pts))
@@ -1475,7 +1476,7 @@ with col:
                 if _yr:
                     _yr[0] = max(0.0, _yr[0])
                     fig_ff.update_yaxes(range=_yr)
-                st.plotly_chart(fig_ff, width='stretch')
+                st.plotly_chart(labels_beside(fig_ff), width='stretch')
                 st.metric("Fed Funds Rate", f"{current_ff:.2f}%")
                 _reading("Fed funds rate", f"{current_ff:.2f}%", ff_pctile_w, ff_scope,
                          dff.dropna().index[-1], daily=True)
@@ -1564,7 +1565,7 @@ with col:
                 if _yr:
                     _yr[0] = max(0.0, _yr[0])
                     fig_rv.update_yaxes(range=_yr)
-                st.plotly_chart(fig_rv, width='stretch')
+                st.plotly_chart(labels_beside(fig_rv), width='stretch')
                 st.metric("Rate Volatility (10Y Realized)", f"{current_rv_bp:.0f} bps")
                 _reading("10-year rate volatility", f"{current_rv_bp:.0f} bps", rv_pctile_w, rv_scope,
                          rate_vol_21.index[-1], daily=True)
@@ -1651,7 +1652,7 @@ with col:
                 if _yr:
                     _yr[0] = max(0.0, _yr[0])
                     fig_ig.update_yaxes(range=_yr)
-                st.plotly_chart(fig_ig, width='stretch')
+                st.plotly_chart(labels_beside(fig_ig), width='stretch')
                 st.metric("IG OAS", f"{current_ig:.0f} bps")
                 _reading("Investment-grade spread", f"{current_ig:.0f} bps", ig_pctile_w,
                          f"since {ig_since}", ig_bps.index[-1], daily=True)
@@ -1711,7 +1712,7 @@ with col:
                 if _yr:
                     _yr[0] = max(0.0, _yr[0])
                     fig_hy.update_yaxes(range=_yr)
-                st.plotly_chart(fig_hy, width='stretch')
+                st.plotly_chart(labels_beside(fig_hy), width='stretch')
                 st.metric("HY OAS", f"{current_hy:.0f} bps")
                 _reading("High-yield spread", f"{current_hy:.0f} bps", hy_pctile_w,
                          f"since {hy_since}", hy_bps.index[-1], daily=True)
@@ -1769,7 +1770,7 @@ with col:
                 if _yr:
                     _yr[0] = max(0.0, _yr[0])
                     fig_ccc.update_yaxes(range=_yr)
-                st.plotly_chart(fig_ccc, width='stretch')
+                st.plotly_chart(labels_beside(fig_ccc), width='stretch')
                 st.metric("CCC OAS", f"{current_ccc:.0f} bps")
                 _reading("CCC spread", f"{current_ccc:.0f} bps", ccc_pctile_w,
                          f"since {ccc_since}", ccc_bps.index[-1], daily=True)
@@ -1814,7 +1815,7 @@ with col:
                     line=dict(color=_C["primary"], width=1.5),
                 ))
                 _add_reference_line(
-                    fig_nfci, 0, "0 = historical average  |  above: tighter  |  below: looser", away_from=current_nfci)
+                    fig_nfci, 0, "0 = average  |  above: tighter  |  below: looser", away_from=current_nfci)
                 _add_current_annotation(
                     fig_nfci, current_nfci,
                     f"Current {current_nfci:+.2f} ({_ordinal(nfci_pctile)} pct, full history)",
@@ -1825,7 +1826,7 @@ with col:
                 _yr = _tight_yrange(nfci_clean, [current_nfci, 0.0])
                 if _yr:
                     fig_nfci.update_yaxes(range=_yr)
-                st.plotly_chart(fig_nfci, width='stretch')
+                st.plotly_chart(labels_beside(fig_nfci), width='stretch')
                 st.metric("NFCI", f"{current_nfci:+.2f}")
                 _reading("Chicago Fed NFCI", f"{current_nfci:+.2f}", nfci_pctile,
                          f"since {nfci_since}", nfci_clean.index[-1], daily=True)
@@ -1929,7 +1930,7 @@ with col:
                                                     cape_median + cape_std, max(1.0, cape_median - cape_std)])
                 if _yr:
                     fig_cape.update_yaxes(range=_yr)
-                st.plotly_chart(fig_cape, width='stretch')
+                st.plotly_chart(labels_beside(fig_cape), width='stretch')
                 st.metric(f"Shiller CAPE ({cape_last_date.strftime('%b %Y')}, {cape_read_short})",
                           f"{cape_val:.1f}×")
                 _reading("Shiller CAPE", f"{cape_val:.1f}×", cape_pctile_w,
@@ -2027,7 +2028,7 @@ with col:
                 _yr_ttm = _tight_yrange(ttm_filtered, [ttm_val, ttm_median])
                 if _yr_ttm:
                     fig_ttm.update_yaxes(range=_yr_ttm)
-                st.plotly_chart(fig_ttm, width='stretch')
+                st.plotly_chart(labels_beside(fig_ttm), width='stretch')
                 st.metric("Trailing P/E (TTM)", f"{ttm_val:.1f}×")
                 _reading("Trailing P/E", f"{ttm_val:.1f}×", ttm_pctile_w,
                          ttm_scope if _ttm_window != "Max" else
@@ -2221,7 +2222,7 @@ with col:
                 _yr = _tight_yrange(_ecy_w, [current_ecy, _ecy_median, 0.0])
                 if _yr:
                     fig_ecy.update_yaxes(range=_yr)
-                st.plotly_chart(fig_ecy, width='stretch')
+                st.plotly_chart(labels_beside(fig_ecy), width='stretch')
                 st.metric("ECY", f"{current_ecy:.2f}%")
                 _reading("Excess CAPE yield", f"{current_ecy:.2f}%", ecy_pctile_w,
                          ecy_scope if ecy_window != "Max" else f"since {ecy_since}",
@@ -2300,7 +2301,7 @@ with col:
                     clear_of=0,
                 )
                 _apply_style(fig_us)
-                fig_us.update_yaxes(title_text="12M return spread (%, US minus Intl)")
+                fig_us.update_yaxes(title_text="US less international (%)")
                 _yr = _tight_yrange(spread_w, [current_spread_pp, 0.0, mean_w])
                 if _yr:
                     fig_us.update_yaxes(range=_yr)
@@ -2309,10 +2310,10 @@ with col:
                     x=0.01, y=0.98,
                     text="Positive = US outperforming international",
                     showarrow=False,
-                    font=dict(size=9, color="#888"),
+                    font=dict(color="#888"),
                     xanchor="left", yanchor="top",
                 )
-                st.plotly_chart(fig_us, width='stretch')
+                st.plotly_chart(labels_beside(fig_us), width='stretch')
                 st.metric(
                     "Trailing 12M return spread (US − International)",
                     f"{spread_sign}{current_spread_pp:.1f}%",
@@ -2376,7 +2377,7 @@ with col:
                 _yr = _tight_yrange(dtwex_data, [current_dtwex])
                 if _yr:
                     fig_dtwex.update_yaxes(range=_yr)
-                st.plotly_chart(fig_dtwex, width='stretch')
+                st.plotly_chart(labels_beside(fig_dtwex), width='stretch')
                 st.metric("Broad USD Index (DTWEXBGS)", f"{current_dtwex:.1f}")
                 _reading("Broad dollar index", f"{current_dtwex:.1f}", dtwex_pctile_w, dtwex_scope,
                          dtwex_clean.index[-1], daily=True)
@@ -2452,9 +2453,8 @@ with col:
                 margin=dict(l=0, r=0, t=8, b=0),
                 paper_bgcolor="white",
                 plot_bgcolor="#FAFAFA",
-                font=dict(color="#333333", size=12),
+                font=dict(color="#333333"),
                 xaxis=dict(title=f"{_sec_win} return (%)", gridcolor="#EBEBEB", zeroline=False),
-                yaxis=dict(tickfont_size=11),
             )
             st.plotly_chart(_sec_fig, width="stretch", config={"displayModeBar": False})
             _left_out = missing_sectors_note(_ranked)
@@ -2531,7 +2531,7 @@ with col:
         fig.update_layout(
             showlegend=True,
             legend=dict(orientation="h", yanchor="bottom", y=1.02,
-                        xanchor="left", x=0, font_size=11),
+                        xanchor="left", x=0),
         )
         fig.update_yaxes(title_text="Trailing 12M relative return (%)")
         _both = pd.concat([frame[ff_col], frame[etf_col]])
@@ -2555,7 +2555,7 @@ with col:
         if fig is None:
             st.info("Factor data unavailable: no overlapping history in this window.")
             return
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(labels_beside(fig), width="stretch")
 
         ff_val,  ff_dt  = _last_valid(full_frame, ff_col)
         etf_val, etf_dt = _last_valid(full_frame, etf_col)
@@ -2692,11 +2692,11 @@ with col:
                         f"Current {_vs_cur:.2f} ({_ordinal(_vs_pct)} pct)",
                     )
                     _apply_style(fig_vs)
-                    fig_vs.update_yaxes(title_text="Value spread: log(B/M value ÷ growth)")
+                    fig_vs.update_yaxes(title_text="Log B/M ratio, value ÷ growth")
                     _yr = _tight_yrange(vspread, [_vs_cur, _vs_median])
                     if _yr:
                         fig_vs.update_yaxes(range=_yr)
-                    st.plotly_chart(fig_vs, width="stretch")
+                    st.plotly_chart(labels_beside(fig_vs), width="stretch")
 
                     st.metric("Value spread (B/M, value vs growth)", f"{_vs_cur:.2f}")
                     _reading("Value spread (book-to-market)", f"{_vs_cur:.2f}", _vs_pct,
