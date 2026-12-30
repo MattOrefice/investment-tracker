@@ -251,8 +251,7 @@ with col:
                     "Each sleeve's share of risk (navy) beside its share of capital (grey), "
                     "sorted by risk share. Where the navy bar exceeds the grey, the sleeve "
                     "contributes more risk than its weight (a risk concentrator); where it "
-                    "falls short, the sleeve diversifies. The table below gives the exact "
-                    "figures."
+                    "falls short, the sleeve diversifies. The table gives the exact figures."
                 )
 
             with _grid_contribution.container(key="endow-panel-risk-contribution-table"):
@@ -399,7 +398,7 @@ with col:
         st.subheader("Scenario Stress Test")
         st.caption(
             "Estimated instantaneous portfolio impact under five factor shocks, "
-            "applying the betas above to duration-translated factor moves."
+            "applying the factor betas to duration-translated factor moves."
         )
 
         with st.expander("How to read this section", expanded=False):
