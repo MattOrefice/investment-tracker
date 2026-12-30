@@ -8,6 +8,7 @@ templated from the live CSV. Every register row must belong to some action group
 does not touch holdings.py, rebalance.py, or page 11.
 """
 import logging
+from contextlib import nullcontext
 import streamlit as st
 
 st.set_page_config(page_title="Asset Location", layout="wide")
@@ -259,6 +260,13 @@ def _summary_line(group: dict, resolved: dict, reg_rows: pd.DataFrame) -> str:
     return " · ".join(parts)
 
 
+def _reasons(group: dict, alone: bool):
+    """Where a card writes its For and Against: in two columns from 2,200px when the card
+    takes both of its grid's columns (app.py's stylesheet), else where it stands."""
+    return (st.container(key=f"endow-columns-location-{group['key']}") if alone
+            else nullcontext())
+
+
 # ── Title ──────────────────────────────────────────────────────────────────────
 col = st.container()
 with col:
@@ -405,29 +413,35 @@ for group in _ordered_groups:
     _card = (deploy_card_text(group, _deploy_tier, resolved)
              if group["key"] == "deploy_roth_cash" else None)
 
-    col = st.container()
-    with col:
-        if _status(group) != _prev_status:
-            _n = _bucket_counts[_status(group)]
-            st.header(_STATUS_LABEL[_status(group)])
-            st.caption(f"{_n} {'decision' if _n == 1 else 'decisions'} · {_BUCKET_BLURB[_status(group)]}")
-            if _status(group) == "act_now":
-                # Actionable dollar weight in one glance — every figure computed from
-                # the register above. Below the floor there is no deploy to weigh, so
-                # the figure is stated as below the floor rather than as an action.
-                if _deploy_tier["tier"] in ("zero", "below_floor"):
-                    # Cents, as the card states it: one balance, one rendering.
-                    _deploy_kpi = (f"Nothing to deploy (idle cash of "
-                                   f"{escape_md(f'${_kpi_idle_roth:,.2f}')} is below the "
-                                   f"{escape_md(_fmt_dollars(_deploy_tier['floor']))} floor)")
-                else:
-                    _deploy_kpi = f"Deploy **{escape_md(_fmt_dollars(_kpi_idle_roth))}**"
-                st.markdown(
-                    f"{_deploy_kpi} · "
-                    f"reposition **{escape_md(_fmt_dollars(_kpi_repositionable))}** "
-                    f"in-shelter (free)"
-                )
-            _prev_status = _status(group)
+    # Each status heading keeps the full width, and its cards sit two to a row under it
+    # from 2,200px, in a grid of its own (app.py's stylesheet).
+    if _status(group) != _prev_status:
+        _n = _bucket_counts[_status(group)]
+        st.header(_STATUS_LABEL[_status(group)])
+        st.caption(f"{_n} {'decision' if _n == 1 else 'decisions'} · {_BUCKET_BLURB[_status(group)]}")
+        if _status(group) == "act_now":
+            # Actionable dollar weight in one glance — every figure computed from
+            # the register above. Below the floor there is no deploy to weigh, so
+            # the figure is stated as below the floor rather than as an action.
+            if _deploy_tier["tier"] in ("zero", "below_floor"):
+                # Cents, as the card states it: one balance, one rendering.
+                _deploy_kpi = (f"Nothing to deploy (idle cash of "
+                               f"{escape_md(f'${_kpi_idle_roth:,.2f}')} is below the "
+                               f"{escape_md(_fmt_dollars(_deploy_tier['floor']))} floor)")
+            else:
+                _deploy_kpi = f"Deploy **{escape_md(_fmt_dollars(_kpi_idle_roth))}**"
+            st.markdown(
+                f"{_deploy_kpi} · "
+                f"reposition **{escape_md(_fmt_dollars(_kpi_repositionable))}** "
+                f"in-shelter (free)"
+            )
+        _prev_status = _status(group)
+        _grid_status = st.container(key=f"endow-grid-location-{_status(group)}")
+        _place = 0
+    _place += 1
+    # The odd last card of a status takes both columns, so its For and Against run in two.
+    _alone = _place == _n and _n % 2 == 1
+    with _grid_status.container(key=f"endow-panel-location-{group['key']}"):
         if _card is not None:
             # The deploy card's head, body and parts all come from its tier
             # (deploy_card_text), so what renders here is what the tests pin.
@@ -441,9 +455,10 @@ for group in _ordered_groups:
                 else:
                     st.markdown("**Deploy the idle Roth cash across your underweight Roth sleeves.**")
             st.caption(escape_md(f"**{_card['status_label']}** — {_card['summary']}"))
-            st.markdown(f"**For.** {_card['body']}")
-            if _card["show_against"]:
-                st.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
+            with _reasons(group, _alone):
+                st.markdown(f"**For.** {_card['body']}")
+                if _card["show_against"]:
+                    st.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
         elif (_gone := card_account_gone(group, positions_df, accounts_df)) is not None:
             # Its text prints a figure from an account the positions file does not hold
             # (a rollover emptied it): the heading and the rows stay, and the text is
@@ -468,8 +483,9 @@ for group in _ordered_groups:
                            f"(commit {_rec['commit']}). Its figures and rates are today's.")
                 if not _rec["holds"]:
                     st.warning(_rec["review"])
-            st.markdown(f"**For.** {render_prose_md(group['pros'], resolved)}")
-            st.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
+            with _reasons(group, _alone):
+                st.markdown(f"**For.** {render_prose_md(group['pros'], resolved)}")
+                st.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
 
         if group["key"] == "deploy_roth_cash":
             if _card["show_buys"]:
