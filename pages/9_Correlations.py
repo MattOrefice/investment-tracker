@@ -9,6 +9,7 @@ st.set_page_config(page_title="Correlations", layout="wide")
 
 from src import asset_evaluation as ae
 from src.asof import as_of_banner, today_et
+from src.charts import labels_beside
 from src.factors import interpret_correlations
 from src.prices import get_prices
 from src.ui_helpers import render_footer, render_page_header
@@ -155,13 +156,13 @@ def _corr_heatmap(corr: pd.DataFrame, title: str) -> go.Figure:
         hovertemplate="<b>%{y}</b> × <b>%{x}</b><br>ρ = %{z:.3f}<extra></extra>",
     ))
     fig.update_layout(
-        title=dict(text=title, font_size=14, x=0),
+        title=dict(text=title, x=0),
         height=460,
-        margin=dict(l=0, r=0, t=36, b=0),
+        margin=dict(l=0, r=0, t=44, b=0),
         paper_bgcolor="white",
         plot_bgcolor="white",
-        xaxis=dict(tickfont_size=11, side="bottom"),
-        yaxis=dict(tickfont_size=11, autorange="reversed"),
+        xaxis=dict(side="bottom", dtick=1),     # every sleeve labeled, a phone's too
+        yaxis=dict(autorange="reversed"),
     )
     return fig
 
@@ -389,14 +390,13 @@ with col:
                     annotation_text=f"Current {current_rho:+.2f}",
                     annotation_position="right",
                     annotation_font_color="#C0392B",
-                    annotation_font_size=11,
                 )
                 fig_pair.update_layout(
                     height=360,
-                    margin=dict(l=0, r=80, t=24, b=0),
+                    margin=dict(l=0, r=0, t=24, b=0),
                     paper_bgcolor="white",
                     plot_bgcolor="#FAFAFA",
-                    font=dict(color="#333333", size=12),
+                    font=dict(color="#333333"),
                     yaxis=dict(
                         range=[-1.05, 1.05],
                         gridcolor="#EBEBEB",
@@ -408,7 +408,7 @@ with col:
                     ),
                     hovermode="x unified",
                 )
-                st.plotly_chart(fig_pair, width="stretch")
+                st.plotly_chart(labels_beside(fig_pair), width="stretch")
 
                 wlabel = {30: "30-day", 60: "60-day", 120: "120-day",
                           252: "252-day"}[window]
@@ -525,19 +525,18 @@ with col:
                 y=current_avg, line_dash="solid", line_color="#C0392B", line_width=1.5,
                 annotation_text=f"Current {current_avg:+.2f}",
                 annotation_position="right", annotation_font_color="#C0392B",
-                annotation_font_size=11,
             )
             fig_avg.update_layout(
-                height=360, margin=dict(l=0, r=80, t=24, b=0),
+                height=360, margin=dict(l=0, r=0, t=24, b=0),
                 paper_bgcolor="white", plot_bgcolor="#FAFAFA",
-                font=dict(color="#333333", size=12),
+                font=dict(color="#333333"),
                 yaxis=dict(range=[-1.05, 1.05], gridcolor="#EBEBEB",
                            title="Avg pairwise correlation (ρ)"),
                 xaxis=dict(range=[x_min, x_max], gridcolor="#EBEBEB"),
                 hovermode="x unified",
-                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, font_size=11),
+                legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
             )
-            st.plotly_chart(fig_avg, width="stretch")
+            st.plotly_chart(labels_beside(fig_avg), width="stretch")
 
             st.caption(
                 f"Mean of all pairwise rolling {wlabel} correlations across the "
@@ -570,16 +569,16 @@ with col:
                     y=0, line_dash="dash", line_color=_COLORS["ref"], line_width=1,
                 )
                 fig_dec.update_layout(
-                    height=300, margin=dict(l=0, r=80, t=24, b=0),
+                    height=300, margin=dict(l=0, r=0, t=24, b=0),
                     paper_bgcolor="white", plot_bgcolor="#FAFAFA",
-                    font=dict(color="#333333", size=12),
+                    font=dict(color="#333333"),
                     yaxis=dict(range=[-1.05, 1.05], gridcolor="#EBEBEB",
                                title="Correlation (ρ)"),
                     xaxis=dict(gridcolor="#EBEBEB"),
                     hovermode="x unified",
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0, font_size=11),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
                 )
-                st.plotly_chart(fig_dec, width="stretch")
+                st.plotly_chart(labels_beside(fig_dec), width="stretch")
                 _n_eq_dec = len([c for c in sleeve_ret.columns if c in ae.equity_sleeve_names()])
                 st.caption(
                     f"Intra-equity ρ = average correlation among the {_n_eq_dec} equity "

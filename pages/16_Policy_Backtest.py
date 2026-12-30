@@ -91,14 +91,14 @@ def _chart(title: str, paths: "dict[str, pd.Series]", span, *, log: bool = False
     else:
         yaxis = dict(ticksuffix="%", zeroline=True, zerolinecolor="#CCCCCC")
     fig.update_layout(
-        title=dict(text=title, x=0, xanchor="left", font=dict(size=15)),
+        title=dict(text=title, x=0, xanchor="left"),
         legend=_LEGEND,
         margin=dict(l=0, r=0, t=50, b=0),
         height=_HEIGHT,
         hovermode="x unified",
         plot_bgcolor="white",
         paper_bgcolor="white",
-        font=dict(family="sans-serif", size=12, color="#333"),
+        font=dict(color="#333"),
         xaxis=dict(gridcolor="#E8E8E8", automargin=True, range=list(span)),
         yaxis=dict(gridcolor="#E8E8E8", automargin=True, **yaxis),
     )
@@ -116,7 +116,7 @@ def _bands(fig: go.Figure, bt: pb.Backtest) -> None:
         x0, x1 = _month_end([peak, trough])
         fig.add_vrect(x0=x0, x1=x1, fillcolor=_BAND, line_width=0, layer="below",
                       annotation_text=", ".join(years), annotation_position="top left",
-                      annotation_font=dict(size=11, color="#555555"))
+                      annotation_font=dict(color="#555555"))
 
 
 def _family(name: str, parent: "str | None") -> str:
@@ -280,7 +280,7 @@ with col:
         # ── Drawdowns ────────────────────────────────────────────────────────────
         st.subheader("Drawdowns")
         falls = {n: pb.drawdowns(bt.returns[n]) * 100 for n in bt.returns.columns}
-        fig = _chart("Drawdown from the previous high, hypothetical", falls, SPAN)
+        fig = _chart("Drawdown from the last high, hypothetical", falls, SPAN)
         _bands(fig, bt)
         deepest = POLICY_STATS.drawdown
         if deepest.depth < 0:
@@ -288,7 +288,7 @@ with col:
                 x=_month_end([deepest.trough])[0], y=deepest.depth * 100,
                 text=f"Policy {pb.pct(deepest.depth)}, {pb.month_name(deepest.trough)}",
                 showarrow=True, arrowhead=0, arrowcolor="#555555", ax=70, ay=0,
-                xanchor="left", font=dict(size=11, color="#333333"),
+                xanchor="left", font=dict(color="#333333"),
                 bgcolor="rgba(255, 255, 255, 0.85)")
         st.plotly_chart(fig, width="stretch", height="stretch")    # as tall as its row
 
@@ -326,7 +326,7 @@ with col:
         st.subheader(f"Rolling {label.title()} Returns")
         if bt.rolling.windows:
             rolling = {n: pb.rolling_annual(bt.returns[n]) * 100 for n in bt.returns.columns}
-            fig = _chart(f"Rolling {label} annualized return, hypothetical", rolling, SPAN)
+            fig = _chart(f"{label} annualized return, hypothetical", rolling, SPAN)
             fig.add_hline(y=0, line_width=1, line_color="#888888")
             _bands(fig, bt)
             st.plotly_chart(fig, width="stretch")
@@ -352,14 +352,14 @@ with col:
         fig.update_layout(
             title=dict(text="Calendar-year returns, hypothetical"
                             "<br><sup>Hatched: a partial year</sup>",
-                       x=0, xanchor="left", font=dict(size=15)),
+                       x=0, xanchor="left"),
             barmode="group",
             legend={**_LEGEND, "y": -0.28},  # below the years, which stand upright on a phone
             margin=dict(l=0, r=0, t=50, b=0),
             height=_HEIGHT,
             plot_bgcolor="white",
             paper_bgcolor="white",
-            font=dict(family="sans-serif", size=12, color="#333"),
+            font=dict(color="#333"),
             xaxis=dict(type="category", tickmode="array", tickvals=[str(y) for y in years],
                        ticktext=[f"{y}<br>partial" if y in partial else str(y) for y in years]),
             yaxis=dict(gridcolor="#E8E8E8", ticksuffix="%", zeroline=True,
@@ -415,14 +415,14 @@ with col:
         fig.update_layout(
             title=dict(text="Sleeve weights, hypothetical"
                             "<br><sup>At each month's start; lines mark rebalances</sup>",
-                       x=0, xanchor="left", font=dict(size=15)),
+                       x=0, xanchor="left"),
             legend=dict(**_LEGEND, traceorder="normal"),
             margin=dict(l=0, r=0, t=60, b=0),
             height=520,
             hovermode="x unified",
             plot_bgcolor="white",
             paper_bgcolor="white",
-            font=dict(family="sans-serif", size=12, color="#333"),
+            font=dict(color="#333"),
             xaxis=dict(gridcolor="#E8E8E8", automargin=True, range=list(SPAN)),
             yaxis=dict(gridcolor="#E8E8E8", ticksuffix="%", range=[0, 100], automargin=True),
         )

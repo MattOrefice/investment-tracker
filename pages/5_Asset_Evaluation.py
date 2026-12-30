@@ -338,7 +338,7 @@ with col:
                         fig_rs.add_hline(
                             y=avg_corr, line_dash="dot", line_color="#9E9E9E", line_width=1,
                             annotation_text=f"Full-sample avg {avg_corr:+.2f}",
-                            annotation_position="top left", annotation_font_size=9,
+                            annotation_position="top left",
                             annotation_font_color="#888",
                         )
                         fig_rs.add_trace(go.Scatter(

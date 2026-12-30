@@ -290,7 +290,6 @@ with col:
         text=[f"{v:.1f}%" for v in saa_chart["percent_weight"]],
         textposition="outside",
         cliponaxis=False,            # the longest bar's label ran off a phone's chart
-        textfont=dict(size=11),
     ))
     fig_saa.add_trace(go.Bar(
         name="Target",
@@ -302,7 +301,7 @@ with col:
         text=[f"{v:.1f}%" for v in saa_chart["target_weight"] * 100],
         textposition="outside",
         cliponaxis=False,
-        textfont=dict(size=11, color=_GRAY_DK),
+        textfont=dict(color=_GRAY_DK),
     ))
     fig_saa.update_layout(
         barmode="group",

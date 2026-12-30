@@ -1105,7 +1105,7 @@ with col:
             hovermode="x unified",
             plot_bgcolor="white",
             paper_bgcolor="white",
-            font=dict(family="sans-serif", size=12, color="#333"),
+            font=dict(color="#333"),
             yaxis=dict(gridcolor="#E8E8E8", zeroline=True, zerolinecolor="#CCCCCC",
                        dtick=10, ticksuffix="%"),
             xaxis=dict(gridcolor="#E8E8E8"),
@@ -1127,7 +1127,7 @@ with col:
                     fig.add_annotation(x=_day, xref="x", y=_at, yref="paper", text=_text,
                                        showarrow=False, xanchor=_side, xshift=4 if _side == "left" else -4,
                                        yanchor="top" if _at > 0.5 else "bottom",
-                                       font=dict(size=10, color="#555555"))
+                                       font=dict(color="#555555"))
         st.plotly_chart(fig, width='stretch', height="stretch")    # as tall as its row
         if _YEARS:
             st.caption(
@@ -1399,7 +1399,7 @@ with col:
                         y=_slv,
                         text=f"{_sign(_val)}{_val:.0f}",
                         showarrow=False,
-                        font=dict(size=10, color="#555"),
+                        font=dict(color="#555"),
                         xanchor="left" if _val >= 0 else "right",
                     )
                 _fig_s1.update_layout(
@@ -1410,7 +1410,7 @@ with col:
                     height=380,
                     plot_bgcolor="white",
                     paper_bgcolor="white",
-                    font=dict(family="sans-serif", size=11, color="#333"),
+                    font=dict(color="#333"),
                     yaxis=dict(autorange="reversed"),
                     xaxis=dict(gridcolor="#E8E8E8", zeroline=True, zerolinecolor="#888"),
                 )
@@ -1487,7 +1487,7 @@ with col:
                 y=sleeve,
                 text=f"{sign}{total:.0f}",
                 showarrow=False,
-                font=dict(size=10, color="#555"),
+                font=dict(color="#555"),
                 xanchor="left",
             )
 
@@ -1501,7 +1501,7 @@ with col:
             height=400,
             plot_bgcolor="white",
             paper_bgcolor="white",
-            font=dict(family="sans-serif", size=11, color="#333"),
+            font=dict(color="#333"),
             yaxis=dict(autorange=True),
             xaxis=dict(gridcolor="#E8E8E8", zeroline=True,
                        zerolinecolor="#888"),
@@ -1711,7 +1711,7 @@ with col:
                     height=60 + 30 * len(_sleeves_ch),
                     plot_bgcolor="white",
                     paper_bgcolor="white",
-                    font=dict(family="sans-serif", size=11, color="#333"),
+                    font=dict(color="#333"),
                     xaxis=dict(gridcolor="#E8E8E8", rangemode="tozero"),
                     yaxis=dict(autorange="reversed"),
                     hovermode="y unified",
