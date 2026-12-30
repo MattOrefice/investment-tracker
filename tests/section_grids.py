@@ -16,13 +16,22 @@ ROOT = Path(__file__).resolve().parent.parent
 GRID, PANEL, LIST, COLUMNS = "endow-grid-", "endow-panel-", "endow-list-", "endow-columns-"
 
 
+def _key_text(value: ast.AST) -> "str | None":
+    """A key as the source writes it: a literal, or an f-string with {} for each value it
+    puts in, so a panel made in a loop reads as "endow-panel-factor-{}"."""
+    if isinstance(value, ast.Constant) and isinstance(value.value, str):
+        return value.value
+    if isinstance(value, ast.JoinedStr):
+        return "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in value.values)
+    return None
+
+
 def _container_key(call: ast.AST) -> "str | None":
-    """The key of `<anything>.container(key="endow-...")`."""
+    """The key of `<anything>.container(key="endow-...")`, or of one keyed by an f-string."""
     if (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
             and call.func.attr == "container"):
-        return next((k.value.value for k in call.keywords if k.arg == "key"
-                     and isinstance(k.value, ast.Constant)
-                     and str(k.value.value).startswith("endow-")), None)
+        return next((text for k in call.keywords if k.arg == "key"
+                     for text in [_key_text(k.value)] if text and text.startswith("endow-")), None)
     return None
 
 
@@ -30,7 +39,9 @@ def source_keys(path: Path) -> "list[tuple[ast.AST, tuple[str, ...]]]":
     """Every node of the page with the endow- containers it is written in, outermost
     first: `with st.container(key=...)`, `with grid.container(key=...)`, and `with name:`
     for a name the page bound to such a container. A container made from a grid's is in
-    that grid."""
+    that grid. A name bound again follows its new value: to another such name, its
+    containers; to anything else, none (a page writes `col = st.container()` after a panel
+    was `col`)."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
     bound: "dict[str, tuple[str, ...]]" = {}
     found = []
@@ -44,10 +55,16 @@ def source_keys(path: Path) -> "list[tuple[ast.AST, tuple[str, ...]]]":
 
     def visit(node, inside):
         found.append((node, inside))
-        if isinstance(node, ast.Assign) and _container_key(node.value):
+        if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Name):
+                if not isinstance(target, ast.Name):
+                    continue
+                if _container_key(node.value):
                     bound[target.id] = made_in(node.value, inside)
+                elif isinstance(node.value, ast.Name) and node.value.id in bound:
+                    bound[target.id] = bound[node.value.id]
+                else:
+                    bound.pop(target.id, None)
         if isinstance(node, ast.With) and len(node.items) == 1:
             context = node.items[0].context_expr
             keys = (made_in(context, inside) if _container_key(context) else

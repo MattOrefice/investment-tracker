@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.section_grids import COLUMNS, GRID, LIST, PANEL, ROOT, source_keys
+from tests.section_grids import COLUMNS, GRID, LIST, PANEL, ROOT, source_keys, stretched_charts
 from tests.stylesheets import rules, stylesheet
 
 RULES = rules(stylesheet("_inject_global_styles"))
@@ -90,3 +90,37 @@ def test_a_panel_is_made_in_a_grid_and_a_grid_holds_only_panels(path: Path):
     written = [ast.unparse(node)[:60] for node, inside in found
                if isinstance(node, ast.Expr) and inside and inside[-1].startswith(GRID)]
     assert not written, (path.name, written)
+
+
+def _page(tmp_path: Path, source: str) -> Path:
+    page = tmp_path / "page.py"
+    page.write_text(source, encoding="utf-8")
+    return page
+
+
+def test_a_panel_keyed_by_an_f_string_is_read(tmp_path):
+    """Factor Profile makes a panel for each sleeve in a loop. Read as literals only, its
+    panels were in no container, and the check above passed on nothing."""
+    page = _page(tmp_path, (
+        'grid = st.container(key="endow-grid-x")\n'
+        "for k in keys:\n"
+        '    with grid.container(key=f"endow-panel-x-{k}"):\n'
+        '        st.plotly_chart(fig, height="stretch")\n'))
+    assert stretched_charts(page) == [("endow-grid-x", "endow-panel-x-{}")]
+
+
+def test_a_name_bound_again_follows_its_new_value(tmp_path):
+    """SAA and Asset Evaluation write `col = st.container()` after a panel was `col`, and
+    Asset Evaluation's sections 8 and 9 are `col = _drawdowns`. Kept bound, every later
+    section read as inside the panel before it."""
+    page = _page(tmp_path, (
+        'grid = st.container(key="endow-grid-y")\n'
+        'col = grid.container(key="endow-panel-y-a")\n'
+        'shared = grid.container(key="endow-panel-y-b")\n'
+        "col = shared\n"
+        "with col:\n"
+        '    st.plotly_chart(b, height="stretch")\n'
+        "col = st.container()\n"
+        "with col:\n"
+        '    st.plotly_chart(c, height="stretch")\n'))
+    assert stretched_charts(page) == [("endow-grid-y", "endow-panel-y-b"), ()]
