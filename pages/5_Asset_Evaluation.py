@@ -309,59 +309,64 @@ with col:
             else:
                 avg_corr = float(per_sleeve.mean())
 
-                # (a) Per-sleeve correlation — the headline
-                st.plotly_chart(correlation_bars(per_sleeve), width="stretch",
-                                config={"displayModeBar": False})
+                # From 2,200px the bars, which grow to the row, sit beside the average,
+                # its reading and the rolling chart (app.py's stylesheet).
+                _grid_screen = st.container(key="endow-grid-evaluation-screen")
+                with _grid_screen.container(key="endow-panel-evaluation-screen-bars"):
+                    # (a) Per-sleeve correlation — the headline
+                    st.plotly_chart(correlation_bars(per_sleeve), width="stretch", height="stretch",
+                                    config={"displayModeBar": False})
 
-                # (b) Average + verdict
-                st.metric("Avg correlation to SAA sleeves", f"{avg_corr:+.2f}")
-                st.markdown(
-                    ae.interpret_candidate_diversification(avg_corr, per_sleeve, cand_ticker)
-                )
+                with _grid_screen.container(key="endow-panel-evaluation-screen-average"):
+                    # (b) Average + verdict
+                    st.metric("Avg correlation to SAA sleeves", f"{avg_corr:+.2f}")
+                    st.markdown(
+                        ae.interpret_candidate_diversification(avg_corr, per_sleeve, cand_ticker)
+                    )
 
-                # (c) Rolling candidate-to-sleeves average over time
-                roll_set = ae.rolling_correlation_to_set(cand_ret, _scr_sleeves, window=60)
-                if not roll_set.empty:
-                    fig_rs = go.Figure()
-                    for _rs, _re in _scr_recessions:
-                        fig_rs.add_vrect(
-                            x0=str(_rs), x1=str(_re),
-                            fillcolor="lightgray", opacity=0.35,
-                            line_width=0, layer="below",
+                    # (c) Rolling candidate-to-sleeves average over time
+                    roll_set = ae.rolling_correlation_to_set(cand_ret, _scr_sleeves, window=60)
+                    if not roll_set.empty:
+                        fig_rs = go.Figure()
+                        for _rs, _re in _scr_recessions:
+                            fig_rs.add_vrect(
+                                x0=str(_rs), x1=str(_re),
+                                fillcolor="lightgray", opacity=0.35,
+                                line_width=0, layer="below",
+                            )
+                        fig_rs.add_hline(y=0, line_dash="dash", line_color="#9E9E9E", line_width=1)
+                        fig_rs.add_hline(
+                            y=avg_corr, line_dash="dot", line_color="#9E9E9E", line_width=1,
+                            annotation_text=f"Full-sample avg {avg_corr:+.2f}",
+                            annotation_position="top left", annotation_font_size=9,
+                            annotation_font_color="#888",
                         )
-                    fig_rs.add_hline(y=0, line_dash="dash", line_color="#9E9E9E", line_width=1)
-                    fig_rs.add_hline(
-                        y=avg_corr, line_dash="dot", line_color="#9E9E9E", line_width=1,
-                        annotation_text=f"Full-sample avg {avg_corr:+.2f}",
-                        annotation_position="top left", annotation_font_size=9,
-                        annotation_font_color="#888",
-                    )
-                    fig_rs.add_trace(go.Scatter(
-                        x=roll_set.index, y=roll_set.values, mode="lines",
-                        name=f"{cand_ticker} 60d avg corr to sleeves",
-                        line=dict(color="#2E4057", width=1.5),
-                    ))
-                    fig_rs.update_layout(
-                        height=280,
-                        margin=dict(l=0, r=0, t=8, b=0),
-                        paper_bgcolor="white",
-                        plot_bgcolor="#FAFAFA",
-                        showlegend=False,
-                        hovermode="x unified",
-                        yaxis=dict(range=[-1.05, 1.05], gridcolor="#EBEBEB",
-                                   title="Avg rolling corr to sleeves (ρ)"),
-                        xaxis=dict(gridcolor="#EBEBEB"),
-                    )
-                    st.plotly_chart(fig_rs, width="stretch", config={"displayModeBar": False})
-                    _rs_cur = float(roll_set.iloc[-1])
-                    st.caption(
-                        f"{cand_ticker}'s average rolling 60-day correlation to the "
-                        f"{len(_scr_sleeves.columns)} SAA "
-                        f"sleeves (recession-shaded). Current ρ ≈ {_rs_cur:+.2f} vs the "
-                        f"full-sample average of {avg_corr:+.2f}. A line that rises in the "
-                        "shaded stress windows means the candidate's diversification weakens "
-                        "when it is most needed."
-                    )
+                        fig_rs.add_trace(go.Scatter(
+                            x=roll_set.index, y=roll_set.values, mode="lines",
+                            name=f"{cand_ticker} 60d avg corr to sleeves",
+                            line=dict(color="#2E4057", width=1.5),
+                        ))
+                        fig_rs.update_layout(
+                            height=280,
+                            margin=dict(l=0, r=0, t=8, b=0),
+                            paper_bgcolor="white",
+                            plot_bgcolor="#FAFAFA",
+                            showlegend=False,
+                            hovermode="x unified",
+                            yaxis=dict(range=[-1.05, 1.05], gridcolor="#EBEBEB",
+                                       title="Avg rolling corr to sleeves (ρ)"),
+                            xaxis=dict(gridcolor="#EBEBEB"),
+                        )
+                        st.plotly_chart(fig_rs, width="stretch", config={"displayModeBar": False})
+                        _rs_cur = float(roll_set.iloc[-1])
+                        st.caption(
+                            f"{cand_ticker}'s average rolling 60-day correlation to the "
+                            f"{len(_scr_sleeves.columns)} SAA "
+                            f"sleeves (recession-shaded). Current ρ ≈ {_rs_cur:+.2f} vs the "
+                            f"full-sample average of {avg_corr:+.2f}. A line that rises in the "
+                            "shaded stress windows means the candidate's diversification weakens "
+                            "when it is most needed."
+                        )
 
                 # (d) Stress-vs-normal: regime-conditional correlation vs SPY (section 9's helper)
                 _spy = _load_spy_returns()
@@ -488,7 +493,11 @@ if not data_ok:
 
 # ── 5a. Univariate statistics ─────────────────────────────────────────────────
 
-col = st.container()
+# From 2,200px the case study's sections sit two to a row (app.py's stylesheet):
+# 1 beside 2, 3 beside 4, 5 beside 6, and 7 beside 8 with 9 under it. 3 and 7
+# grow to their rows. Each section keeps its container, now a panel, and its divider.
+_grid_statistics = st.container(key="endow-grid-evaluation-statistics")
+col = _grid_statistics.container(key="endow-panel-evaluation-univariate")
 with col:
     _section("Univariate Statistics")
 
@@ -528,7 +537,7 @@ with col:
 
 # ── 5b. Full-sample correlation heatmap ───────────────────────────────────────
 
-col = st.container()
+col = _grid_statistics.container(key="endow-panel-evaluation-correlation")
 with col:
     _section("Full-Sample Correlation vs SAA Sleeves")
 
@@ -579,7 +588,8 @@ with col:
 
 # ── 5c. Rolling 60-day BTC-SPY correlation ────────────────────────────────────
 
-col = st.container()
+_grid_correlation = st.container(key="endow-grid-evaluation-correlation")
+col = _grid_correlation.container(key="endow-panel-evaluation-rolling")
 with col:
     _section("Rolling 60-Day Correlation: BTC vs SPY")
 
@@ -621,7 +631,8 @@ with col:
             yaxis=dict(gridcolor="#EBEBEB", range=[-1.05, 1.05]),
             xaxis=dict(gridcolor="#EBEBEB"),
         )
-        st.plotly_chart(fig_roll, width="stretch", config={"displayModeBar": False})
+        st.plotly_chart(fig_roll, width="stretch", height="stretch",    # as tall as its row
+                        config={"displayModeBar": False})
 
         # The two averages, as the PDF states them since #600, and no reading of them
         # (#601): rolling_averages_sentence says what the paragraph said before.
@@ -633,7 +644,7 @@ with col:
 
 # ── 5d. Robustness: weekly correlations ───────────────────────────────────────
 
-col = st.container()
+col = _grid_correlation.container(key="endow-panel-evaluation-weekly")
 with col:
     _section("Robustness: Daily vs Weekly Correlations")
 
@@ -684,7 +695,8 @@ with col:
 
 # ── 5e. MV optimization — unconstrained ───────────────────────────────────────
 
-col = st.container()
+_grid_mean_variance = st.container(key="endow-grid-evaluation-mean-variance")
+col = _grid_mean_variance.container(key="endow-panel-evaluation-unconstrained")
 with col:
     _section("Mean-Variance: Unconstrained Tangency")
 
@@ -748,7 +760,7 @@ with col:
 
 # ── 5f. MV optimization — constrained ────────────────────────────────────────
 
-col = st.container()
+col = _grid_mean_variance.container(key="endow-panel-evaluation-constrained")
 with col:
     _section("Mean-Variance: Constrained Tangency (max 25%)")
 
@@ -820,7 +832,8 @@ with col:
 
 # ── 5g. Marginal Sharpe curve ─────────────────────────────────────────────────
 
-col = st.container()
+_grid_portfolio = st.container(key="endow-grid-evaluation-portfolio")
+col = _grid_portfolio.container(key="endow-panel-evaluation-marginal")
 with col:
     _section("Marginal Sharpe Contribution")
 
@@ -857,7 +870,8 @@ with col:
             "contribution curve at low allocations, so the shape itself is not evidence of "
             "an attractive forward-looking opportunity."
         )
-        st.plotly_chart(fig_msc, width="stretch", config={"displayModeBar": False})
+        st.plotly_chart(fig_msc, width="stretch", height="stretch",     # as tall as its row
+                        config={"displayModeBar": False})
 
         sharpe_0   = float(msc.loc[msc["btc_alloc"] == msc["btc_alloc"].min(), "sharpe"].iloc[0])
         sharpe_max = float(msc["sharpe"].max())
@@ -893,7 +907,9 @@ with col:
 
 # ── 5h. Drawdown sensitivity ──────────────────────────────────────────────────
 
-col = st.container()
+# Sections 8 and 9 share one panel, so 9 sits under 8 beside the curve.
+_drawdowns = _grid_portfolio.container(key="endow-panel-evaluation-drawdowns")
+col = _drawdowns
 with col:
     _section("Drawdown Sensitivity")
 
@@ -962,7 +978,7 @@ with col:
 
 # ── 5i. Regime-conditional correlation ───────────────────────────────────────
 
-col = st.container()
+col = _drawdowns
 with col:
     _section("Regime-Conditional Correlation")
 
@@ -1049,25 +1065,28 @@ with col:
     for_bullets  = "\n".join(f"- {a}" for a in args_for)  if args_for  else "- None identified from available data"
     against_bullets = "\n".join(f"- {a}" for a in args_against)
 
-    st.markdown(f"**Arguments for inclusion:**\n{for_bullets}")
-    st.markdown(f"**Arguments against inclusion:**\n{against_bullets}")
+    # From 2,200px the arguments, the considerations and the conclusion run in two
+    # columns under the heading (app.py's stylesheet).
+    with st.container(key="endow-columns-evaluation-decision"):
+        st.markdown(f"**Arguments for inclusion:**\n{for_bullets}")
+        st.markdown(f"**Arguments against inclusion:**\n{against_bullets}")
 
-    st.markdown(
-        "**Allocator-side considerations:**\n"
-        "- **Liquidity:** BTC is highly liquid on a 24/7 basis, but institutional "
-        "liquidity in regulated ETF wrappers is limited to equity market hours\n"
-        # A "Tax: commodity classification" bullet went (#425): it contradicted the case
-        # against's tax line two bullets up, the IRS treating bitcoin as property
-        # (Notice 2014-21), which stays.
-        # "ETF alternatives simplify ops at the cost of fee drag and tracking risk" went
-        # (#627): it cited nothing.
-        "- **Operational:** custodial complexity\n"
-        "- **Mandate fit:** no explicit SAA mandate; would require a new sleeve "
-        "or an overweight to Real Assets with a sub-allocation"
-    )
+        st.markdown(
+            "**Allocator-side considerations:**\n"
+            "- **Liquidity:** BTC is highly liquid on a 24/7 basis, but institutional "
+            "liquidity in regulated ETF wrappers is limited to equity market hours\n"
+            # A "Tax: commodity classification" bullet went (#425): it contradicted the case
+            # against's tax line two bullets up, the IRS treating bitcoin as property
+            # (Notice 2014-21), which stays.
+            # "ETF alternatives simplify ops at the cost of fee drag and tracking risk" went
+            # (#627): it cited nothing.
+            "- **Operational:** custodial complexity\n"
+            "- **Mandate fit:** no explicit SAA mandate; would require a new sleeve "
+            "or an overweight to Real Assets with a sub-allocation"
+        )
 
-    # The second trigger names the range this page's own curve was read over (#627).
-    st.markdown(f"**Conclusion:**\n\n{ae.conclusion(rolling_corr, ae.curve_top_allocation(msc))}")
+        # The second trigger names the range this page's own curve was read over (#627).
+        st.markdown(f"**Conclusion:**\n\n{ae.conclusion(rolling_corr, ae.curve_top_allocation(msc))}")
 
     st.divider()
 
