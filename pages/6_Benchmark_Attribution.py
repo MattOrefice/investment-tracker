@@ -116,116 +116,122 @@ with col:
 
     _BENCH_FACTORS = ["Bench-RF", "HML", "SMB", "RMW"]
 
-    # ── Regression table ──────────────────────────────────────────────────────
-    table_rows = []
-    p_a = result["p_alpha"]
-    table_rows.append({
-        "Factor":       "Alpha (annualized)",
-        "Loading (β)":  alpha_ci_str(result),
-        "t-stat":       f"{result['t_alpha']:.2f}",
-        "p-value":      fmt_p(p_a),
-        "Significance": sig_marker(p_a),
-    })
-    for f in _BENCH_FACTORS:
-        p = result["p_values"][f]
+    # From 2,200px the regression, its fit and its window sit beside the Interpretation
+    # (app.py's stylesheet). Below that they stack in this order.
+    _grid = st.container(key="endow-grid-benchmark")
+    with _grid.container(key="endow-panel-benchmark-regression"):
+        # ── Regression table ──────────────────────────────────────────────────────
+        table_rows = []
+        p_a = result["p_alpha"]
         table_rows.append({
-            "Factor":       f,
-            "Loading (β)":  f"{result['betas'][f]:.3f}",
-            "t-stat":       f"{result['t_stats'][f]:.2f}",
-            "p-value":      fmt_p(p),
-            "Significance": sig_marker(p),
+            "Factor":       "Alpha (annualized)",
+            "Loading (β)":  alpha_ci_str(result),
+            "t-stat":       f"{result['t_alpha']:.2f}",
+            "p-value":      fmt_p(p_a),
+            "Significance": sig_marker(p_a),
         })
+        for f in _BENCH_FACTORS:
+            p = result["p_values"][f]
+            table_rows.append({
+                "Factor":       f,
+                "Loading (β)":  f"{result['betas'][f]:.3f}",
+                "t-stat":       f"{result['t_stats'][f]:.2f}",
+                "p-value":      fmt_p(p),
+                "Significance": sig_marker(p),
+            })
 
-    _loadings = pd.DataFrame(table_rows).set_index("Factor")
-    st.dataframe(
-        _loadings,
-        height="content",
-        width='stretch',
-        column_config=figures_right(_loadings, loading_column()),
-    )
-    st.caption(
-        SIG_LEGEND + " &nbsp;|&nbsp; "
-        "Standard errors: Newey-West HAC"
-    )
+        _loadings = pd.DataFrame(table_rows).set_index("Factor")
+        st.dataframe(
+            _loadings,
+            height="content",
+            width='stretch',
+            column_config=figures_right(_loadings, loading_column()),
+        )
+        st.caption(
+            SIG_LEGEND + " &nbsp;|&nbsp; "
+            "Standard errors: Newey-West HAC"
+        )
 
-    # ── Fit statistics ────────────────────────────────────────────────────────
-    d_start = date.fromisoformat(result["sample_start"])
-    d_end   = date.fromisoformat(result["sample_end"])
-    window_str = (
-        f"{d_start.strftime('%B')} {d_start.day}, {d_start.year} to "
-        f"{d_end.strftime('%B')} {d_end.day}, {d_end.year}"
-    )
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("R²",           f"{result['r_squared']:.3f}")
-    c2.metric("Adj. R²",      f"{result['adj_r_squared']:.3f}")
-    c3.metric("Observations", f"{result['T']:,}")
-    c4.metric("NW Lags (L)",  str(result["nw_lags"]))
-    st.caption(f"Sample window: {window_str}")
-    # The price date the banner names and the Performance page computes through.
-    _price_date = committed_price_frontier()
-    from src.factors import factor_frontier
-    st.caption(
-        "The regression window ends with the factor data. "
-        f"{data_vintage('Fama-French factor', factor_frontier('us'))} "
-        + (f"Prices through {format_long_date(_price_date)} are shown on the "
-           "Performance page." if _price_date else
-           "The Performance page shows the latest stored prices.")
-    )
+        # ── Fit statistics ────────────────────────────────────────────────────────
+        d_start = date.fromisoformat(result["sample_start"])
+        d_end   = date.fromisoformat(result["sample_end"])
+        window_str = (
+            f"{d_start.strftime('%B')} {d_start.day}, {d_start.year} to "
+            f"{d_end.strftime('%B')} {d_end.day}, {d_end.year}"
+        )
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("R²",           f"{result['r_squared']:.3f}")
+        c2.metric("Adj. R²",      f"{result['adj_r_squared']:.3f}")
+        c3.metric("Observations", f"{result['T']:,}")
+        c4.metric("NW Lags (L)",  str(result["nw_lags"]))
+        st.caption(f"Sample window: {window_str}")
+        # The price date the banner names and the Performance page computes through.
+        _price_date = committed_price_frontier()
+        from src.factors import factor_frontier
+        st.caption(
+            "The regression window ends with the factor data. "
+            f"{data_vintage('Fama-French factor', factor_frontier('us'))} "
+            + (f"Prices through {format_long_date(_price_date)} are shown on the "
+               "Performance page." if _price_date else
+               "The Performance page shows the latest stored prices.")
+        )
 
-    st.divider()
+        st.divider()
 
-    # ── Interpretation ────────────────────────────────────────────────────────
-    # Top-3 Brinson-Fachler selection effects since inception for prose cross-reference.
-    # build_bf_cross_reference is the single source shared with src/reports.py's
-    # PDF path — it reports raw_diff (r_p - r_b), not the weight-scaled selection
-    # effect, so prose reads "AVUV outperformed IWM by 768 bps" correctly.
-    # Left out where the regression reaches into the simulated years: these are measured
-    # from the ledger's holdings, over a shorter span.
-    _bhb_top = None
-    _bf_price_gaps = None
-    _bf_benchmark_gaps = None
-    try:
-        if _years is None:
-            _bf_df = brinson_fachler_period(inception, end_date, account_id=_acct_id)
-            _bhb_top = build_bf_cross_reference(_bf_df) or None
-            _bf_price_gaps = _bf_df.attrs.get("price_gaps")
-            _bf_benchmark_gaps = _bf_df.attrs.get("benchmark_gaps")
-    except Exception:
-        # The regression and its reading stand without it.
-        logging.exception("the Brinson-Fachler cross-reference failed")
+    with _grid.container(key="endow-panel-benchmark-interpretation"):
+        # ── Interpretation ────────────────────────────────────────────────────────
+        # Top-3 Brinson-Fachler selection effects since inception for prose cross-reference.
+        # build_bf_cross_reference is the single source shared with src/reports.py's
+        # PDF path — it reports raw_diff (r_p - r_b), not the weight-scaled selection
+        # effect, so prose reads "AVUV outperformed IWM by 768 bps" correctly.
+        # Left out where the regression reaches into the simulated years: these are measured
+        # from the ledger's holdings, over a shorter span.
+        _bhb_top = None
+        _bf_price_gaps = None
+        _bf_benchmark_gaps = None
+        try:
+            if _years is None:
+                _bf_df = brinson_fachler_period(inception, end_date, account_id=_acct_id)
+                _bhb_top = build_bf_cross_reference(_bf_df) or None
+                _bf_price_gaps = _bf_df.attrs.get("price_gaps")
+                _bf_benchmark_gaps = _bf_df.attrs.get("benchmark_gaps")
+        except Exception:
+            # The regression and its reading stand without it.
+            logging.exception("the Brinson-Fachler cross-reference failed")
 
-    if _bf_price_gaps:
-        st.warning(price_gap_notice(_bf_price_gaps))
-    if _bf_benchmark_gaps:
-        st.warning(benchmark_gap_notice(_bf_benchmark_gaps))
+        if _bf_price_gaps:
+            st.warning(price_gap_notice(_bf_price_gaps))
+        if _bf_benchmark_gaps:
+            st.warning(benchmark_gap_notice(_bf_benchmark_gaps))
 
-    st.subheader("Interpretation")
-    # What the table means, then the alpha's estimate and interval. The report's first
-    # paragraph lists the table's figures again, and the page does not repeat it.
-    st.write(interpret_benchmark_attribution(result))
-    _sentences = build_benchmark_prose(result, bhb_top_selection=_bhb_top)[1:]
-    if _years:
-        # The report's closing note tells two spans apart; here both pages open on one.
-        _sentences[-1] = (
-            "Note: Stage 2 on the Performance page is the whole gap between the portfolio and "
-            "this benchmark. The intercept is what is left of it once the style tilts are taken "
-            "out, so the two differ over the same window.")
-    for sentence in _sentences:
-        st.write(sentence)
+        st.subheader("Interpretation")
+        # What the table means, then the alpha's estimate and interval. The report's first
+        # paragraph lists the table's figures again, and the page does not repeat it.
+        st.write(interpret_benchmark_attribution(result))
+        _sentences = build_benchmark_prose(result, bhb_top_selection=_bhb_top)[1:]
+        if _years:
+            # The report's closing note tells two spans apart; here both pages open on one.
+            _sentences[-1] = (
+                "Note: Stage 2 on the Performance page is the whole gap between the portfolio and "
+                "this benchmark. The intercept is what is left of it once the style tilts are taken "
+                "out, so the two differ over the same window.")
+        for sentence in _sentences:
+            st.write(sentence)
 
-    st.divider()
+        st.divider()
 
     # ── Factor definitions panel ─────────────────────────────────────────────
     with st.container(border=True):
         st.markdown("**Factor Definitions**")
-        st.markdown(
-            "| Factor | Definition |\n"
-            "|--------|------------|\n"
-            "| **Bench-RF** | The custom blended benchmark's return, at the SAA targets, less the risk-free rate |\n"
-            "| **HML** | High Minus Low: value minus growth (Fama-French) |\n"
-            "| **SMB** | Small Minus Big: small-cap minus large-cap returns |\n"
-            "| **RMW** | Robust Minus Weak: high-profitability minus low-profitability |"
-        )
+        # Four columns, each name over its definition: a table of two filled a third of
+        # the box. On a phone they stack.
+        for _column, (_factor, _definition) in zip(st.columns(4), (
+                ("Bench-RF", "The custom blended benchmark's return, at the SAA targets, "
+                             "less the risk-free rate"),
+                ("HML", "High Minus Low: value minus growth (Fama-French)"),
+                ("SMB", "Small Minus Big: small-cap minus large-cap returns"),
+                ("RMW", "Robust Minus Weak: high-profitability minus low-profitability"))):
+            _column.markdown(f"**{_factor}**  \n{_definition}")
         st.caption(
             "The regression isolates style tilts beyond the SAA policy benchmark's own. The "
             "Brinson-Fachler split into allocation and selection is on the Performance page."

@@ -2417,7 +2417,7 @@ def interpret_benchmark_attribution(result: dict) -> str:
         style_sentence = (
             "Residual style tilts beyond the SAA benchmark: "
             + "; ".join(style_parts) + ". "
-            "The regression table above gives the loadings and their significance."
+            "The regression table gives the loadings and their significance."
         )
     else:
         style_sentence = (

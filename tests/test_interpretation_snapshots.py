@@ -293,7 +293,7 @@ class TestBenchmarkAttributionSnapshot:
             "fully invested passive/semi-passive implementation. "
             "Residual style tilts beyond the SAA benchmark: "
             "RMW: positive profitability tilt (SPHQ, AVUV). "
-            "The regression table above gives the loadings and their significance. "
+            "The regression table gives the loadings and their significance. "
             "The active return intercept is not statistically significant at the current "
             "sample length: the portfolio's return is consistent with its SAA benchmark "
             "exposure and residual style tilts alone."
