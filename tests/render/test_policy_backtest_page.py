@@ -519,7 +519,7 @@ def test_the_growth_chart_ticks_only_at_five_values(page):
 
 def test_the_drawdown_chart_marks_the_policy_s_trough(page):
     bt = page.bt
-    chart = _chart(page.at, "Drawdown from")
+    chart = _chart(page.at, "Drawdown from the last high, hypothetical")
     dd = bt.statistics[pb.POLICY].drawdown
     notes = [a for a in chart["layout"]["annotations"] if a["text"].startswith("Policy ")]
     assert len(notes) == 1

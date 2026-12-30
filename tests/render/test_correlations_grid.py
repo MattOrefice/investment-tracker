@@ -74,3 +74,34 @@ def test_the_other_views_keep_the_full_width(frozen_book_module, view):
 
 def test_the_heatmap_grows_to_its_row():
     assert stretched_charts(PAGE) == [(f"{G}heatmap", f"{P}heatmap")]
+
+
+def test_the_heatmap_labels_every_sleeve_and_has_room_for_its_title(page):
+    """dtick=1: on a phone plotly's own steps labelled every other sleeve. The title, at
+    the page's type size, takes a top margin of 44."""
+    import json
+    heatmaps = [json.loads(c.proto.spec) for c in page.get("plotly_chart")
+                if any(t.get("type") == "heatmap" for t in json.loads(c.proto.spec)["data"])]
+    assert len(heatmaps) == 1
+    layout, sleeves = heatmaps[0]["layout"], heatmaps[0]["data"][0]["x"]
+    assert layout["xaxis"]["dtick"] == 1 and len(sleeves) >= 10, "premise: a dozen sleeves"
+    assert layout["margin"]["t"] == 44
+
+
+@pytest.mark.parametrize("view", ["Pair time-series", "Average over time"])
+def test_the_line_views_label_their_line_on_a_right_hand_axis(frozen_book_module, view):
+    """A label at a plot's right edge sat in a margin of 80 pixels, which the page's type
+    outgrew on a big monitor; it is a tick of a right-hand axis that makes its own room
+    (charts.labels_beside)."""
+    import json
+    layouts = [json.loads(c.proto.spec)["layout"] for c in _render(view).get("plotly_chart")]
+    beside = [lay for lay in layouts if lay.get("yaxis2", {}).get("ticktext")]
+    assert len(beside) == 1, "premise: the view's line chart labels its reference line"
+    for lay in layouts:
+        assert lay["margin"]["r"] == 0
+        assert not [a for a in lay.get("annotations", []) if a.get("xref") == "x domain"
+                    and a.get("x") == 1 and a.get("xanchor") == "left"]
+    axis = beside[0]["yaxis2"]
+    assert (axis["overlaying"], axis["side"], axis["matches"], axis["automargin"]) == (
+        "y", "right", "y", True)
+

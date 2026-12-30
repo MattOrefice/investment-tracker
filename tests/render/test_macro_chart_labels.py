@@ -165,3 +165,25 @@ def test_an_excess_cape_yield_just_under_zero_clears_the_zero_lines_label(tmp_pa
     now, ref = pairs["0 = bonds match equities"]
     assert now["text"].startswith("Current -0.05%") and now["y"] < ref["y"] == 0
     _assert_apart(pairs)
+
+
+def test_the_two_axis_titles_that_ran_past_the_chart_read_short(macro_page):
+    """At 3,408px, in the page's type, two y-axis titles ran past the top of their charts
+    (December 2026): the US less international spread's and the value spread's."""
+    at, _ = macro_page
+    titles = set()
+    for chart in at.get("plotly_chart"):
+        title = json.loads(chart.proto.spec)["layout"].get("yaxis", {}).get("title", {})
+        titles.add(title.get("text") if isinstance(title, dict) else title)
+    assert {"US less international (%)", "Log B/M ratio, value ÷ growth"} <= titles
+    assert not titles & {"12M return spread (%, US minus Intl)",
+                         "Value spread: log(B/M value ÷ growth)"}
+
+
+def test_no_chart_keeps_a_right_margin_counted_in_pixels(macro_page):
+    """_apply_style summed a right margin for its labels; the labels make their own room."""
+    at, _ = macro_page
+    margins = [json.loads(c.proto.spec)["layout"].get("margin", {}).get("r")
+               for c in at.get("plotly_chart")]
+    assert len(margins) >= 20 and set(margins) == {0}, margins
+
