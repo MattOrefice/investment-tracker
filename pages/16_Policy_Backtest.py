@@ -203,251 +203,265 @@ with col:
     tiles[3].metric("Maximum drawdown", pb.pct(POLICY_STATS.drawdown.depth))
     tiles[4].metric(f"\\${pb.GROWTH_OF:,} became", pb.money(POLICY_STATS.ending_value))
 
-    # ── Return and risk ──────────────────────────────────────────────────────
-    st.subheader("Return and Risk")
-    rows = []
-    for name, s in bt.statistics.items():
-        rows.append({
-            "Series": _SERIES_LABEL[name],
-            "Annualized return": pb.pct(s.annual_return),
-            # With no volatility (#672): a dash and the engine's reason, in both cells.
-            "Volatility": (f"— ({s.no_volatility})" if s.no_volatility
-                           else pb.pct(s.annual_volatility)),
-            "Sharpe ratio": (f"— ({s.no_volatility})" if s.no_volatility
-                             else f"{s.sharpe:.2f}"),
-            "Deepest drawdown": _fall_cell(s.drawdown, LAST),
-            "Worst month": (f"{pb.pct(s.worst_month.value, signed=True)} "
-                            f"({pb.month_name(s.worst_month.month)})"),
-            "Positive months": (f"{pb.pct(s.positive_share)} "
-                                f"({round(s.positive_share * N)} of {N})"),
-            "Ending value": pb.money(s.ending_value),
-        })
-    # The short tables are static, so every column shows and long cells wrap.
-    st.table(pd.DataFrame(rows).set_index("Series"))
-    st.caption(
-        f"Each series' hypothetical figures, {WINDOW}, {pb.count(N, 'month')}. Volatility is "
-        "the sample standard deviation of the monthly returns × √12. The Sharpe ratio is "
-        f"measured against {spec['bill']['name']} (FRED {spec['bill']['series']}). A "
-        "drawdown runs from a month-end high to the lowest month-end before the high is "
-        "regained, and is recovered at the first month-end back at that high. A positive "
-        f"month returned above 0%. Ending value is what \\${pb.GROWTH_OF:,} placed at the "
-        f"end of {pb.month_name(BASE)} became."
-    )
-
-    # ── Against each comparison ──────────────────────────────────────────────
-    st.subheader("Against Each Comparison")
-
-    def _ratio(x, as_pct: bool = False) -> str:
-        if x is None:
-            return "—"
-        return pb.pct(x) if as_pct else f"{x:.2f}"
-
-    st.table(pd.DataFrame([{
-        "Comparison": _SERIES_LABEL[name],
-        "Active return": pb.pct(c.active_return, signed=True),
-        "Beta": _ratio(c.beta),
-        "Correlation": _ratio(c.correlation),
-        "Up-capture": _ratio(c.up_capture, as_pct=True),
-        "Down-capture": _ratio(c.down_capture, as_pct=True),
-        "Tracking error": _ratio(c.tracking_error, as_pct=True),
-    } for name, c in bt.comparisons.items()]).set_index("Comparison"))
-    st.caption(
-        f"The policy's hypothetical monthly returns beside each comparison's, {WINDOW}. "
-        "Active return is the policy's annualized return minus the comparison's. Up- and "
-        "down-capture are defined, with Morningstar's source, in the method note below. "
-        "A dash marks a figure the months cannot give."
-    )
-    st.markdown(escape_md(pb.summary_read(bt)))
-
-    # ── Growth ───────────────────────────────────────────────────────────────
-    st.subheader("Growth")
-    growth = {n: pb.wealth(bt.returns[n]) * pb.GROWTH_OF for n in bt.returns.columns}
-    fig = _chart(f"Growth of ${pb.GROWTH_OF:,}, hypothetical (log scale)", growth, SPAN,
-                 log=True, money=True)
-    _bands(fig, bt)
-    st.plotly_chart(fig, width="stretch")
-    st.markdown(escape_md(pb.growth_read(bt)))
-
-    # ── Drawdowns ────────────────────────────────────────────────────────────
-    st.subheader("Drawdowns")
-    falls = {n: pb.drawdowns(bt.returns[n]) * 100 for n in bt.returns.columns}
-    fig = _chart("Drawdown from the previous high, hypothetical", falls, SPAN)
-    _bands(fig, bt)
-    deepest = POLICY_STATS.drawdown
-    if deepest.depth < 0:
-        fig.add_annotation(
-            x=_month_end([deepest.trough])[0], y=deepest.depth * 100,
-            text=f"Policy {pb.pct(deepest.depth)}, {pb.month_name(deepest.trough)}",
-            showarrow=True, arrowhead=0, arrowcolor="#555555", ax=70, ay=0,
-            xanchor="left", font=dict(size=11, color="#333333"),
-            bgcolor="rgba(255, 255, 255, 0.85)")
-    st.plotly_chart(fig, width="stretch")
-
-    years = list(POLICY_STATS.episodes)
-    if years:
+    # From 2,200px pairs of sections sit on one row (app.py's stylesheet), and the four
+    # charts of the history two by two: growth beside the rolling returns, the
+    # drawdowns beside the calendar years. Below that the page keeps this order.
+    _grid_summary = st.container(key="endow-grid-backtest-summary")
+    with _grid_summary.container(key="endow-panel-backtest-return-and-risk"):
+        # ── Return and risk ──────────────────────────────────────────────────────
+        st.subheader("Return and Risk")
         rows = []
-        for y in years:
-            for name in bt.returns.columns:
-                e = bt.statistics[name].episodes[y]
-                rows.append({
-                    "Episode": str(y),
-                    "Series": _SERIES_LABEL[name],
-                    "Fall": pb.pct(e.depth) if e else "No fall reaches into it",
-                    "Peak": pb.month_name(e.peak) if e else "—",
-                    "Trough": pb.month_name(e.trough) if e else "—",
-                    "Months to trough": str(e.months_to_trough) if e else "—",
-                    "Recovered": ("—" if e is None else pb.month_name(e.recovered)
-                                  if e.recovered else f"Not by {pb.month_name(LAST)}"),
-                })
-        episodes = pd.DataFrame(rows).set_index("Episode")
-        st.dataframe(episodes, width="stretch", height="content",
-                     column_config=figures_right(episodes))
+        for name, s in bt.statistics.items():
+            rows.append({
+                "Series": _SERIES_LABEL[name],
+                "Annualized return": pb.pct(s.annual_return),
+                # With no volatility (#672): a dash and the engine's reason, in both cells.
+                "Volatility": (f"— ({s.no_volatility})" if s.no_volatility
+                               else pb.pct(s.annual_volatility)),
+                "Sharpe ratio": (f"— ({s.no_volatility})" if s.no_volatility
+                                 else f"{s.sharpe:.2f}"),
+                "Deepest drawdown": _fall_cell(s.drawdown, LAST),
+                "Worst month": (f"{pb.pct(s.worst_month.value, signed=True)} "
+                                f"({pb.month_name(s.worst_month.month)})"),
+                "Positive months": (f"{pb.pct(s.positive_share)} "
+                                    f"({round(s.positive_share * N)} of {N})"),
+                "Ending value": pb.money(s.ending_value),
+            })
+        # The short tables are static, so every column shows and long cells wrap.
+        st.table(pd.DataFrame(rows).set_index("Series"))
         st.caption(
-            f"Each series' deepest hypothetical fall reaching into {and_list([str(y) for y in years])}: "
-            "from a month-end high (the peak) to the lowest month-end before that high is "
-            "regained (the trough), and the first month-end back at it (recovered). A fall "
-            "reaches into a year when a month of that year lies between its peak and its "
-            "trough, both included. The shaded bands are the policy's."
+            f"Each series' hypothetical figures, {WINDOW}, {pb.count(N, 'month')}. Volatility is "
+            "the sample standard deviation of the monthly returns × √12. The Sharpe ratio is "
+            f"measured against {spec['bill']['name']} (FRED {spec['bill']['series']}). A "
+            "drawdown runs from a month-end high to the lowest month-end before the high is "
+            "regained, and is recovered at the first month-end back at that high. A positive "
+            f"month returned above 0%. Ending value is what \\${pb.GROWTH_OF:,} placed at the "
+            f"end of {pb.month_name(BASE)} became."
         )
-    st.markdown(escape_md(pb.drawdown_read(bt)))
 
-    # ── Rolling returns ──────────────────────────────────────────────────────
-    label = pb.rolling_label()
-    st.subheader(f"Rolling {label.title()} Returns")
-    if bt.rolling.windows:
-        rolling = {n: pb.rolling_annual(bt.returns[n]) * 100 for n in bt.returns.columns}
-        fig = _chart(f"Rolling {label} annualized return, hypothetical", rolling, SPAN)
-        fig.add_hline(y=0, line_width=1, line_color="#888888")
+    with _grid_summary.container(key="endow-panel-backtest-comparisons"):
+        # ── Against each comparison ──────────────────────────────────────────────
+        st.subheader("Against Each Comparison")
+
+        def _ratio(x, as_pct: bool = False) -> str:
+            if x is None:
+                return "—"
+            return pb.pct(x) if as_pct else f"{x:.2f}"
+
+        st.table(pd.DataFrame([{
+            "Comparison": _SERIES_LABEL[name],
+            "Active return": pb.pct(c.active_return, signed=True),
+            "Beta": _ratio(c.beta),
+            "Correlation": _ratio(c.correlation),
+            "Up-capture": _ratio(c.up_capture, as_pct=True),
+            "Down-capture": _ratio(c.down_capture, as_pct=True),
+            "Tracking error": _ratio(c.tracking_error, as_pct=True),
+        } for name, c in bt.comparisons.items()]).set_index("Comparison"))
+        st.caption(
+            f"The policy's hypothetical monthly returns beside each comparison's, {WINDOW}. "
+            "Active return is the policy's annualized return minus the comparison's. Up- and "
+            "down-capture are defined, with Morningstar's source, in the method note below. "
+            "A dash marks a figure the months cannot give."
+        )
+        st.markdown(escape_md(pb.summary_read(bt)))
+
+    _grid_history = st.container(key="endow-grid-backtest-history")
+    with _grid_history.container(key="endow-panel-backtest-growth"):
+        # ── Growth ───────────────────────────────────────────────────────────────
+        st.subheader("Growth")
+        growth = {n: pb.wealth(bt.returns[n]) * pb.GROWTH_OF for n in bt.returns.columns}
+        fig = _chart(f"Growth of ${pb.GROWTH_OF:,}, hypothetical (log scale)", growth, SPAN,
+                     log=True, money=True)
         _bands(fig, bt)
         st.plotly_chart(fig, width="stretch")
-    st.markdown(escape_md(pb.rolling_read(bt)))
+        st.markdown(escape_md(pb.growth_read(bt)))
 
-    # ── Calendar years ───────────────────────────────────────────────────────
-    st.subheader("Calendar Years")
-    years = list(POLICY_STATS.calendar_years)
-    partial = set(POLICY_STATS.partial_years)
-    fig = go.Figure()
-    for name in bt.returns.columns:
-        fig.add_trace(go.Bar(
-            x=[str(y) for y in years],
-            y=[bt.statistics[name].calendar_years[y] * 100 for y in years],
-            name=_SERIES_LABEL[name],
-            marker=dict(color=_LINES[name]["color"],
-                        pattern=dict(shape=["/" if y in partial else "" for y in years],
-                                     fillmode="overlay", fgcolor="white", solidity=0.35)),
-            hovertemplate=(f"<b>{_SERIES_LABEL[name]}</b><br>%{{x}}<br>%{{y:+.2f}}%"
-                           "<extra></extra>"),
-        ))
-    fig.update_layout(
-        title=dict(text="Calendar-year returns, hypothetical"
-                        "<br><sup>Hatched: a partial year</sup>",
-                   x=0, xanchor="left", font=dict(size=15)),
-        barmode="group",
-        legend={**_LEGEND, "y": -0.28},  # below the years, which stand upright on a phone
-        margin=dict(l=0, r=0, t=50, b=0),
-        height=_HEIGHT,
-        plot_bgcolor="white",
-        paper_bgcolor="white",
-        font=dict(family="sans-serif", size=12, color="#333"),
-        xaxis=dict(type="category", tickmode="array", tickvals=[str(y) for y in years],
-                   ticktext=[f"{y}<br>partial" if y in partial else str(y) for y in years]),
-        yaxis=dict(gridcolor="#E8E8E8", ticksuffix="%", zeroline=True,
-                   zerolinecolor="#888888", automargin=True),
-    )
-    st.plotly_chart(fig, width="stretch")
+    with _grid_history.container(key="endow-panel-backtest-drawdowns"):
+        # ── Drawdowns ────────────────────────────────────────────────────────────
+        st.subheader("Drawdowns")
+        falls = {n: pb.drawdowns(bt.returns[n]) * 100 for n in bt.returns.columns}
+        fig = _chart("Drawdown from the previous high, hypothetical", falls, SPAN)
+        _bands(fig, bt)
+        deepest = POLICY_STATS.drawdown
+        if deepest.depth < 0:
+            fig.add_annotation(
+                x=_month_end([deepest.trough])[0], y=deepest.depth * 100,
+                text=f"Policy {pb.pct(deepest.depth)}, {pb.month_name(deepest.trough)}",
+                showarrow=True, arrowhead=0, arrowcolor="#555555", ax=70, ay=0,
+                xanchor="left", font=dict(size=11, color="#333333"),
+                bgcolor="rgba(255, 255, 255, 0.85)")
+        st.plotly_chart(fig, width="stretch", height="stretch")    # as tall as its row
 
-    table = []
-    for y in years:
-        mine = bt.statistics[pb.POLICY].calendar_years[y]
-        row = {"Year": pb.year_label(y, bt)}
-        row.update({_COLUMN[n]: pb.pct(bt.statistics[n].calendar_years[y], signed=True)
-                    for n in bt.returns.columns})
-        row.update({f"Policy − {_SHORT[n]}":
-                    f"{(mine - bt.statistics[n].calendar_years[y]) * 100:+.2f} pp"
-                    for n in bt.comparisons})
-        table.append(row)
-    # The Year column fits its longest label, about 6.5 pixels a character.
-    labels = [r["Year"] for r in table]
-    by_year = pd.DataFrame(table).set_index("Year")
-    st.dataframe(by_year, width="stretch", height="content",
-                 column_config=figures_right(by_year, {"_index": st.column_config.Column(
-                     "Year", width=round(6.5 * max(map(len, labels))) + 24)}))
-    st.caption(
-        "Each calendar year's hypothetical return: the months the backtest holds in it, "
-        f"compounded. The {naive_60_40_label()} is {naive_60_40_legs()}. The last two "
-        "columns are the policy's return minus each comparison's, in percentage points. A "
-        "partial year names its months."
-    )
-    st.markdown(escape_md(pb.calendar_read(bt)))
+        years = list(POLICY_STATS.episodes)
+        if years:
+            rows = []
+            for y in years:
+                for name in bt.returns.columns:
+                    e = bt.statistics[name].episodes[y]
+                    rows.append({
+                        "Episode": str(y),
+                        "Series": _SERIES_LABEL[name],
+                        "Fall": pb.pct(e.depth) if e else "No fall reaches into it",
+                        "Peak": pb.month_name(e.peak) if e else "—",
+                        "Trough": pb.month_name(e.trough) if e else "—",
+                        "Months to trough": str(e.months_to_trough) if e else "—",
+                        "Recovered": ("—" if e is None else pb.month_name(e.recovered)
+                                      if e.recovered else f"Not by {pb.month_name(LAST)}"),
+                    })
+            episodes = pd.DataFrame(rows).set_index("Episode")
+            st.dataframe(episodes, width="stretch", height="content",
+                         column_config=figures_right(episodes))
+            st.caption(
+                f"Each series' deepest hypothetical fall reaching into {and_list([str(y) for y in years])}: "
+                "from a month-end high (the peak) to the lowest month-end before that high is "
+                "regained (the trough), and the first month-end back at it (recovered). A fall "
+                "reaches into a year when a month of that year lies between its peak and its "
+                "trough, both included. The shaded bands are the policy's."
+            )
+        st.markdown(escape_md(pb.drawdown_read(bt)))
 
-    # ── Sleeve weights over time ─────────────────────────────────────────────
-    st.subheader("Sleeve Weights Over Time")
-    starts = bt.simulation.start_weights
-    weights = pd.DataFrame({s.name: starts[[f"{s.name}/{f}" for f, _w in s.mix]].sum(axis=1)
-                            for s in bt.sleeves})
-    # Each month's start is the month-end before it.
-    starts_at = (pd.PeriodIndex(list(weights.index), freq="M") - 1).to_timestamp(
-        how="end").normalize()
-    colors = _sleeve_colors(bt)
-    fig = go.Figure()
-    for s in bt.sleeves:
-        fig.add_trace(go.Scatter(
-            x=starts_at, y=weights[s.name] * 100, name=s.name, stackgroup="weights", mode="lines",
-            line=dict(width=0.5, color="white"), fillcolor=colors[s.name],
-            hovertemplate=f"<b>{s.name}</b><br>%{{x|%B %Y}}<br>%{{y:.1f}}%<extra></extra>",
-        ))
-    for r in bt.simulation.rebalances:
-        fig.add_vline(x=_month_end([r.month])[0], line_width=1, line_color="#333333",
-                      opacity=0.55)
-    fig.update_layout(
-        title=dict(text="Sleeve weights, hypothetical"
-                        "<br><sup>At each month's start; lines mark rebalances</sup>",
-                   x=0, xanchor="left", font=dict(size=15)),
-        legend=dict(**_LEGEND, traceorder="normal"),
-        margin=dict(l=0, r=0, t=60, b=0),
-        height=520,
-        hovermode="x unified",
-        plot_bgcolor="white",
-        paper_bgcolor="white",
-        font=dict(family="sans-serif", size=12, color="#333"),
-        xaxis=dict(gridcolor="#E8E8E8", automargin=True, range=list(SPAN)),
-        yaxis=dict(gridcolor="#E8E8E8", ticksuffix="%", range=[0, 100], automargin=True),
-    )
-    st.plotly_chart(fig, width="stretch")
+    with _grid_history.container(key="endow-panel-backtest-rolling"):
+        # ── Rolling returns ──────────────────────────────────────────────────────
+        label = pb.rolling_label()
+        st.subheader(f"Rolling {label.title()} Returns")
+        if bt.rolling.windows:
+            rolling = {n: pb.rolling_annual(bt.returns[n]) * 100 for n in bt.returns.columns}
+            fig = _chart(f"Rolling {label} annualized return, hypothetical", rolling, SPAN)
+            fig.add_hline(y=0, line_width=1, line_color="#888888")
+            _bands(fig, bt)
+            st.plotly_chart(fig, width="stretch")
+        st.markdown(escape_md(pb.rolling_read(bt)))
 
-    if bt.simulation.rebalances:
-        resets = pd.DataFrame([
-            {"Month-end check": pb.month_name(r.month),
-             "Sleeves outside their bands": ", ".join(r.triggers),
-             "Turnover": pb.pct(r.turnover)}
-            for r in bt.simulation.rebalances]).set_index("Month-end check")
-        st.dataframe(resets, width="stretch", height="content",
-                     column_config=figures_right(resets))
-        st.caption(
-            "Each hypothetical rebalance: the month-end check that found a sleeve outside "
-            "its band, the sleeves outside, and the turnover, half the sum of each sleeve's "
-            "distance from its target just before the reset."
+    with _grid_history.container(key="endow-panel-backtest-calendar"):
+        # ── Calendar years ───────────────────────────────────────────────────────
+        st.subheader("Calendar Years")
+        years = list(POLICY_STATS.calendar_years)
+        partial = set(POLICY_STATS.partial_years)
+        fig = go.Figure()
+        for name in bt.returns.columns:
+            fig.add_trace(go.Bar(
+                x=[str(y) for y in years],
+                y=[bt.statistics[name].calendar_years[y] * 100 for y in years],
+                name=_SERIES_LABEL[name],
+                marker=dict(color=_LINES[name]["color"],
+                            pattern=dict(shape=["/" if y in partial else "" for y in years],
+                                         fillmode="overlay", fgcolor="white", solidity=0.35)),
+                hovertemplate=(f"<b>{_SERIES_LABEL[name]}</b><br>%{{x}}<br>%{{y:+.2f}}%"
+                               "<extra></extra>"),
+            ))
+        fig.update_layout(
+            title=dict(text="Calendar-year returns, hypothetical"
+                            "<br><sup>Hatched: a partial year</sup>",
+                       x=0, xanchor="left", font=dict(size=15)),
+            barmode="group",
+            legend={**_LEGEND, "y": -0.28},  # below the years, which stand upright on a phone
+            margin=dict(l=0, r=0, t=50, b=0),
+            height=_HEIGHT,
+            plot_bgcolor="white",
+            paper_bgcolor="white",
+            font=dict(family="sans-serif", size=12, color="#333"),
+            xaxis=dict(type="category", tickmode="array", tickvals=[str(y) for y in years],
+                       ticktext=[f"{y}<br>partial" if y in partial else str(y) for y in years]),
+            yaxis=dict(gridcolor="#E8E8E8", ticksuffix="%", zeroline=True,
+                       zerolinecolor="#888888", automargin=True),
         )
-    st.markdown(escape_md(pb.rebalance_read(bt)))
+        st.plotly_chart(fig, width="stretch")
 
-    # ── Sleeves on their own ─────────────────────────────────────────────────
-    st.subheader("Sleeves on Their Own")
-    st.table(pd.DataFrame([{
-        "Sleeve": name,
-        "Annualized return": pb.pct(s.annual_return),
-        "Volatility": (f"— ({s.no_volatility})" if s.no_volatility
-                       else pb.pct(s.annual_volatility)),
-        "Deepest drawdown": _fall_cell(s.drawdown, LAST),
-        f"Correlation with {pb.SP500}": _ratio(s.correlation),
-    } for name, s in bt.sleeve_statistics.items()]).set_index("Sleeve"))
-    two_funds = any(len(s.mix) > 1 for s in bt.sleeves)
-    st.caption(
-        f"Each sleeve's hypothetical monthly returns as the backtest held it, {WINDOW}: its "
-        "fund, with the series the table below names standing in before it"
-        + (", and a sleeve of two funds as they drifted between rebalances" if two_funds
-           else "")
-        + f". Correlation is with the {pb.SP500}'s monthly returns over the same months."
-    )
+        table = []
+        for y in years:
+            mine = bt.statistics[pb.POLICY].calendar_years[y]
+            row = {"Year": pb.year_label(y, bt)}
+            row.update({_COLUMN[n]: pb.pct(bt.statistics[n].calendar_years[y], signed=True)
+                        for n in bt.returns.columns})
+            row.update({f"Policy − {_SHORT[n]}":
+                        f"{(mine - bt.statistics[n].calendar_years[y]) * 100:+.2f} pp"
+                        for n in bt.comparisons})
+            table.append(row)
+        # The Year column fits its longest label, about 6.5 pixels a character.
+        labels = [r["Year"] for r in table]
+        by_year = pd.DataFrame(table).set_index("Year")
+        st.dataframe(by_year, width="stretch", height="content",
+                     column_config=figures_right(by_year, {"_index": st.column_config.Column(
+                         "Year", width=round(6.5 * max(map(len, labels))) + 24)}))
+        st.caption(
+            "Each calendar year's hypothetical return: the months the backtest holds in it, "
+            f"compounded. The {naive_60_40_label()} is {naive_60_40_legs()}. The last two "
+            "columns are the policy's return minus each comparison's, in percentage points. A "
+            "partial year names its months."
+        )
+        st.markdown(escape_md(pb.calendar_read(bt)))
+
+    _grid_sleeves = st.container(key="endow-grid-backtest-sleeves")
+    with _grid_sleeves.container(key="endow-panel-backtest-weights"):
+        # ── Sleeve weights over time ─────────────────────────────────────────────
+        st.subheader("Sleeve Weights Over Time")
+        starts = bt.simulation.start_weights
+        weights = pd.DataFrame({s.name: starts[[f"{s.name}/{f}" for f, _w in s.mix]].sum(axis=1)
+                                for s in bt.sleeves})
+        # Each month's start is the month-end before it.
+        starts_at = (pd.PeriodIndex(list(weights.index), freq="M") - 1).to_timestamp(
+            how="end").normalize()
+        colors = _sleeve_colors(bt)
+        fig = go.Figure()
+        for s in bt.sleeves:
+            fig.add_trace(go.Scatter(
+                x=starts_at, y=weights[s.name] * 100, name=s.name, stackgroup="weights", mode="lines",
+                line=dict(width=0.5, color="white"), fillcolor=colors[s.name],
+                hovertemplate=f"<b>{s.name}</b><br>%{{x|%B %Y}}<br>%{{y:.1f}}%<extra></extra>",
+            ))
+        for r in bt.simulation.rebalances:
+            fig.add_vline(x=_month_end([r.month])[0], line_width=1, line_color="#333333",
+                          opacity=0.55)
+        fig.update_layout(
+            title=dict(text="Sleeve weights, hypothetical"
+                            "<br><sup>At each month's start; lines mark rebalances</sup>",
+                       x=0, xanchor="left", font=dict(size=15)),
+            legend=dict(**_LEGEND, traceorder="normal"),
+            margin=dict(l=0, r=0, t=60, b=0),
+            height=520,
+            hovermode="x unified",
+            plot_bgcolor="white",
+            paper_bgcolor="white",
+            font=dict(family="sans-serif", size=12, color="#333"),
+            xaxis=dict(gridcolor="#E8E8E8", automargin=True, range=list(SPAN)),
+            yaxis=dict(gridcolor="#E8E8E8", ticksuffix="%", range=[0, 100], automargin=True),
+        )
+        st.plotly_chart(fig, width="stretch")
+
+        if bt.simulation.rebalances:
+            resets = pd.DataFrame([
+                {"Month-end check": pb.month_name(r.month),
+                 "Sleeves outside their bands": ", ".join(r.triggers),
+                 "Turnover": pb.pct(r.turnover)}
+                for r in bt.simulation.rebalances]).set_index("Month-end check")
+            st.dataframe(resets, width="stretch", height="content",
+                         column_config=figures_right(resets))
+            st.caption(
+                "Each hypothetical rebalance: the month-end check that found a sleeve outside "
+                "its band, the sleeves outside, and the turnover, half the sum of each sleeve's "
+                "distance from its target just before the reset."
+            )
+        st.markdown(escape_md(pb.rebalance_read(bt)))
+
+    with _grid_sleeves.container(key="endow-panel-backtest-sleeves"):
+        # ── Sleeves on their own ─────────────────────────────────────────────────
+        st.subheader("Sleeves on Their Own")
+        st.table(pd.DataFrame([{
+            "Sleeve": name,
+            "Annualized return": pb.pct(s.annual_return),
+            "Volatility": (f"— ({s.no_volatility})" if s.no_volatility
+                           else pb.pct(s.annual_volatility)),
+            "Deepest drawdown": _fall_cell(s.drawdown, LAST),
+            f"Correlation with {pb.SP500}": _ratio(s.correlation),
+        } for name, s in bt.sleeve_statistics.items()]).set_index("Sleeve"))
+        two_funds = any(len(s.mix) > 1 for s in bt.sleeves)
+        st.caption(
+            f"Each sleeve's hypothetical monthly returns as the backtest held it, {WINDOW}: its "
+            "fund, with the series the table below names standing in before it"
+            + (", and a sleeve of two funds as they drifted between rebalances" if two_funds
+               else "")
+            + f". Correlation is with the {pb.SP500}'s monthly returns over the same months."
+        )
 
     # ── Sleeves, funds and proxies ───────────────────────────────────────────
     st.subheader("Sleeves, Funds, and Proxies")

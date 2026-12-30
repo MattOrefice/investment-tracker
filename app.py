@@ -123,6 +123,13 @@ def _inject_global_styles():
                 column-gap: 3.5rem;
             }
             [class*="st-key-endow-columns-"] > * + * { margin-top: 1rem; }
+            /* Policy Backtest's history two by two: growth beside the rolling returns, the
+               drawdowns beside the calendar years. The page writes growth, drawdowns,
+               rolling returns, calendar years, the order they keep below 2,200px */
+            .st-key-endow-grid-backtest-history > :has(> .st-key-endow-panel-backtest-drawdowns),
+            .st-key-endow-grid-backtest-history > :has(> .st-key-endow-panel-backtest-calendar) {
+                order: 1;
+            }
         }
         /* neither that mark nor a stylesheet's own element takes a line */
         [data-testid="stLayoutWrapper"]:has(> .st-key-endow-wide-page),

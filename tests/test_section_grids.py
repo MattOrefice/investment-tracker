@@ -73,7 +73,9 @@ def test_below_2200px_nothing_lays_them_out():
 
 
 def test_the_rules_read_every_pages_keys_and_name_no_page():
-    """Macro's rules named Macro's keys. Each page writes its own, and one rule reads all."""
+    """Macro's rules named Macro's keys. Each page writes its own, and one set of rules
+    reads them all. A rule of a page's own is for what no other page has: Policy
+    Backtest's order is the one."""
     assert not [key for key in RULES if "-macro-" in key[1]]
 
 
