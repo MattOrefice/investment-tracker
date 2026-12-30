@@ -576,8 +576,9 @@ def test_the_calendar_chart_groups_the_three_series_and_marks_partial_years(page
         assert _ys(trace) == pytest.approx(
             [bt.statistics[name].calendar_years[y] * 100 for y in years])
         assert trace["marker"]["pattern"]["shape"] == ["/" if y in partial else "" for y in years]
-    assert chart["layout"]["xaxis"]["ticktext"] == [
-        f"{y}<br>partial" if y in partial else str(y) for y in years]
+    # The years alone: the hatching and the subtitle say which are partial.
+    assert chart["layout"]["xaxis"]["ticktext"] == [str(y) for y in years]
+    assert "partial year" in chart["layout"]["title"]["text"] and partial, "premise"
 
 
 def test_the_calendar_table_is_full_height_with_both_differences(page):
@@ -585,10 +586,12 @@ def test_the_calendar_table_is_full_height_with_both_differences(page):
     years = sorted({int(m[:4]) for m in bt.returns.index})
     labels = []
     for y in years:
-        months = [m for m in bt.returns.index if m.startswith(f"{y}-")]
+        months = [_month(m).split()[0] for m in bt.returns.index if m.startswith(f"{y}-")]
         labels.append(str(y) if len(months) == 12 else
-                      f"{y}, partial ({_month(months[0]).split()[0]} to "
-                      f"{_month(months[-1]).split()[0]})")
+                      f"{y} (from {months[0]})" if months[-1] == "December" else
+                      f"{y} (to {months[-1]})" if months[0] == "January" else
+                      f"{y} ({months[0]} to {months[-1]})")
+    assert [l for l in labels if " (" in l], "premise: a partial year"
     table = _table(page.at, "Year")
     assert list(table.index) == labels
     assert list(table.columns) == ["Policy", "S&P 500 (SPY)", "60/40", "Policy − S&P 500",
@@ -603,7 +606,8 @@ def test_the_calendar_table_is_full_height_with_both_differences(page):
     call = next(t for t in page.tables if t["index"] == "Year")
     assert call["rows"] == len(years) and call["height"] == "content"
     width = call["column_config"]["_index"]["width"]
-    assert width >= 6 * max(map(len, labels)) + 24, "the Year column fits its longest label"
+    # It fits its longest label in the page's largest type, about 9 pixels a character.
+    assert width == round(9 * max(map(len, labels))) + 32
 
 
 # ── Weights, rebalances and the sleeves ──────────────────────────────────────

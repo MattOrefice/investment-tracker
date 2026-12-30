@@ -401,11 +401,16 @@ def test_the_rebalance_sentence_covers_none_one_and_several():
 
 
 def test_a_year_label_names_a_partial_years_months():
+    """As Performance's Calendar Years table names them."""
     bt, _spec = _small_backtest({}, months=11)            # March 2006 to January 2007
-    assert pb.year_label(2006, bt) == "2006, partial (March to December)"
-    assert pb.year_label(2007, bt) == "2007, partial (January)"
+    assert pb.year_label(2006, bt) == "2006 (from March)"
+    assert pb.year_label(2007, bt) == "2007 (January)"
     bt, _spec = _small_backtest({}, months=22)            # to December 2007
     assert pb.year_label(2007, bt) == "2007"
+    bt, _spec = _small_backtest({}, months=31)            # to September 2008
+    assert pb.year_label(2008, bt) == "2008 (to September)"
+    bt, _spec = _small_backtest({}, months=7)             # March to September 2006
+    assert pb.year_label(2006, bt) == "2006 (March to September)"
 
 
 def test_each_index_change_the_disclosure_calls_a_quality_index_is_one():
