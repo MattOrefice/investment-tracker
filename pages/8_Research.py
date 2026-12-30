@@ -309,12 +309,17 @@ with col:
         if sleeve["parent_name"] != current_parent:
             current_parent = sleeve["parent_name"]
             st.markdown(f"#### {parent_display(current_parent)}")
-        for p in pairs:
-            bm, h = p["benchmark"], p["holding"]
-            where = _sleeve_label(sleeve["name"], h["ticker"], len(pairs)).replace(": ", ", ")
-            with st.expander(f"{h['ticker']}: {where}"):
-                st.caption(escape_md(_against_benchmark(bm, h)))
-                _safe_md(h.get("holding_rationale"))
+            # From 2,200px a group's expanders sit two to a row, each as tall as itself
+            # (app.py's stylesheet). Keyed by the group's first sleeve, which no other
+            # group shares.
+            _group = st.container(key=f"endow-list-research-{sleeve['asset_class_id']}")
+        with _group:
+            for p in pairs:
+                bm, h = p["benchmark"], p["holding"]
+                where = _sleeve_label(sleeve["name"], h["ticker"], len(pairs)).replace(": ", ", ")
+                with st.expander(f"{h['ticker']}: {where}"):
+                    st.caption(escape_md(_against_benchmark(bm, h)))
+                    _safe_md(h.get("holding_rationale"))
 
     st.divider()
     with st.expander("Methodology", expanded=False):
