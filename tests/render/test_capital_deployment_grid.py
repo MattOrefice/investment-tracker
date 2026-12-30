@@ -49,7 +49,7 @@ def none(frozen_book_module):
 
 @pytest.fixture
 def unsplit(tmp_path, monkeypatch):
-    """$1,000 entered on a book whose sleeve holds nothing: the page warns, and suggests none."""
+    """An amount entered on a book whose sleeve holds nothing: the page warns, and suggests none."""
     import src.db
     import src.prices
     db = tmp_path / "book.db"
