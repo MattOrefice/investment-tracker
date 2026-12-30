@@ -585,7 +585,8 @@ with col:
             m1.metric("Annualized return", _series(_pct(port_si, 1)))
             m1.caption("Time-weighted")
         else:
-            m1.metric(f"{_PORTFOLIO_ACCT['display_name']} value", _tile(f"${current_mv:,.0f}"))
+            # The caption above names the account; on a big monitor the name cut the label off.
+            m1.metric("Account value", _tile(f"${current_mv:,.0f}"))
         # The section's heading says since when; repeated here, a phone cut it off.
         _a_year = ", a year" if _YEARS else ""       # on the label: a tile cut off "-317 bps a year"
         m2.metric(f"vs. S&P 500{_a_year}", _series(_bps(alpha_sp)))
@@ -1106,8 +1107,10 @@ with col:
             plot_bgcolor="white",
             paper_bgcolor="white",
             font=dict(color="#333"),
+            # Plotly's own steps: 2% on a book that has moved less than 10%, where a step of
+            # 10 labeled one line, 0%, and 20% on the demo's.
             yaxis=dict(gridcolor="#E8E8E8", zeroline=True, zerolinecolor="#CCCCCC",
-                       dtick=10, ticksuffix="%"),
+                       ticksuffix="%"),
             xaxis=dict(gridcolor="#E8E8E8"),
         )
         if _YEARS:
