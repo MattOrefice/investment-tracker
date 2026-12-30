@@ -157,7 +157,12 @@ with col:
     st.divider()
 
 # ── Investment thesis ──────────────────────────────────────────────────────────
-col = st.container()
+# From 2,200px the thesis, then the policy bar and its legend, sit beside the sleeve
+# table (app.py's stylesheet): the two sections share one panel, and both panels end
+# in a divider.
+_grid_policy = st.container(key="endow-grid-saa-policy")
+_policy = _grid_policy.container(key="endow-panel-saa-policy")
+col = _policy
 with col:
     st.subheader("Investment Thesis")
     _equity_wt   = _require_weight(parents, "Equity", kind="parent")
@@ -238,7 +243,7 @@ with col:
     st.divider()
 
 # ── Top-level allocation chart ──────────────────────────────────────────────────
-col = st.container()
+col = _policy
 with col:
     fig = go.Figure()
     for p in parents:
@@ -293,7 +298,7 @@ with col:
     st.divider()
 
 # ── Sub-class table ────────────────────────────────────────────────────────────
-col = st.container()
+col = _grid_policy.container(key="endow-panel-saa-allocation")
 with col:
     st.subheader("Sleeve Allocation")
     st.caption(
@@ -450,29 +455,32 @@ with col:
 col = st.container()
 with col:
     st.subheader("Rationale")
-    for sc in sub_classes:
-        pct = round(sc["target_weight"] * 100, 1)
-        bm  = sc["benchmark_ticker"] or "—"
-        with st.expander(f"{sc['name']} — {pct}% (benchmark: {bm})"):
-            _safe_md(sc["rationale"])
-            # A target that would rise with real yields: whether it is there yet. Left out
-            # when the series cannot be read.
-            try:
-                _met = real_yield_condition_note(
-                    sc["rationale"], lambda: series_without_waiting("DFII10", "2003-01-01"))
-            except Exception:
-                logging.exception("the real yield could not be read for %s's condition", sc["name"])
-                _met = None
-            if _met:
-                st.caption(_met)
-            # A sleeve benchmarked to a blend: its holdings' split against the blend's
-            # legs, derived from the trades and prices (audit item 15c).
-            try:
-                _legs = blend_split(sc["name"], today_et().isoformat())
-            except Exception:
-                _legs = None
-            if _legs:
-                st.caption(blend_split_sentence(_legs))
+    # From 2,200px the expanders sit two to a row, each as tall as itself (app.py's
+    # stylesheet).
+    with st.container(key="endow-list-saa-rationale"):
+        for sc in sub_classes:
+            pct = round(sc["target_weight"] * 100, 1)
+            bm  = sc["benchmark_ticker"] or "—"
+            with st.expander(f"{sc['name']} — {pct}% (benchmark: {bm})"):
+                _safe_md(sc["rationale"])
+                # A target that would rise with real yields: whether it is there yet. Left out
+                # when the series cannot be read.
+                try:
+                    _met = real_yield_condition_note(
+                        sc["rationale"], lambda: series_without_waiting("DFII10", "2003-01-01"))
+                except Exception:
+                    logging.exception("the real yield could not be read for %s's condition", sc["name"])
+                    _met = None
+                if _met:
+                    st.caption(_met)
+                # A sleeve benchmarked to a blend: its holdings' split against the blend's
+                # legs, derived from the trades and prices (audit item 15c).
+                try:
+                    _legs = blend_split(sc["name"], today_et().isoformat())
+                except Exception:
+                    _legs = None
+                if _legs:
+                    st.caption(blend_split_sentence(_legs))
     st.divider()
 
 # ── Endowment comparison panel ─────────────────────────────────────────────────
