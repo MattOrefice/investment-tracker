@@ -212,33 +212,37 @@ with col:
     # funds the manager had since swapped out.
     _fi = advisor_fixed_income_tickers(positions_df, accounts_df, securities_df)
     _fi_list = (" (" + ", ".join(_fi) + ")") if _fi else ""
-    with st.expander("Advisor portfolio — strategic synthesis", expanded=True):
-        st.markdown(
-            "The advisor-managed portion of the household reads as a risk-aware, "
-            "income-focused, diversified portfolio with an explicit downside-protection "
-            "philosophy and a credit-tilted fixed income book. The structure is "
-            "recognizable: a broad-market equity core (ITOT, VONE, IXUS, VXUS, IEFA, "
-            "IJH, IJR) overlaid with active hedged-equity strategies (JHEQX, JEPI, "
-            "JEPQ, HELO) that participate in upside while explicitly pricing left-tail "
-            f"risk; a multi-sector fixed income book{_fi_list} built around yield "
-            "generation through credit and "
-            "floating-rate exposure rather than duration ballast; "
-            + "; ".join(_synthesis_tail[:-1]) + "; and " + _synthesis_tail[-1] + "."
-        )
-        st.markdown(
-            "This is a thoughtful diversifier, the kind of book a careful manager builds "
-            "when optimizing for 'won't blow up, won't underperform by much, generates "
-            "income, sleeps well at night.' The SAA framework is a different philosophy: "
-            "factor tilts (Quality, Value, Small Value) rather than market-cap broad "
-            "exposure; Treasury and TIPS for duration ballast rather than credit risk for "
-            "yield; commodities and REITs at a strategic 10% rather than token positions; "
-            "no active hedging overlay; no thematic satellites. Neither approach is wrong; "
-            "they are different philosophies for different reasons. Understanding the "
-            "gap is more useful than trying to eliminate it."
-        )
+    # From 2,200px the synthesis beside the table by dimension (app.py's stylesheet).
+    _grid_strategy = st.container(key="endow-grid-household-strategy")
+    with _grid_strategy.container(key="endow-panel-household-synthesis"):
+        with st.expander("Advisor portfolio — strategic synthesis", expanded=True):
+            st.markdown(
+                "The advisor-managed portion of the household reads as a risk-aware, "
+                "income-focused, diversified portfolio with an explicit downside-protection "
+                "philosophy and a credit-tilted fixed income book. The structure is "
+                "recognizable: a broad-market equity core (ITOT, VONE, IXUS, VXUS, IEFA, "
+                "IJH, IJR) overlaid with active hedged-equity strategies (JHEQX, JEPI, "
+                "JEPQ, HELO) that participate in upside while explicitly pricing left-tail "
+                f"risk; a multi-sector fixed income book{_fi_list} built around yield "
+                "generation through credit and "
+                "floating-rate exposure rather than duration ballast; "
+                + "; ".join(_synthesis_tail[:-1]) + "; and " + _synthesis_tail[-1] + "."
+            )
+            st.markdown(
+                "This is a thoughtful diversifier, the kind of book a careful manager builds "
+                "when optimizing for 'won't blow up, won't underperform by much, generates "
+                "income, sleeps well at night.' The SAA framework is a different philosophy: "
+                "factor tilts (Quality, Value, Small Value) rather than market-cap broad "
+                "exposure; Treasury and TIPS for duration ballast rather than credit risk for "
+                "yield; commodities and REITs at a strategic 10% rather than token positions; "
+                "no active hedging overlay; no thematic satellites. Neither approach is wrong; "
+                "they are different philosophies for different reasons. Understanding the "
+                "gap is more useful than trying to eliminate it."
+            )
 
-    st.caption("Strategic positioning by dimension.")
-    st.dataframe(build_strategic_comparison(), height="content", width="stretch", hide_index=True)
+    with _grid_strategy.container(key="endow-panel-household-dimensions"):
+        st.caption("Strategic positioning by dimension.")
+        st.dataframe(build_strategic_comparison(), height="content", width="stretch", hide_index=True)
     st.divider()
 
 # ── Toggles ────────────────────────────────────────────────────────────────────
@@ -270,9 +274,13 @@ alloc_df = compute_household_allocation(
     mode=mode, scope=scope,
 )
 
+# From 2,200px the sections below sit two to a row, each ending in its divider (app.py's
+# stylesheet): the chart beside the drift of the SAA sleeves, the off-SAA exposure beside
+# the accounts, their performance beside the concentration. Below that they stack.
+_grid_household = st.container(key="endow-grid-household")
+
 # ── SAA Drift Chart ────────────────────────────────────────────────────────────
-col = st.container()
-with col:
+with _grid_household.container(key="endow-panel-household-chart"):
     st.subheader("Actual vs. Target — SAA Sleeves")
 
     saa_chart = (
@@ -319,13 +327,13 @@ with col:
         ),
         yaxis=dict(showgrid=False),
     )
-    st.plotly_chart(fig_saa, width="stretch", config={"displayModeBar": False})
+    st.plotly_chart(fig_saa, width="stretch", height="stretch",    # as tall as its row
+                    config={"displayModeBar": False})
 
     st.divider()
 
 # ── Drift Table ────────────────────────────────────────────────────────────────
-col = st.container()
-with col:
+with _grid_household.container(key="endow-panel-household-drift"):
     st.subheader("Drift Detail")
 
     # Actionable vs observed framing (Item D)
@@ -366,7 +374,11 @@ with col:
         },
     )
 
-    st.markdown("**Off-SAA Exposure** — held, no target")
+    st.divider()
+
+# ── Off-SAA Exposure ───────────────────────────────────────────────────────────
+with _grid_household.container(key="endow-panel-household-off-saa"):
+    st.subheader("Off-SAA Exposure")
     st.caption(
         "Held exposure that maps to no SAA target — not counted as drift."
     )
@@ -383,8 +395,7 @@ with col:
     st.divider()
 
 # ── By-Account Breakdown ───────────────────────────────────────────────────────
-col = st.container()
-with col:
+with _grid_household.container(key="endow-panel-household-accounts"):
     st.subheader("By-Account Breakdown")
     st.caption(f"Advisor-managed: {_advisor_count}.")
 
@@ -424,8 +435,7 @@ with col:
     st.divider()
 
 # ── Account Performance ────────────────────────────────────────────────────────
-col = st.container()
-with col:
+with _grid_household.container(key="endow-panel-household-performance"):
     st.subheader("Account Performance")
 
     def _returns(load, path):
@@ -484,8 +494,7 @@ with col:
     st.divider()
 
 # ── Concentration ──────────────────────────────────────────────────────────────
-col = st.container()
-with col:
+with _grid_household.container(key="endow-panel-household-concentration"):
     st.subheader("Concentration")
 
     st.markdown("**Top 5 Holdings by Value**")
