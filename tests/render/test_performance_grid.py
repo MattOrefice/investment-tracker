@@ -8,12 +8,18 @@ beside its table. Where a divider stood between two sections, each of their pane
 one. The cumulative return and the drift chart, the shorter of their rows, grow to its
 height. Everything else keeps the full width, and below 2,200px the page stacks in the
 order it had.
+
+The public demo's history starts with its simulated years, and only there does the page
+draw Calendar Years. In the personal book Period Returns sits alone in its grid and takes
+both columns, and the whole history is "Since Inception". The mode is the book's
+(src.config), not read off the render.
 """
 from __future__ import annotations
 
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from src import config
 from tests.section_grids import (GRID, ROOT, first_heading, heading, rendered, rendered_grids,
                                  stretched_charts)
 
@@ -22,6 +28,8 @@ P = "endow-panel-performance-"
 G = "endow-grid-performance-"
 
 pytestmark = pytest.mark.usefixtures("frozen_book_module")
+
+YEARS = config.IS_DEMO     # the demo's simulated years: Calendar Years beside Period Returns
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +42,7 @@ def page(frozen_book_module):
 def test_five_pairs_sit_in_grids_in_the_pages_order(page):
     assert rendered_grids(page) == {
         f"{G}top": [f"{P}since", f"{P}quarter"],
-        f"{G}returns": [f"{P}periods", f"{P}years"],
+        f"{G}returns": [f"{P}periods", *([f"{P}years"] if YEARS else [])],
         f"{G}risk": [f"{P}metrics", f"{P}cumulative"],
         f"{G}stages": [f"{P}stage-1", f"{P}stage-2"],
         f"{G}drift": [f"{P}drift-chart", f"{P}drift-table"],
@@ -44,15 +52,17 @@ def test_five_pairs_sit_in_grids_in_the_pages_order(page):
 def test_each_section_is_in_its_panel_and_the_page_keeps_its_order(page):
     elements = rendered(page)
     starts = {f"{P}since": "Since ", f"{P}quarter": "Quarterly Report",
-              f"{P}periods": "Period Returns", f"{P}years": "Calendar Years",
+              f"{P}periods": "Period Returns",
+              **({f"{P}years": "Calendar Years"} if YEARS else {}),
               f"{P}metrics": "Risk-Adjusted Metrics", f"{P}cumulative": "Cumulative Return"}
     for panel, start in starts.items():
         assert (first_heading(elements, panel) or "").startswith(start), panel
     order = [heading(e) for e, _ in elements if heading(e)]
     assert [h.split(":")[0].split(" Since")[0] for h in order] == [
-        "Since October 2021", "Quarterly Report", "Period Returns", "Calendar Years",
-        "Risk-Adjusted Metrics", "Cumulative Return", "Two-Stage Attribution",
-        "Drift Analysis", "Fixed Income Effective Duration"]
+        "Since October 2021" if YEARS else "Since Inception", "Quarterly Report",
+        "Period Returns", *(["Calendar Years"] if YEARS else []), "Risk-Adjusted Metrics",
+        "Cumulative Return", "Two-Stage Attribution", "Drift Analysis",
+        "Fixed Income Effective Duration"]
 
 
 def _kinds(elements, panel) -> "list[str]":
@@ -75,13 +85,16 @@ def test_in_drift_analysis_the_chart_beside_the_table_and_its_caption(page):
 
 def test_where_a_divider_stood_between_two_sections_each_panel_ends_in_one(page):
     """The three pairs of sections had a divider between them; the pairs inside a section
-    had none, and have none in their panels."""
+    had none, and have none in their panels. In the personal book Period Returns is alone
+    in its grid, and ends in its divider."""
     elements = rendered(page)
-    for grid, panels in rendered_grids(page).items():
+    grids = rendered_grids(page)
+    assert len(grids[f"{G}returns"]) == (2 if YEARS else 1)
+    for grid, panels in grids.items():
         kinds = [[e.type for e, inside in elements if p in inside] for p in panels]
         if grid in (f"{G}top", f"{G}returns", f"{G}risk"):
-            assert [k[-1] for k in kinds] == ["divider", "divider"], grid
-            assert [k.count("divider") for k in kinds] == [1, 1], grid
+            assert [k[-1] for k in kinds] == ["divider"] * len(panels), grid
+            assert [k.count("divider") for k in kinds] == [1] * len(panels), grid
         else:
             assert "divider" not in kinds[0] + kinds[1], grid
 
