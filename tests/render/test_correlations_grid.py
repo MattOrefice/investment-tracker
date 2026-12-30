@@ -35,7 +35,7 @@ def page(frozen_book_module):
 
 
 def _opening(elements, panel):
-    return [(e.type, str(getattr(e, "value", ""))[:30])
+    return [(e.type, str(e.value) if e.type in ("markdown", "caption") else "")
             for e, inside in elements if inside and inside[-1] == panel]
 
 
@@ -44,11 +44,13 @@ def test_the_heatmap_beside_the_notable_pairs_and_all_after_them(page):
     elements = rendered(page)
     heatmap = _opening(elements, f"{P}heatmap")
     assert [t for t, _ in heatmap] == ["plotly_chart", "caption"]
-    assert heatmap[1][1] == "Matrix computed on the trailing"
+    assert heatmap[1][1].startswith("Matrix computed on the trailing")
     pairs = _opening(elements, f"{P}pairs")
-    assert pairs[0] == ("markdown", "**Notable pairs (trailing win")
+    assert pairs[0] == ("markdown", "**Notable pairs (trailing window)**")
     assert [t for t, _ in pairs].count("dataframe") == 2
-    assert pairs[-1] == ("caption", "The same rolling-window method"), pairs
+    # What follows the tables depends on the book (the bond-equity paragraph needs the
+    # years before 2020); the next test pins that all of it is in this panel.
+    assert len(pairs) > 5, pairs
 
 
 def test_the_divider_and_the_method_follow_the_grid(page):
