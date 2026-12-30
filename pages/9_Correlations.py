@@ -238,93 +238,98 @@ with col:
         if corr.empty:
             st.warning(f"Insufficient data for a {window}-day window. Try a shorter window.")
         else:
-            wlabel = {30: "30-day", 60: "60-day", 120: "120-day", 252: "252-day"}[window]
-            fig = _corr_heatmap(corr, f"Trailing {wlabel} correlation matrix")
-            st.plotly_chart(fig, width="stretch")
+            # From 2,200px the heatmap and its caption sit beside the notable pairs and
+            # all that follows them (app.py's stylesheet).
+            _grid_heatmap = st.container(key="endow-grid-correlations-heatmap")
+            with _grid_heatmap.container(key="endow-panel-correlations-heatmap"):
+                wlabel = {30: "30-day", 60: "60-day", 120: "120-day", 252: "252-day"}[window]
+                fig = _corr_heatmap(corr, f"Trailing {wlabel} correlation matrix")
+                st.plotly_chart(fig, width="stretch", height="stretch")    # as tall as its row
 
-            st.caption(
-                # The date the matrix's data actually ends on, not the calendar's.
-                f"Matrix computed on the trailing {window} trading days ending "
-                f"{pd.Timestamp(returns_df.tail(window).index[-1]).date().isoformat()}. "
-                "Blue pairs move together, red pairs offset each other, and white is zero. "
-                "Rolling correlations are not stationary: in equity drawdowns, pairs that "
-                "look unrelated in calm markets tend to move together, so diversification "
-                "shrinks when it matters most."
-            )
-
-            # Highlight notable pairs
-            st.markdown("**Notable pairs (trailing window)**")
-            pairs = []
-            cols = list(corr.columns)
-            for i in range(len(cols)):
-                for j in range(i + 1, len(cols)):
-                    pairs.append({
-                        "Sleeve A":    cols[i],
-                        "Sleeve B":    cols[j],
-                        "Correlation": round(corr.iloc[i, j], 3),
-                    })
-            pairs_df = pd.DataFrame(pairs).sort_values("Correlation")
-            lowest  = pairs_df.head(3)
-            highest = pairs_df.tail(3).iloc[::-1]
-
-            _corr_col_cfg = {
-                "Correlation": st.column_config.NumberColumn(format="%.3f")
-            }
-            notable_l, notable_r = st.columns(2)
-            with notable_l:
-                st.caption("Most diversifying (lowest ρ)")
-                st.dataframe(lowest, hide_index=True, height="content", width="stretch",
-                             column_config=_corr_col_cfg)
-            with notable_r:
-                st.caption("Most correlated (highest ρ)")
-                st.dataframe(highest, hide_index=True, height="content", width="stretch",
-                             column_config=_corr_col_cfg)
-
-            _corr_interp = interpret_correlations(corr, set(ae.equity_sleeve_names()))
-            if _corr_interp:
-                st.markdown(_corr_interp)
-
-            # ── Bond-equity correlation regime block ──────────────────────────
-            # Equity sleeve names DERIVED from ae.sleeve_names() (DB-derived at
-            # call time), so this resolves to the sleeves THIS book actually has —
-            # six on the personal book (one developed-international sleeve), eleven
-            # on demo (the four-sleeve split) — instead of hardcoding demo's names,
-            # which _load_sleeve_returns cannot resolve against a personal DB.
-            _CORE_FI  = "Core Fixed Income"
-            _NON_EQUITY = {_CORE_FI, "TIPS", "Real Assets"}
-            _EQ_NAMES = [s for s in ae.sleeve_names() if s not in _NON_EQUITY]
-            if _CORE_FI in corr.columns:
-                _be_curr_pairs = [
-                    float(corr.loc[_CORE_FI, eq])
-                    for eq in _EQ_NAMES if eq in corr.columns
-                ]
-                avg_be = sum(_be_curr_pairs) / len(_be_curr_pairs) if _be_curr_pairs else None
-
-                # Pre-2020 baseline: per-pair max histories via _load_sleeve_returns
-                # so IEF × SPY extends to ~2002 rather than being capped at QUAL's 2013
-                # inception (the heatmap common-intersection constraint).
-                _fi_ret = _load_sleeve_returns(_CORE_FI)
-                _fi_pre = _fi_ret[_fi_ret.index < pd.Timestamp("2020-01-01")]
-                _be_pre_pairs: list[float] = []
-                for _eq in _EQ_NAMES:
-                    _eq_ret = _load_sleeve_returns(_eq)
-                    _eq_pre = _eq_ret[_eq_ret.index < pd.Timestamp("2020-01-01")]
-                    _pair_pre = pd.concat([_fi_pre, _eq_pre], axis=1, sort=False).dropna()
-                    _pair_pre = _pair_pre[_pair_pre.abs().sum(axis=1) > 0]
-                    if len(_pair_pre) >= 30:
-                        _be_pre_pairs.append(float(_pair_pre.iloc[:, 0].corr(_pair_pre.iloc[:, 1])))
-                pre2020_be = (
-                    sum(_be_pre_pairs) / len(_be_pre_pairs)
-                    if _be_pre_pairs else None
+                st.caption(
+                    # The date the matrix's data actually ends on, not the calendar's.
+                    f"Matrix computed on the trailing {window} trading days ending "
+                    f"{pd.Timestamp(returns_df.tail(window).index[-1]).date().isoformat()}. "
+                    "Blue pairs move together, red pairs offset each other, and white is zero. "
+                    "Rolling correlations are not stationary: in equity drawdowns, pairs that "
+                    "look unrelated in calm markets tend to move together, so diversification "
+                    "shrinks when it matters most."
                 )
 
-                if avg_be is not None and pre2020_be is not None:
-                    # The two figures and no reading of them (#427).
-                    st.markdown(ae.bond_equity_paragraph(pre2020_be, avg_be, window))
-                    st.caption(
-                        "The same rolling-window methodology underlies the rolling BTC–SPY "
-                        "correlation on the Asset Evaluation page."
+            with _grid_heatmap.container(key="endow-panel-correlations-pairs"):
+                # Highlight notable pairs
+                st.markdown("**Notable pairs (trailing window)**")
+                pairs = []
+                cols = list(corr.columns)
+                for i in range(len(cols)):
+                    for j in range(i + 1, len(cols)):
+                        pairs.append({
+                            "Sleeve A":    cols[i],
+                            "Sleeve B":    cols[j],
+                            "Correlation": round(corr.iloc[i, j], 3),
+                        })
+                pairs_df = pd.DataFrame(pairs).sort_values("Correlation")
+                lowest  = pairs_df.head(3)
+                highest = pairs_df.tail(3).iloc[::-1]
+
+                _corr_col_cfg = {
+                    "Correlation": st.column_config.NumberColumn(format="%.3f")
+                }
+                notable_l, notable_r = st.columns(2)
+                with notable_l:
+                    st.caption("Most diversifying (lowest ρ)")
+                    st.dataframe(lowest, hide_index=True, height="content", width="stretch",
+                                 column_config=_corr_col_cfg)
+                with notable_r:
+                    st.caption("Most correlated (highest ρ)")
+                    st.dataframe(highest, hide_index=True, height="content", width="stretch",
+                                 column_config=_corr_col_cfg)
+
+                _corr_interp = interpret_correlations(corr, set(ae.equity_sleeve_names()))
+                if _corr_interp:
+                    st.markdown(_corr_interp)
+
+                # ── Bond-equity correlation regime block ──────────────────────────
+                # Equity sleeve names DERIVED from ae.sleeve_names() (DB-derived at
+                # call time), so this resolves to the sleeves THIS book actually has —
+                # six on the personal book (one developed-international sleeve), eleven
+                # on demo (the four-sleeve split) — instead of hardcoding demo's names,
+                # which _load_sleeve_returns cannot resolve against a personal DB.
+                _CORE_FI  = "Core Fixed Income"
+                _NON_EQUITY = {_CORE_FI, "TIPS", "Real Assets"}
+                _EQ_NAMES = [s for s in ae.sleeve_names() if s not in _NON_EQUITY]
+                if _CORE_FI in corr.columns:
+                    _be_curr_pairs = [
+                        float(corr.loc[_CORE_FI, eq])
+                        for eq in _EQ_NAMES if eq in corr.columns
+                    ]
+                    avg_be = sum(_be_curr_pairs) / len(_be_curr_pairs) if _be_curr_pairs else None
+
+                    # Pre-2020 baseline: per-pair max histories via _load_sleeve_returns
+                    # so IEF × SPY extends to ~2002 rather than being capped at QUAL's 2013
+                    # inception (the heatmap common-intersection constraint).
+                    _fi_ret = _load_sleeve_returns(_CORE_FI)
+                    _fi_pre = _fi_ret[_fi_ret.index < pd.Timestamp("2020-01-01")]
+                    _be_pre_pairs: list[float] = []
+                    for _eq in _EQ_NAMES:
+                        _eq_ret = _load_sleeve_returns(_eq)
+                        _eq_pre = _eq_ret[_eq_ret.index < pd.Timestamp("2020-01-01")]
+                        _pair_pre = pd.concat([_fi_pre, _eq_pre], axis=1, sort=False).dropna()
+                        _pair_pre = _pair_pre[_pair_pre.abs().sum(axis=1) > 0]
+                        if len(_pair_pre) >= 30:
+                            _be_pre_pairs.append(float(_pair_pre.iloc[:, 0].corr(_pair_pre.iloc[:, 1])))
+                    pre2020_be = (
+                        sum(_be_pre_pairs) / len(_be_pre_pairs)
+                        if _be_pre_pairs else None
                     )
+
+                    if avg_be is not None and pre2020_be is not None:
+                        # The two figures and no reading of them (#427).
+                        st.markdown(ae.bond_equity_paragraph(pre2020_be, avg_be, window))
+                        st.caption(
+                            "The same rolling-window methodology underlies the rolling BTC–SPY "
+                            "correlation on the Asset Evaluation page."
+                        )
 
     # ── Pair time-series view ─────────────────────────────────────────────────
 
