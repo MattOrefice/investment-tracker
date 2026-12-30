@@ -157,7 +157,12 @@ with col:
     st.divider()
 
 # ── Investment thesis ──────────────────────────────────────────────────────────
-col = st.container()
+# From 2,200px the thesis, then the policy bar and its legend, sit beside the sleeve
+# table (app.py's stylesheet): the two sections share one panel, and both panels end
+# in a divider.
+_grid_policy = st.container(key="endow-grid-saa-policy")
+_policy = _grid_policy.container(key="endow-panel-saa-policy")
+col = _policy
 with col:
     st.subheader("Investment Thesis")
     _equity_wt   = _require_weight(parents, "Equity", kind="parent")
@@ -238,10 +243,7 @@ with col:
     st.divider()
 
 # ── Top-level allocation chart ──────────────────────────────────────────────────
-# From 2,200px the policy bar and its legend sit beside the sleeve table (app.py's
-# stylesheet), each ending in its divider.
-_grid_policy = st.container(key="endow-grid-saa-policy")
-col = _grid_policy.container(key="endow-panel-saa-policy")
+col = _policy
 with col:
     fig = go.Figure()
     for p in parents:
