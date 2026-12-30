@@ -234,177 +234,182 @@ with col:
 # ── Sell plan ────────────────────────────────────────────────────────────────────
 # What to sell to raise the amount entered, from taxable accounts only (src/sell_plan).
 with col:
-    st.subheader("Sell plan — raise cash from taxable accounts")
-    _in, _why = st.columns([1, 2])
-    with _in:
-        _need = st.number_input(
-            "Amount to raise ($)", min_value=0, value=0, step=1000, format="%d",
-        )
-    with _why:
+    # From 2,200px the sell plan beside the allocation it leaves (app.py's stylesheet).
+    _grid_plan = st.container(key="endow-grid-liquidity")
+    with _grid_plan.container(key="endow-panel-liquidity-plan"):
+        st.subheader("Sell plan — raise cash from taxable accounts")
+        _in, _why = st.columns([1, 2])
+        with _in:
+            _need = st.number_input(
+                "Amount to raise ($)", min_value=0, value=0, step=1000, format="%d",
+            )
+        with _why:
+            st.caption(
+                "Only **taxable** accounts are sold. A traditional IRA or 401(k) withdrawal "
+                f"is taxed as income and, before {_AGE}, generally owes a "
+                f"{EARLY_WITHDRAWAL_PENALTY:.0%} additional tax (IRS Publications 590-B and "
+                "575, 2025 editions). A Roth withdrawal of contributions is tax-free "
+                "(Publication 590-B, 2025), but the tax-free room it gives up is gone for "
+                "good once 60 days pass: money put back after that is a new contribution, "
+                "held to that year's limit (Publication 590-A, 2025)."
+            )
         st.caption(
-            "Only **taxable** accounts are sold. A traditional IRA or 401(k) withdrawal "
-            f"is taxed as income and, before {_AGE}, generally owes a "
-            f"{EARLY_WITHDRAWAL_PENALTY:.0%} additional tax (IRS Publications 590-B and "
-            "575, 2025 editions). A Roth withdrawal of contributions is tax-free "
-            "(Publication 590-B, 2025), but the tax-free room it gives up is gone for "
-            "good once 60 days pass: money put back after that is a new contribution, "
-            "held to that year's limit (Publication 590-A, 2025)."
+            "Order: cash and money market first, then positions at a loss, then the lowest "
+            "embedded gain as a share of cost. Whole positions first, then the last one in "
+            "part. This plans only: nothing is traded or written."
         )
-    st.caption(
-        "Order: cash and money market first, then positions at a loss, then the lowest "
-        "embedded gain as a share of cost. Whole positions first, then the last one in "
-        "part. This plans only: nothing is traded or written."
-    )
 
-    # The tracked portfolio account (holdings.get_portfolio_account) is left out unless
-    # the owner lets it in: a sale there withdraws from the book the performance pages
-    # measure. Its holdings still count for the wash-sale check.
-    try:
-        _tracked_id = get_portfolio_account()["account_id"]
-    except PortfolioAccountUnresolved:
-        _tracked_id = None
-    _tracked = accounts_df[accounts_df["account_id"] == _tracked_id]
-    _tracked_pseudo = str(_tracked["pseudonym"].iloc[0]) if len(_tracked) else None
-    _tracked_name = (str(_tracked["display_name"].iloc[0] or _tracked["name"].iloc[0])
-                     if len(_tracked) else None)
-    _include_tracked = False
-    if _tracked_pseudo is not None:
-        _include_tracked = st.toggle(
-            f"Let the plan sell from {_tracked_name}", value=False,
-            help="The tracked portfolio account: the book the performance pages measure.",
-        )
-        if not _include_tracked:
-            st.caption(
-                f"Left out: **{_tracked_name}**. A sale there is a withdrawal from the "
-                "book the performance pages measure, and it moves that book's sleeves "
-                "off their targets."
+        # The tracked portfolio account (holdings.get_portfolio_account) is left out unless
+        # the owner lets it in: a sale there withdraws from the book the performance pages
+        # measure. Its holdings still count for the wash-sale check.
+        try:
+            _tracked_id = get_portfolio_account()["account_id"]
+        except PortfolioAccountUnresolved:
+            _tracked_id = None
+        _tracked = accounts_df[accounts_df["account_id"] == _tracked_id]
+        _tracked_pseudo = str(_tracked["pseudonym"].iloc[0]) if len(_tracked) else None
+        _tracked_name = (str(_tracked["display_name"].iloc[0] or _tracked["name"].iloc[0])
+                         if len(_tracked) else None)
+        _include_tracked = False
+        if _tracked_pseudo is not None:
+            _include_tracked = st.toggle(
+                f"Let the plan sell from {_tracked_name}", value=False,
+                help="The tracked portfolio account: the book the performance pages measure.",
             )
-    else:
-        st.caption("No tracked portfolio account resolves, so the plan leaves none out.")
-
-    plan = build_sell_plan(float(_need or 0), positions_df, accounts_df, securities_df,
-                           everywhere_df=everywhere_df,
-                           leave_out=(() if _include_tracked or _tracked_pseudo is None
-                                      else (_tracked_pseudo,)))
-    if plan.amount <= 0:
-        st.caption("Enter an amount to see which holdings the plan sells.")
-    else:
-        # A negative pending-activity line deeper than its account's cash (#705): that
-        # account's own sales cover the gap first, so the plan raises more than asked.
-        for _g in plan.pending_gaps.itertuples(index=False):
-            st.caption(
-                f"Pending activity of {_d2(_g.pending)} in {_g.account} takes its cash "
-                f"{_d2(_g.gap)} below zero, so the plan raises {_d2(plan.amount)} plus "
-                f"that {_d2(_g.gap)}: the first sales in {_g.account} cover it."
-            )
-        if plan.picks.empty:
-            st.warning(
-                f"No taxable holding can be sold under this plan, so it raises nothing "
-                f"toward {_d2(plan.amount)}. It never sells from tax-advantaged accounts "
-                "or the positions skipped below."
-            )
-        else:
-            _pk = plan.picks.copy()
-            _pk["why"] = [GROUP_LABEL[g] + (" (part)" if p else "")
-                          for g, p in zip(_pk["group"], _pk["partial"])]
-            # The pending-activity line is cash with no ticker.
-            _pk["symbol"] = [None if is_pending_activity(x) else x for x in _pk["symbol"]]
-            _pk = _pk[["account", "symbol", "why", "shares", "value", "cost_basis",
-                       "realized_gain"]].rename(columns={
-                "account": "Account", "symbol": "Ticker", "why": "Why",
-                "shares": "Shares", "value": "Value ($)", "cost_basis": "Cost basis ($)",
-                "realized_gain": "Est. realized gain/loss ($)"})
-            st.dataframe(
-                _pk,
-                height=table_height(len(_pk)),
-                width="stretch", hide_index=True, placeholder="—",
-                column_config={
-                    "Shares": st.column_config.NumberColumn(format="%.3f"),
-                    **{c: st.column_config.NumberColumn(format="dollar") for c in
-                       ("Value ($)", "Cost basis ($)", "Est. realized gain/loss ($)")}},
-            )
-            _m1, _m2 = st.columns(2)
-            _m1.metric("Total raised", f"${plan.raised:,.2f}")
-            _m2.metric("Est. realized gain/loss", ("-" if plan.realized_gain < 0 else "")
-                       + f"${abs(plan.realized_gain):,.2f}")
-            st.caption(
-                f"Positions as of {_as_of_date.isoformat()} ({_csv_path.name}). Cash and "
-                "money market realize no gain and show no cost basis. A partial sale's "
-                "cost basis and gain are pro rata to the position's totals in that file; "
-                "the lots actually sold decide the real figure."
-            )
-            if plan.shortfall > 0:
-                st.warning(
-                    f"The holdings this plan may sell raise {_d2(plan.raised)}, "
-                    f"{_d2(plan.shortfall)} short of {_d2(plan.target)}. It never sells "
-                    "from tax-advantaged accounts or the positions skipped below."
+            if not _include_tracked:
+                st.caption(
+                    f"Left out: **{_tracked_name}**. A sale there is a withdrawal from the "
+                    "book the performance pages measure, and it moves that book's sleeves "
+                    "off their targets."
                 )
-    if not plan.wash_sale_skips.empty:
-        st.markdown("**Skipped rather than sold at a loss** — the same ticker is held in "
-                    "another account:")
-        _ws = plan.wash_sale_skips[["account", "symbol", "value", "loss", "also_held_in"]]
-        st.dataframe(
-            _ws.rename(columns={"account": "Account", "symbol": "Ticker",
-                                "value": "Value ($)", "loss": "Loss ($)",
-                                "also_held_in": "Also held in"}),
-            height="content",
-            width="stretch", hide_index=True, placeholder="—",
-            column_config={c: st.column_config.NumberColumn(format="dollar")
-                           for c in ("Value ($)", "Loss ($)")},
-        )
-        st.caption(
-            "A wash sale occurs when you sell at a loss and, within "
-            f"{WASH_SALE_WINDOW_DAYS} days before or after the sale, buy substantially "
-            "identical stock or securities or acquire substantially identical stock for "
-            "your IRA or Roth IRA (IRS Publication 550 (2025), Wash Sales). A purchase "
-            "in that other account in that window would disallow the loss, and that "
-            "includes a reinvested dividend, which uses your dividends “to buy … more "
-            "shares” (Publication 550 (2025), Dividends Used To Buy More Stock). Only "
-            "the same ticker is checked, not another fund that may be substantially "
-            "identical."
-        )
-    if not plan.no_basis_skips.empty:
-        st.caption(
-            "Skipped: no cost basis in the positions file, so the gain a sale realizes "
-            "is unknown — " + ", ".join(
-                f"{s} ({a})" for s, a in zip(plan.no_basis_skips["symbol"],
-                                             plan.no_basis_skips["account"])) + "."
-        )
+        else:
+            st.caption("No tracked portfolio account resolves, so the plan leaves none out.")
+
+        plan = build_sell_plan(float(_need or 0), positions_df, accounts_df, securities_df,
+                               everywhere_df=everywhere_df,
+                               leave_out=(() if _include_tracked or _tracked_pseudo is None
+                                          else (_tracked_pseudo,)))
+        if plan.amount <= 0:
+            st.caption("Enter an amount to see which holdings the plan sells.")
+        else:
+            # A negative pending-activity line deeper than its account's cash (#705): that
+            # account's own sales cover the gap first, so the plan raises more than asked.
+            for _g in plan.pending_gaps.itertuples(index=False):
+                st.caption(
+                    f"Pending activity of {_d2(_g.pending)} in {_g.account} takes its cash "
+                    f"{_d2(_g.gap)} below zero, so the plan raises {_d2(plan.amount)} plus "
+                    f"that {_d2(_g.gap)}: the first sales in {_g.account} cover it."
+                )
+            if plan.picks.empty:
+                st.warning(
+                    f"No taxable holding can be sold under this plan, so it raises nothing "
+                    f"toward {_d2(plan.amount)}. It never sells from tax-advantaged accounts "
+                    "or the positions skipped below."
+                )
+            else:
+                _pk = plan.picks.copy()
+                _pk["why"] = [GROUP_LABEL[g] + (" (part)" if p else "")
+                              for g, p in zip(_pk["group"], _pk["partial"])]
+                # The pending-activity line is cash with no ticker.
+                _pk["symbol"] = [None if is_pending_activity(x) else x for x in _pk["symbol"]]
+                _pk = _pk[["account", "symbol", "why", "shares", "value", "cost_basis",
+                           "realized_gain"]].rename(columns={
+                    "account": "Account", "symbol": "Ticker", "why": "Why",
+                    "shares": "Shares", "value": "Value ($)", "cost_basis": "Cost basis ($)",
+                    "realized_gain": "Est. realized gain/loss ($)"})
+                st.dataframe(
+                    _pk,
+                    height=table_height(len(_pk)),
+                    width="stretch", hide_index=True, placeholder="—",
+                    column_config={
+                        "Shares": st.column_config.NumberColumn(format="%.3f"),
+                        **{c: st.column_config.NumberColumn(format="dollar") for c in
+                           ("Value ($)", "Cost basis ($)", "Est. realized gain/loss ($)")}},
+                )
+                _m1, _m2 = st.columns(2)
+                _m1.metric("Total raised", f"${plan.raised:,.2f}")
+                _m2.metric("Est. realized gain/loss", ("-" if plan.realized_gain < 0 else "")
+                           + f"${abs(plan.realized_gain):,.2f}")
+                st.caption(
+                    f"Positions as of {_as_of_date.isoformat()} ({_csv_path.name}). Cash and "
+                    "money market realize no gain and show no cost basis. A partial sale's "
+                    "cost basis and gain are pro rata to the position's totals in that file; "
+                    "the lots actually sold decide the real figure."
+                )
+                if plan.shortfall > 0:
+                    st.warning(
+                        f"The holdings this plan may sell raise {_d2(plan.raised)}, "
+                        f"{_d2(plan.shortfall)} short of {_d2(plan.target)}. It never sells "
+                        "from tax-advantaged accounts or the positions skipped below."
+                    )
+        if not plan.wash_sale_skips.empty:
+            st.markdown("**Skipped rather than sold at a loss** — the same ticker is held in "
+                        "another account:")
+            _ws = plan.wash_sale_skips[["account", "symbol", "value", "loss", "also_held_in"]]
+            st.dataframe(
+                _ws.rename(columns={"account": "Account", "symbol": "Ticker",
+                                    "value": "Value ($)", "loss": "Loss ($)",
+                                    "also_held_in": "Also held in"}),
+                height="content",
+                width="stretch", hide_index=True, placeholder="—",
+                column_config={c: st.column_config.NumberColumn(format="dollar")
+                               for c in ("Value ($)", "Loss ($)")},
+            )
+            st.caption(
+                "A wash sale occurs when you sell at a loss and, within "
+                f"{WASH_SALE_WINDOW_DAYS} days before or after the sale, buy substantially "
+                "identical stock or securities or acquire substantially identical stock for "
+                "your IRA or Roth IRA (IRS Publication 550 (2025), Wash Sales). A purchase "
+                "in that other account in that window would disallow the loss, and that "
+                "includes a reinvested dividend, which uses your dividends “to buy … more "
+                "shares” (Publication 550 (2025), Dividends Used To Buy More Stock). Only "
+                "the same ticker is checked, not another fund that may be substantially "
+                "identical."
+            )
+        if not plan.no_basis_skips.empty:
+            st.caption(
+                "Skipped: no cost basis in the positions file, so the gain a sale realizes "
+                "is unknown — " + ", ".join(
+                    f"{s} ({a})" for s, a in zip(plan.no_basis_skips["symbol"],
+                                                 plan.no_basis_skips["account"])) + "."
+            )
+        st.divider()
 
     # ── Allocation before and after ─────────────────────────────────────────────
-    st.markdown("**Allocation before and after the plan**")
-    try:
-        _targets = policy_targets(asset_classes_df, securities_df)
-        _alloc = allocation_table(positions_df, securities_df, compositions_df, _targets,
-                                  plan_sales(plan))
-    except ValueError as exc:
-        st.error(f"The allocation could not be built: {exc}")
-    else:
-        _al = _alloc.rename(columns={
-            "broad_class": "Class", "target_pct": "Policy target",
-            "before_pct": "Before", "after_pct": "After the plan"})
-        _al["Change (pts)"] = _al["After the plan"] - _al["Before"]
-        st.dataframe(
-            _al[["Class", "Policy target", "Before", "After the plan", "Change (pts)"]],
-            height="content",
-            width="stretch", hide_index=True, placeholder="—",
-            column_config={
-                **{c: st.column_config.NumberColumn(format="%.1f%%")
-                   for c in ("Policy target", "Before", "After the plan")},
-                "Change (pts)": st.column_config.NumberColumn(format="%+.1f")},
-        )
-        _held = set(positions_df["symbol"].astype(str))
-        _blends = sorted(set(compositions_df["fund_symbol"].astype(str)) & _held)
-        st.caption(
-            "The household's accounts in the positions file. "
-            + (("Blended funds are looked through with their fund_compositions rows: "
-                + ", ".join(_blends) + ". ") if _blends else
-               "No blended fund is held, so nothing is looked through. ")
-            + "Bank accounts outside the positions file are left out. The sale proceeds "
-            "leave the household: the after column weighs what remains. A class the "
-            "policy sets no target for shows —."
-        )
-    st.divider()
+    with _grid_plan.container(key="endow-panel-liquidity-allocation"):
+        st.subheader("Allocation before and after the plan")
+        try:
+            _targets = policy_targets(asset_classes_df, securities_df)
+            _alloc = allocation_table(positions_df, securities_df, compositions_df, _targets,
+                                      plan_sales(plan))
+        except ValueError as exc:
+            st.error(f"The allocation could not be built: {exc}")
+        else:
+            _al = _alloc.rename(columns={
+                "broad_class": "Class", "target_pct": "Policy target",
+                "before_pct": "Before", "after_pct": "After the plan"})
+            _al["Change (pts)"] = _al["After the plan"] - _al["Before"]
+            st.dataframe(
+                _al[["Class", "Policy target", "Before", "After the plan", "Change (pts)"]],
+                height="content",
+                width="stretch", hide_index=True, placeholder="—",
+                column_config={
+                    **{c: st.column_config.NumberColumn(format="%.1f%%")
+                       for c in ("Policy target", "Before", "After the plan")},
+                    "Change (pts)": st.column_config.NumberColumn(format="%+.1f")},
+            )
+            _held = set(positions_df["symbol"].astype(str))
+            _blends = sorted(set(compositions_df["fund_symbol"].astype(str)) & _held)
+            st.caption(
+                "The household's accounts in the positions file. "
+                + (("Blended funds are looked through with their fund_compositions rows: "
+                    + ", ".join(_blends) + ". ") if _blends else
+                   "No blended fund is held, so nothing is looked through. ")
+                + "Bank accounts outside the positions file are left out. The sale proceeds "
+                "leave the household: the after column weighs what remains. A class the "
+                "policy sets no target for shows —."
+            )
+        st.divider()
 
 # ── The ladder ───────────────────────────────────────────────────────────────────
 with col:
@@ -500,15 +505,19 @@ with col:
         _pts.append({"Cumulative gross raised ($)": _prev, "Marginal cost %": _pct_t})
         _pts.append({"Cumulative gross raised ($)": _end, "Marginal cost %": _pct_t})
         _prev = _end
-    st.line_chart(pd.DataFrame(_pts), x="Cumulative gross raised ($)", y="Marginal cost %", height=240)
-    st.caption(
-        f"Cost ÷ gross of each block, cheapest first: **Tier 1 ≈ {_p(1):.1f}%** → "
-        f"**Tier 2 ≈ {_p(2):.1f}%** ({_gain_note}, on the embedded gain only) → "
-        f"**Tier 3 ≈ {_p(3):.1f}%** ({EARLY_WITHDRAWAL_PENALTY:.0%} penalty"
-        + (f", {HSA_NONMEDICAL_PENALTY:.0%} in the HSA," if _has_hsa else "")
-        + f" + ordinary on the whole withdrawal). You can raise ~{_d(_b1)} before touching "
-        f"a taxable gain, and ~{_d(_b2)} before touching retirement."
-    )
+    # From 2,200px the chart beside its caption (app.py's stylesheet).
+    _grid_cost = st.container(key="endow-grid-liquidity-cost")
+    with _grid_cost.container(key="endow-panel-liquidity-cost-chart"):
+        st.line_chart(pd.DataFrame(_pts), x="Cumulative gross raised ($)", y="Marginal cost %", height=240)
+    with _grid_cost.container(key="endow-panel-liquidity-cost-caption"):
+        st.caption(
+            f"Cost ÷ gross of each block, cheapest first: **Tier 1 ≈ {_p(1):.1f}%** → "
+            f"**Tier 2 ≈ {_p(2):.1f}%** ({_gain_note}, on the embedded gain only) → "
+            f"**Tier 3 ≈ {_p(3):.1f}%** ({EARLY_WITHDRAWAL_PENALTY:.0%} penalty"
+            + (f", {HSA_NONMEDICAL_PENALTY:.0%} in the HSA," if _has_hsa else "")
+            + f" + ordinary on the whole withdrawal). You can raise ~{_d(_b1)} before touching "
+            f"a taxable gain, and ~{_d(_b2)} before touching retirement."
+        )
     st.divider()
 
 # ── How to read ──────────────────────────────────────────────────────────────────
