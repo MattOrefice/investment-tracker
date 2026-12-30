@@ -823,11 +823,21 @@ def year_span(year: int, bt: Backtest) -> str:
 
 
 def year_label(year: int, bt: Backtest) -> str:
-    """'2008', or for a year the backtest holds fewer than twelve months of,
-    '2006, partial (March to December)'."""
+    """'2008', or for a year the backtest holds fewer than twelve months of, the months
+    it holds, as Performance's Calendar Years table names them: '2006 (from March)' when
+    the year starts late, '2026 (to September)' when it ends early, '2006 (March to
+    September)' when it does both, and '2007 (January)' for a single month."""
     if year not in bt.statistics[POLICY].partial_years:
         return str(year)
-    return f"{year}, partial ({year_span(year, bt)})"
+    months = [pd.Period(m, "M") for m in bt.returns.index if m.startswith(f"{year}-")]
+    first, last = months[0], months[-1]
+    if first == last:
+        return f"{year} ({first.strftime('%B')})"
+    if last.month == 12:
+        return f"{year} (from {first.strftime('%B')})"
+    if first.month == 1:
+        return f"{year} (to {last.strftime('%B')})"
+    return f"{year} ({first.strftime('%B')} to {last.strftime('%B')})"
 
 
 def rebalance_sentence(bt: Backtest) -> str:

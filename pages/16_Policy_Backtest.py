@@ -360,8 +360,10 @@ with col:
             plot_bgcolor="white",
             paper_bgcolor="white",
             font=dict(color="#333"),
+            # The years alone: "partial" on a second line printed over the next year on a
+            # phone, and the hatching and the subtitle say it.
             xaxis=dict(type="category", tickmode="array", tickvals=[str(y) for y in years],
-                       ticktext=[f"{y}<br>partial" if y in partial else str(y) for y in years]),
+                       ticktext=[str(y) for y in years]),
             yaxis=dict(gridcolor="#E8E8E8", ticksuffix="%", zeroline=True,
                        zerolinecolor="#888888", automargin=True),
         )
@@ -377,12 +379,13 @@ with col:
                         f"{(mine - bt.statistics[n].calendar_years[y]) * 100:+.2f} pp"
                         for n in bt.comparisons})
             table.append(row)
-        # The Year column fits its longest label, about 6.5 pixels a character.
+        # The Year column fits its longest label in the page's largest type, at 3,408:
+        # about 9 pixels a character.
         labels = [r["Year"] for r in table]
         by_year = pd.DataFrame(table).set_index("Year")
         st.dataframe(by_year, width="stretch", height="content",
                      column_config=figures_right(by_year, {"_index": st.column_config.Column(
-                         "Year", width=round(6.5 * max(map(len, labels))) + 24)}))
+                         "Year", width=round(9 * max(map(len, labels))) + 32)}))
         st.caption(
             "Each calendar year's hypothetical return: the months the backtest holds in it, "
             f"compounded. The {naive_60_40_label()} is {naive_60_40_legs()}. The last two "
