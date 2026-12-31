@@ -547,8 +547,8 @@ def test_the_calendar_read():
         "Of the 2 full calendar years from 2007 to 2008, the policy's return was below that "
         "of the S&P 500 (SPY) in 1 and at or above it in 1. It was below that of the 60/40 "
         "in 1 and at or above it in 1. The policy's best of those years was 2007, at +5.0%, "
-        "and its worst 2008, at -30.0%. 2006 (March to December) and 2009 (January to June) "
-        "are partial years, not counted here.")
+        "and its worst 2008, at -30.0%. 2006 (from March) and 2009 (to June) are partial "
+        "years, not counted here.")
 
 
 def test_the_calendar_read_with_one_full_year_and_with_none():
@@ -557,12 +557,12 @@ def test_the_calendar_read_with_one_full_year_and_with_none():
                                              pb.SIXTY_FORTY: {"2007-01": 0.04}})
     assert pb.calendar_read(bt) == (
         "In 2007, the only full calendar year, the returns were +5.0% for the policy, +6.0% "
-        "for the S&P 500 (SPY), and +4.0% for the 60/40. 2006 (March to December) is a "
-        "partial year, not counted here.")
+        "for the S&P 500 (SPY), and +4.0% for the 60/40. 2006 (from March) is a partial "
+        "year, not counted here.")
     bt = _calendar(_months("2006-03", 10), {n: {} for n in NAMES})
     assert pb.calendar_read(bt) == (
         "From March 2006 to December 2006, the backtest holds no full calendar year, so "
-        "none is counted. 2006 (March to December) is a partial year, not counted here.")
+        "none is counted. 2006 (from March) is a partial year, not counted here.")
 
 
 def test_the_rebalance_read():
