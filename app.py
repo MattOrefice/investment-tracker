@@ -37,8 +37,9 @@ if IS_DEMO:
     initialize_db()          # demo.db is committed/prebuilt — just ensure base schema
     # The daily price refresh, BEFORE the landing page reads its date (#368 item 3):
     # settled closes and dividends past the snapshot, into the runtime cache. It runs
-    # when due (the next close after a success, a timer after a failure) and returns
-    # at once otherwise; the banner reports what it served and whether it failed.
+    # when due (the next close after a success, a timer after a failure or after a
+    # success that lacks only the latest close due) and returns at once otherwise; the
+    # banner reports what it served and whether it failed.
     from src.demo_refresh import refresh_if_due
     with st.spinner("Fetching the latest settled prices…"):
         refresh_if_due()

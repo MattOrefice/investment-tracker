@@ -13,6 +13,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -60,13 +61,20 @@ def demo(tmp_path, monkeypatch):
     prices._reset_trailing_memo()
     calls = []
 
-    def answer(fail=()):
+    def answer(fail=(), no_close=None):
+        """``no_close`` {ticker: n}: that ticker's answer holds its last n bars with no
+        close in them, as Yahoo's did on the evening of December 30, 2026."""
         def get(url, params=None, timeout=None):
             ticker = url.rstrip("/").split("/")[-1]
             calls.append(ticker)
             if fail == "all" or ticker in fail:
                 raise OSError(f"unreachable: {ticker}")
-            return _session_get(url, params, timeout)
+            resp = _session_get(url, params, timeout)
+            n = (no_close or {}).get(ticker, 0)
+            if n:
+                closes = resp.json()["chart"]["result"][0]["indicators"]["quote"][0]["close"]
+                closes[-n:] = [None] * n
+            return resp
         monkeypatch.setattr(prices._SESSION, "get", get)
 
     return copy, calls, answer
@@ -98,6 +106,68 @@ def test_a_failed_fetch_serves_the_snapshot_and_waits_for_its_timer(demo):
     assert len(calls) == n, "no attempt before the timer"
     assert refresh.refresh_if_due(NOW + refresh.RETRY_AFTER + timedelta(minutes=1)) is not st
     assert len(calls) > n, "the timer lets the next attempt through"
+
+
+def test_a_close_not_yet_published_is_asked_for_again_in_half_an_hour(demo):
+    """The evening of December 30, 2026: the answer for each of 16 tickers held a December
+    30 bar with no close in it. The refresh recorded "fetched", served December 29 and
+    set its next attempt for the next day's close. Here a holding's answer holds today's
+    bar without its close: the fetch succeeds, serves yesterday, and asks again after
+    RETRY_AFTER. The full answer then serves today and goes back to the daily timer."""
+    _copy, calls, answer = demo
+    assert "VOO" in refresh._frontier_tickers(), "premise: VOO is a holding"
+    assert refresh.last_close_due(NOW) == date(2026, 9, 24), "premise: today's close is due"
+    answer(no_close={"VOO": 1})
+    st = refresh.refresh_if_due(NOW)
+    assert st.status == "fetched" and st.failed == (), _why(st)
+    assert st.served_through == "2026-09-23", _why(st)
+    assert st.next_attempt_at == NOW + refresh.RETRY_AFTER, (
+        "the only close missing is the one not yet published: ask again in half an hour")
+    n = len(calls)
+    assert refresh.refresh_if_due(NOW + timedelta(minutes=10)) is st and len(calls) == n, (
+        "nothing fetches before the timer")
+
+    answer()
+    st = refresh.refresh_if_due(NOW + refresh.RETRY_AFTER)
+    assert len(calls) > n, "the timer lets the next attempt through"
+    assert st.status == "fetched" and st.served_through == "2026-09-24", _why(st)
+    assert st.next_attempt_at == datetime(2026, 9, 25, 20, 30, tzinfo=timezone.utc), (
+        "with today's close served: the next New York close plus the publish margin")
+
+
+def test_a_holding_two_sessions_behind_keeps_the_daily_schedule(demo):
+    """Two closes missing is not a close the provider is late with: a fund that stops
+    trading would otherwise set off a fetch every half hour. The banner states the lag
+    with the fetch time."""
+    _copy, calls, answer = demo
+    answer(no_close={"VOO": 2})
+    st = refresh.refresh_if_due(NOW)
+    assert st.status == "fetched" and st.served_through == "2026-09-22", _why(st)
+    assert st.next_attempt_at == datetime(2026, 9, 25, 20, 30, tzinfo=timezone.utc)
+    n = len(calls)
+    assert refresh.refresh_if_due(NOW + refresh.RETRY_AFTER) is st and len(calls) == n, (
+        "no attempt on the half-hour timer")
+    assert as_of_live_line(date(2026, 9, 24)) == (
+        "Prices through September 22, 2026 (settled closes, fetched September 24, 2026 at "
+        "6:00 PM ET), 1 trading day behind.")
+
+
+_ET = ZoneInfo("America/New_York")
+
+
+@pytest.mark.parametrize("at, due", [
+    (datetime(2026, 12, 30, 16, 29, tzinfo=_ET), date(2026, 12, 29)),  # before the margin
+    (datetime(2026, 12, 30, 16, 30, tzinfo=_ET), date(2026, 12, 30)),  # the close plus it
+    (datetime(2026, 12, 31, 2, 0, tzinfo=timezone.utc), date(2026, 12, 30)),  # 9 PM ET
+    (datetime(2026, 12, 31, 9, 30, tzinfo=_ET), date(2026, 12, 30)),   # next morning
+    (datetime(2026, 9, 26, 18, 0, tzinfo=_ET), date(2026, 9, 25)),     # Saturday
+    (datetime(2026, 9, 28, 9, 0, tzinfo=_ET), date(2026, 9, 25)),      # Monday morning
+    (datetime(2026, 11, 26, 18, 0, tzinfo=_ET), date(2026, 11, 25)),   # Thanksgiving
+    (datetime(2027, 1, 1, 18, 0, tzinfo=_ET), date(2026, 12, 31)),     # New Year's Day
+    (datetime(2027, 1, 4, 9, 0, tzinfo=_ET), date(2026, 12, 31)),      # holiday + weekend
+])
+def test_last_close_due_is_the_latest_session_whose_close_has_published(at, due):
+    assert refresh.last_close_due(at) == due
 
 
 def test_reads_do_not_fetch_once_the_refresh_runs(demo):
@@ -184,6 +254,12 @@ def _state(status, served, before=None, attempted=NOW):
 @pytest.mark.parametrize("st, frontier, text", [
     (_state("fetched", "2026-09-23"), "2026-09-23",
      "Prices through September 23, 2026 (settled closes, fetched September 24, 2026 at 6:00 PM ET)."),
+    (_state("fetched", "2026-09-22"), "2026-09-22",
+     "Prices through September 22, 2026 (settled closes, fetched September 24, 2026 at 6:00 PM "
+     "ET), 1 trading day behind."),
+    (_state("fetched", "2026-09-18"), "2026-09-18",
+     "Prices through September 18, 2026 (settled closes, fetched September 24, 2026 at 6:00 PM "
+     "ET), 3 trading days behind."),
     (_state("failed", "2026-07-20"), "2026-07-20",
      "Prices through July 20, 2026 (settled closes), 46 trading days behind. The daily price fetch "
      "failed September 24, 2026 at 6:00 PM ET; serving the committed snapshot until it "

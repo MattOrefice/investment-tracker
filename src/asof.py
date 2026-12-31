@@ -406,18 +406,24 @@ def as_of_live_line(
     basis = "as served to this page" if coverage is not None else "settled closes"
 
     # The demo's daily refresh (#368 item 3), when it has run in this process. After
-    # a success that reached this date, the date is as current as settled closes
-    # allow, so the line says when it was fetched, ahead of state 1: once the
-    # refresh stores today's close the frontier IS today, and the fetch time is the
-    # part the reader needs. After a failure, the line says so, what is served in
-    # its place, and when it retries: a failed fetch must never read as a quiet old
-    # date.
+    # a success that reached this date, the line says when it was fetched, ahead of
+    # state 1: once the refresh stores today's close the frontier IS today, and the
+    # fetch time is the part the reader needs. Alone, that line says the date is as
+    # current as settled closes allow, so it stands alone only when no close is
+    # missing (_sessions_missing); otherwise it states the lag too, since a success
+    # can serve a date behind, as when a holding stops trading. After a failure, the
+    # line says so, what is served in its place, and when it retries: a failed fetch
+    # must never read as a quiet old date.
     from src.demo_refresh import state as _refresh_state
     refresh = _refresh_state()
     if (refresh is not None and refresh.status == "fetched" and not gap
             and refresh.served_through and served >= date.fromisoformat(refresh.served_through)):
-        return (f"Prices through {format_long_date(served)} ({basis}, fetched "
-                f"{_when(refresh.attempted_at)})." + _unread_dividend_sentence(ref))
+        line = (f"Prices through {format_long_date(served)} ({basis}, fetched "
+                f"{_when(refresh.attempted_at)})")
+        missing = _sessions_missing(served, ref)
+        if missing:
+            line += f", {missing} trading day{'' if missing == 1 else 's'} behind"
+        return line + "." + _unread_dividend_sentence(ref)
 
     if lag <= 0 and not gap:
         # A page whose coverage record saw the open session's bar lands here, so this

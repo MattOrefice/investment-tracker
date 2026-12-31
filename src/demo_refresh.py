@@ -8,8 +8,15 @@ over the snapshot. demo.db is never written.
 
 WHEN. After a success, the next attempt waits for the next New York close plus a
 margin for the provider to publish it: no newer settled close can exist before then,
-and a container that stays up still moves daily. After a failure, the next attempt
-waits RETRY_AFTER. Between attempts nothing fetches, because the refresh switches off
+and a container that stays up still moves daily. One success waits less: when the only
+close the served date lacks is the latest one due (last_close_due), the provider has
+not published that close yet, and the next attempt waits RETRY_AFTER. On the evening
+of December 30, 2026 the answer for each of 16 tickers held a December 30 bar with no
+close in it, and the refresh served December 29 until the next day's close. A holding
+two or more sessions behind is not waiting on a late close and keeps the daily
+schedule, so a fund that stops trading does not set off a fetch every half hour.
+After a failure, the next attempt waits RETRY_AFTER. Between attempts nothing fetches,
+because the refresh switches off
 the price layer's gap fills (prices.set_gap_fetch): a failed fetch is retried on a
 timer, never on every render, which would slow every page and invite throttling.
 
@@ -372,6 +379,40 @@ def next_close_after(t: datetime) -> datetime:
     return c.astimezone(timezone.utc)
 
 
+def last_close_due(t: datetime) -> date:
+    """The latest New York session whose close, plus the publish margin, has passed at
+    ``t``: the newest settled close the provider can be expected to hold then. Before
+    4:30 PM it is the session before today's, and on a weekend or a holiday the last
+    session before it (NYSE_HOLIDAYS)."""
+    ny = t.astimezone(_NY)
+    d = ny.date()
+    if ny.replace(hour=16, minute=0, second=0, microsecond=0) + _PUBLISH_MARGIN > ny:
+        d -= timedelta(days=1)
+    while not is_session(d):
+        d -= timedelta(days=1)
+    return d
+
+
+def _closes_lacking(served: date, due: date) -> int:
+    """The sessions after ``served`` through ``due``: the closes ``served`` lacks."""
+    day, n = served + timedelta(days=1), 0
+    while day <= due:
+        n += is_session(day)
+        day += timedelta(days=1)
+    return n
+
+
+def _next_attempt(now: datetime, ok: bool, served: Optional[str]) -> datetime:
+    """When the next attempt may run (see WHEN in the module docstring): RETRY_AFTER
+    after a failure, or after a success whose served date lacks only the latest close
+    due; otherwise the next close."""
+    if not ok:
+        return now + RETRY_AFTER
+    if served and _closes_lacking(date.fromisoformat(served), last_close_due(now)) == 1:
+        return now + RETRY_AFTER
+    return next_close_after(now)
+
+
 def _frontier_tickers() -> "set[str]":
     """The tickers the banner's frontier is taken over: the portfolio's holdings, with
     SPAXX priced off BIL, as committed_price_frontier reads them."""
@@ -431,7 +472,7 @@ def _attempt(now: datetime) -> RefreshState:
     return RefreshState(
         status="fetched" if ok else "failed",
         attempted_at=now,
-        next_attempt_at=next_close_after(now) if ok else now + RETRY_AFTER,
+        next_attempt_at=_next_attempt(now, ok, served),
         served_through=served,
         fetched_before=before,
         failed=failed,
