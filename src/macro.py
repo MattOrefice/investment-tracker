@@ -781,15 +781,20 @@ def regime_explanation(label: str | None, t10y2y: float | None,
     thresholds: what fired, then what did not (audit item 5). Written from the same
     comparisons the classifier makes, so the explanation cannot contradict the label.
     It used to be one fixed sentence per label ("the yield curve is inverted or labor
-    markets are historically tight") beside a +0.31% curve."""
+    markets are historically tight") beside a +0.31% curve.
+
+    The curve and its trigger are in basis points, as the page's table and panel print the
+    spread; t10y2y and REGIME_CURVE_TRIGGER stay in the series' own percent."""
+    from src.prose_helpers import signed
+
     def _curve() -> str:
-        return (f"the 2/10 curve at {t10y2y:+.2f}%" if t10y2y is not None
+        return (f"the 2/10 curve at {signed(t10y2y * 100)} bps" if t10y2y is not None
                 else "the 2/10 curve (unavailable)")
 
     def _ur() -> str:
         return f"unemployment at {unrate:.1f}%" if unrate is not None else "unemployment (unavailable)"
 
-    trig = f"{REGIME_CURVE_TRIGGER:+.2f}%"
+    trig = f"{signed(REGIME_CURVE_TRIGGER * 100)} bps"
     if label == "Recession":
         return "Recession: the NBER recession indicator (USREC) reads 1."
     if label == "Early-cycle":
