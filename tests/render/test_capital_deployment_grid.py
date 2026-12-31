@@ -162,6 +162,22 @@ def test_the_corrective_cash_help_names_deploy_new_cash_without_placing_it(outsi
     assert "above" not in asked[0].help and "below" not in asked[0].help
 
 
+def test_the_differences_between_weights_are_in_percentage_points(amount):
+    """The check's drift and the preview's change are differences between two weights, so
+    they print in percentage points, as SAA and Household View print theirs, where a
+    percent sign read as a share of the book. Labels and formats only: the columns keep
+    their names in the data (December 2026)."""
+    import json
+    printed = {}
+    for table in amount.dataframe:
+        config = json.loads(table.proto.columns)
+        for name in ("Drift", "Change"):
+            if name in table.value.columns:
+                printed[name] = (config[name]["label"], config[name]["type_config"]["format"])
+    assert printed == {"Drift": ("Drift (pp)", "%+.1f"), "Change": ("Change (pp)", "%+.1f")}
+    assert not [c for t in amount.dataframe for c in t.value.columns if "(pp)" in c]
+
+
 def test_the_caption_does_not_place_the_share_counts(amount):
     said = [c.value for c in amount.caption if "share counts" in c.value]
     assert len(said) == 1 and "the share counts recompute automatically" in said[0]
