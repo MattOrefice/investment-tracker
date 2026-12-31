@@ -128,6 +128,16 @@ def test_the_shares_the_preview_and_their_caption_in_a_panel_of_their_own(amount
     assert not [e for e in _in(elements, f"{P}cash") if e.type == "expander"]
 
 
+def test_the_shares_and_the_drift_preview_open_expanded(amount):
+    """At 3,408 the shares left room under them, beside the taller amounts, and the preview
+    opened closed. Open, it fills that room; below 2,200px the page is longer by its table
+    (December 2026)."""
+    opened = [(e.label, e.proto.expanded) for e in _in(rendered(amount), f"{P}shares")
+              if e.type == "expander"]
+    assert opened == [("Suggested Shares (recomputed from edited amounts)", True),
+                      ("Post-deployment drift preview", True)], opened
+
+
 def test_the_rebalancing_check_ends_in_its_divider_and_methodology_keeps_the_full_width(request):
     for name, at in _cases(request).items():
         elements = rendered(at)
