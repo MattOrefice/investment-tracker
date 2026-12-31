@@ -45,6 +45,7 @@ from pathlib import Path
 import pytest
 
 from tests import locked_figures as lf
+from tests.page_layout import tables
 from tests.conftest import (
     FROZEN_BOOK,
     before_the_policy_was_held,
@@ -404,8 +405,7 @@ def _saa_page_target(book_path: Path, monkeypatch, tmp_path) -> float:
         st.cache_data.clear()
         unpin_leftovers()
     assert not at.exception, [str(e.value) for e in at.exception]
-    table = next(d.value for d in at.dataframe if "Target (%)" in d.value.columns)
-    return float(table.set_index("Sleeve").loc["US Large Core", "Target (%)"])
+    return float(tables(at)["saa-allocation"].loc["US Large Core", "Target"].rstrip("%"))
 
 
 def test_a_target_changed_after_the_quarters_locked_moves_the_live_page_and_no_locked_report(

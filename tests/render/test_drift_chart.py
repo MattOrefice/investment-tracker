@@ -15,6 +15,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from src.db import get_connection
+from tests.page_layout import tables
 
 pytestmark = pytest.mark.usefixtures("frozen_book_module")
 
@@ -40,10 +41,10 @@ def _values(raw) -> "list[float]":
 
 
 def test_the_table_prints_the_saas_targets(performance, targets):
-    table = next(d.value for d in performance.dataframe if "Drift (bps)" in d.value.columns)
-    shown = dict(zip(table["Sleeve"], table["Target"]))
-    assert shown == {s: pytest.approx(targets[s], abs=1e-9) for s in shown}
-    assert any(f"{t:.1f}" != f"{round(t / 100, 4) * 100 + 1e-9:.1f}" for t in shown.values()), (
+    shown = tables(performance)["performance-drift"]["Target"].to_dict()
+    assert shown == {s: f"{targets[s]:.1f}%" for s in shown}
+    assert any(f"{targets[s]:.1f}" != f"{round(targets[s] / 100, 4) * 100 + 1e-9:.1f}"
+               for s in shown), (
         "premise: a target that prints differently once rounded to four decimals")
 
 
@@ -63,13 +64,13 @@ def test_the_page_and_the_report_read_one_drift_rule(performance):
     flagged a drift over 20% of a sleeve's own target too, and the page named the sleeves
     only the report flagged."""
     from src.reports import _drift_status
-    table = next(d.value for d in performance.dataframe if "Drift (bps)" in d.value.columns)
-    read = {r["Sleeve"]: [_drift_status(r["Drift (bps)"], r["Target"] * 100,
-                                        float(r["Band (±bps)"][1:]), band_alone=rule)
-                          for rule in (True, False)]
-            for _, r in table.iterrows()}
-    page = {r["Sleeve"]: "Within" if r["Status"] == "✓ Within" else "Drift"
-            for _, r in table.iterrows()}
+    table = tables(performance)["performance-drift"]
+    read = {sleeve: [_drift_status(float(r["Drift, bps"]), float(r["Target"].rstrip("%")) * 100,
+                                   float(r["Band, bps"][1:]), band_alone=rule)
+                     for rule in (True, False)]
+            for sleeve, r in table.iterrows()}
+    page = {sleeve: "Within" if r["Status"] == "Within" else "Drift"
+            for sleeve, r in table.iterrows()}
     assert {s: now for s, (now, _old) in read.items()} == page
     assert [s for s, (now, old) in read.items() if now != old], (
         "premise: a sleeve inside its band drifts more than 20% of its target")

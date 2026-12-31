@@ -18,24 +18,18 @@ from src.coverage import cash_at_nav, unresolved_in_weights, unresolved_marker
 from src.macro import percentile as macro_percentile
 from src.macro import series_without_waiting
 from src.prose_helpers import (and_list, blend_split_sentence, cape_valuation_sentence,
-                               escape_md, real_yield_condition_note)
+                               escape_md, real_yield_condition_note, signed)
 from src.rebalance import compute_drift, interpret_rebalance_status
 from src.sleeve_config import international_sleeves, parent_display as _dn, sleeve_holdings
 from src.shiller import (earlier_years_at_or_above, get_cape_series, latest_reading,
                          read_clause)
 from src.simulated_history import start_month
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account)
+from src.charts import NAVY, OCHRE, STEEL, house_style
+from src.ui_helpers import (demo_portfolio_phrase, figures_table, key_figures, page_head,
+                            page_notes, panel_head, panels, render_footer, render_page_header,
+                            require_portfolio_account, show_chart, show_legend)
 render_page_header()
 require_portfolio_account("Strategic Asset Allocation")
-
-
-PARENT_COLORS = {
-    "Equity":        "#3D5A80",
-    "Fixed Income":  "#4A7C59",
-    "Real Assets":   "#8B7355",
-    "Cash":          "#AEAEAE",
-}
 
 
 def _safe_md(text):
@@ -142,29 +136,17 @@ def _require_weight(rows, name: str, *, kind: str = "sleeve") -> float:
     )
 
 # ── Header ─────────────────────────────────────────────────────────────────────
-if IS_DEMO:
-    st.info(get_demo_banner_text())
-
-col = st.container()
-with col:
-    st.title("Strategic Asset Allocation")
-    st.caption("Target weights, tolerance bands, and rationale")
-    # Deferred into a slot: the banner reports coverage, which is not known until
-    # the sleeve weights load further down. The slot holds its position so the
-    # rendered order is unchanged. The Performance page does the same.
-    _asof_slot = st.empty()
-    _asof_slot.caption(as_of_banner())
-    st.divider()
+# The banner reports coverage, which is not known until the sleeve weights load below.
+_status = page_head("Strategic Asset Allocation", "Target weights, tolerance bands, and rationale.")
+_status.caption(as_of_banner())
+_figures = st.container()
+_notes = st.container()
+# The sleeves, then why: the thesis reads beside the table it argues for.
+_allocation, _thesis = panels("lead", "saa-policy", "allocation", "thesis")
 
 # ── Investment thesis ──────────────────────────────────────────────────────────
-# From 2,200px the thesis, then the policy bar and its legend, sit beside the sleeve
-# table (app.py's stylesheet): the two sections share one panel, and both panels end
-# in a divider.
-_grid_policy = st.container(key="endow-grid-saa-policy")
-_policy = _grid_policy.container(key="endow-panel-saa-policy")
-col = _policy
-with col:
-    st.subheader("Investment Thesis")
+with _thesis:
+    panel_head("Investment Thesis")
     _equity_wt   = _require_weight(parents, "Equity", kind="parent")
     # Summed over the developed-international sleeves PRESENT IN THIS BOOK, read
     # from the DB — one sleeve on the personal book, four on the demo book. The
@@ -240,80 +222,17 @@ with col:
         f"({round(_tips_wt * 100)}%) adds real-yield exposure against the inflation tail nothing "
         f"else hedges."
     )
-    st.divider()
-
-# ── Top-level allocation chart ──────────────────────────────────────────────────
-col = _policy
-with col:
-    fig = go.Figure()
-    for p in parents:
-        pct   = round(p["target_weight"] * 100)
-        dname = _dn(p["name"])
-        color = PARENT_COLORS.get(dname, "#888888")
-        # Suppress in-bar text on segments under 12%: narrow slices render
-        # illegible (vertical letter-stacks on mobile, cramped on desktop). The
-        # legend directly below carries the exact value for every segment.
-        if pct < 12:
-            label = ""
-        elif pct >= 14:
-            label = f"<b>{dname}</b>  {pct}%"
-        else:  # 12–13%
-            label = f"<b>{dname}</b>"
-        fig.add_trace(go.Bar(
-            name=dname,
-            x=[pct],
-            y=[""],
-            orientation="h",
-            marker_color=color,
-            marker_line_width=0,
-            text=label,
-            textposition="inside",
-            insidetextanchor="middle",
-            textfont=dict(color="white"),
-        ))
-    fig.update_layout(
-        barmode="stack",
-        height=90,
-        paper_bgcolor="white",
-        plot_bgcolor="white",
-        showlegend=False,
-        margin=dict(l=0, r=0, t=4, b=4),
-        xaxis=dict(range=[0, 100], showticklabels=False, showgrid=False,
-                   zeroline=False, fixedrange=True),
-        yaxis=dict(showticklabels=False, showgrid=False,
-                   zeroline=False, fixedrange=True),
-    )
-    st.plotly_chart(fig, width='stretch', config={"displayModeBar": False})
-    # Legend row anchors small-segment labels that can't fit inside the bar
-    legend_parts = []
-    for p in parents:
-        dname = _dn(p["name"])
-        c     = PARENT_COLORS.get(dname, "#888")
-        pct   = round(p["target_weight"] * 100)
-        legend_parts.append(
-            f'<span style="color:{c}">■</span>'
-            f'&nbsp;<span style="color:#555; font-size:0.85rem">{dname} {pct}%</span>'
-        )
-    st.markdown("&emsp;".join(legend_parts), unsafe_allow_html=True)
-    st.divider()
 
 # ── Sub-class table ────────────────────────────────────────────────────────────
-col = _grid_policy.container(key="endow-panel-saa-allocation")
-with col:
-    st.subheader("Sleeve Allocation")
-    st.caption(
-        f"Actual weights are for the {demo_portfolio_phrase()}; targets are SAA policy."
-        if IS_DEMO else
-        f"Actual weights are the **{get_portfolio_account()['display_name']}** "
-        "self-directed taxable book (traded ledger); targets are SAA policy. "
-        "Retirement and externally-managed accounts are on the Household View."
-    )
+with _allocation:
+    panel_head("Sleeve Allocation")
 
     _band_line = ""
     _cash_note = ""
     _gap_note = None
     _cash_nav = None
     _weights = None
+    _cash_pct = None
     try:
         _sw, _sw_cov = sleeve_weights_with_coverage(today_et().isoformat())
         # Only an unresolved holding the ex-cash weights include distorts them (#660).
@@ -323,7 +242,7 @@ with col:
         _cash_nav = cash_at_nav(_sw_cov)
         # Rewrite the banner now that coverage is known. Until this point it has
         # the frontier only, which is honest but says nothing about completeness.
-        _asof_slot.caption(as_of_banner(coverage=_sw_cov))
+        _status.caption(as_of_banner(coverage=_sw_cov))
         if not _sw.empty:
             _weights = dict(zip(_sw.index, _sw["Actual Weight"].values))
             _targets = {sc["name"]: sc["target_weight"] for sc in sub_classes}
@@ -336,7 +255,7 @@ with col:
                 # the hardcoded "9" was stale on the demo render.
                 _n_strategic = sum(1 for sc in sub_classes if sc["target_weight"] > 0)
                 _cash_note = (
-                    f"Operational cash: **${_cash_mv:,.0f}**, {_cash_pct:.1f}% of total, held in "
+                    f"Operational cash: **\\${_cash_mv:,.0f}**, {_cash_pct:.1f}% of total, held in "
                     f"SPAXX with no target. The {_n_strategic} sleeves' weights are shares of "
                     "what is invested."
                 )
@@ -361,146 +280,123 @@ with col:
         # The band verdict is computed from those same weights, so neither "in
         # band" nor "out of band" is a claim the data supports. Withdraw it rather
         # than qualify it: a qualified verdict is still read as a verdict.
-        st.caption(
-            "**Band status:** unavailable — the book could not be fully priced. "
-            "Full drift detail and corrective contributions are on the Capital "
-            "Deployment page."
-        )
+        _band_status = ("**Band status:** unavailable — the book could not be fully priced. "
+                        "Full drift detail and corrective contributions are on the Capital "
+                        "Deployment page.")
     elif _band_line:
         _icon = "✓" if "within their tolerance" in _band_line else "⚠"
-        st.caption(
-            f"**Band status:** {_icon} {_band_line} "
-            "Full drift detail and corrective contributions are on the Capital Deployment page."
-        )
+        _band_status = (f"**Band status:** {_icon} {_band_line} Full drift detail and corrective "
+                        "contributions are on the Capital Deployment page.")
     else:
-        st.caption(
-            "Targets shown. Current drift relative to targets and band-breach status "
-            "are on the Capital Deployment page."
-        )
-    if _cash_note:
-        st.caption(_cash_note)
-    # Actual and Drift are the columns the caption above describes. A targeted
-    # sleeve with no holding reads 0.0 actual. Without weights (nothing held, or the
-    # read failed) the columns are left out rather than shown empty.
-    rows = []
+        _band_status = ("Targets shown. Current drift relative to targets and band-breach status "
+                        "are on the Capital Deployment page.")
+    # A targeted sleeve with no holding reads 0.0 actual. Without weights (nothing held, or
+    # the read failed) Actual and Drift are left out rather than shown empty.
+    rows = {}
     for sc in sub_classes:
-        row = {
-            "Sleeve":      sc["name"],
-            "Category":    _dn(sc["parent_name"]),
-            "Target (%)":  round(sc["target_weight"] * 100, 1),
-        }
+        row = {"Asset class": _dn(sc["parent_name"]), "Target": f"{sc['target_weight'] * 100:.1f}%"}
         if _weights is not None:
             _a = float(_weights.get(sc["name"], 0.0))
-            row["Actual (%)"] = round(_a * 100, 1)
+            row["Actual"] = f"{_a * 100:.1f}%"
+            # From the unrounded weights, so it can differ by 0.1 from the two before it.
             # "+ 0.0" turns a rounded -0.0 into 0.0.
-            row["Drift (pp)"] = round((_a - sc["target_weight"]) * 100, 1) + 0.0
-        row["Band (±%)"] = round(sc["tolerance_band"] * 100, 1)
+            row["Drift"] = f"{signed((_a - sc['target_weight']) * 100, 1)} pp"
+        row["Band"] = f"±{sc['tolerance_band'] * 100:g} pp"
         row["Benchmark"] = sc["benchmark_ticker"] or "—"
-        rows.append(row)
-    df = pd.DataFrame(rows)
-    st.dataframe(
-        df,
-        width='stretch',
-        hide_index=True,
-        # Every sleeve without scrolling. A height in pixels counted 35 a row, and from
-        # 2,200px the type and the rows grow, so it hid the last of twelve sleeves.
-        height="content",
-        column_config={
-            # Numeric columns right-align by default; whole-percent bands drop the
-            # trailing ".0" and both columns are tightened so the figures line up
-            # cleanly. Display only — the underlying target and band values are
-            # unchanged (targets keep their ex-cash decimal; bands stay ±0.03/±0.02).
-            "Target (%)": st.column_config.NumberColumn(format="%.1f", width="small"),
-            "Actual (%)": st.column_config.NumberColumn(format="%.1f", width="small"),
-            "Drift (pp)": st.column_config.NumberColumn(
-                format="%+.1f", width="small",
-                help="Actual minus target in percentage points, computed before rounding, "
-                     "so it can differ by 0.1 from the rounded columns."),
-            "Band (±%)":  st.column_config.NumberColumn(format="%.0f", width="small"),
-            "Benchmark": st.column_config.TextColumn(width="medium"),
-        },
-    )
+        rows[sc["name"]] = row
+    _sleeves = pd.DataFrame(rows).T
+    _sleeves.index.name = "Sleeve"
+    figures_table(_sleeves, "saa-allocation", left=("Asset class", "Benchmark"),
+                  strong=("Target",), widths=(22, 15, 11, 11, 11, 11, 19))
     # Sum the UNROUNDED policy weights, not the display-rounded column: twelve
     # 1dp-rounded values summed to exactly 99.9 and sat on the tolerance
-    # boundary, flagging a book whose true targets sum to 100.0000%. Red now
+    # boundary, flagging a book whose true targets sum to 100.0000%. A warning now
     # means genuinely mis-seeded, not an unlucky sleeve count.
     total = sum(sc["target_weight"] for sc in sub_classes) * 100
-    if abs(total - 100) < 0.1:
-        st.markdown(
-            f'<span style="color:#2d6a4f; font-size:0.875rem">✓ Allocated: <b>{total:.1f}%</b></span>',
-            unsafe_allow_html=True,
+    _adds_up = abs(total - 100) < 0.1
+    if not _adds_up:
+        st.warning(f"⚠ Allocated: **{total:.1f}%** — does not sum to 100%")
+    st.caption(" ".join(x for x in (
+        _band_status, f"✓ Allocated: **{total:.1f}%**." if _adds_up else "", _cash_note) if x))
+
+# ── The policy in six figures, and what the page describes ─────────────────────
+_outside_us = _intl_dev_wt + _em_wt
+_in_band = None
+if _weights is not None and not _gap_note:
+    _drift = compute_drift(_weights, {sc["name"]: sc["target_weight"] for sc in sub_classes},
+                           {sc["name"]: sc["tolerance_band"] for sc in sub_classes})
+    _in_band = int(_drift["In Band"].sum())
+with _figures:
+    key_figures("saa", [
+        *((_dn(p["name"]), f"{p['target_weight'] * 100:.0f}%") for p in parents[:3]),
+        ("Outside the US", f"{_outside_us * 100:.0f}%"),
+        ("Sleeves within band", "—" if _in_band is None else f"{_in_band} of {len(sub_classes)}"),
+        ("Operational cash", "—" if _cash_pct is None else f"{_cash_pct:.1f}%"),
+    ])
+with _notes:
+    _more = page_notes(
+        "saa",
+        *([get_demo_banner_text()] if IS_DEMO else []),
+        f"Actual weights are for the {demo_portfolio_phrase()}; targets are SAA policy."
+        if IS_DEMO else
+        f"Actual weights are the **{get_portfolio_account()['display_name']}** "
+        "self-directed taxable book (traded ledger); targets are SAA policy. "
+        "Retirement and externally-managed accounts are on the Household View.")
+# The demo only: the note calls the book a paper trade and its sizing paper, which the
+# personal book is not.
+if IS_DEMO:
+    with _more.expander("Implementation note", expanded=False):
+        st.caption(
+            f"The SAA is applied to a paper-trade portfolio from {demo_inception_month()}"
+            + (f", and simulated by its own rules from {start_month()} to then"
+               if start_month() else "") + ". The "
+            "author's brokerage account holds a partial implementation; this site treats the "
+            "SAA as fully implemented at target weights, with the listed ETFs and blended "
+            "benchmarks. The methodology (Brinson-Fachler attribution, factor regressions, "
+            "macro regime monitoring) is real; the position sizing is paper."
         )
-    else:
-        st.markdown(
-            f'<span style="color:#c0392b; font-size:0.875rem">'
-            f'⚠ Allocated: <b>{total:.1f}%</b> — does not sum to 100%</span>',
-            unsafe_allow_html=True,
-        )
-    # The demo only: the note calls the book a paper trade and its sizing paper, which the
-    # personal book is not.
-    if IS_DEMO:
-        with st.expander("Implementation note", expanded=False):
-            st.caption(
-                f"The SAA is applied to a paper-trade portfolio from {demo_inception_month()}"
-                + (f", and simulated by its own rules from {start_month()} to then"
-                   if start_month() else "") + ". The "
-                "author's brokerage account holds a partial implementation; this site treats the "
-                "SAA as fully implemented at target weights, with the listed ETFs and blended "
-                "benchmarks. The methodology (Brinson-Fachler attribution, factor regressions, "
-                "macro regime monitoring) is real; the position sizing is paper."
-            )
-    st.divider()
 
 # ── Rationale expanders ────────────────────────────────────────────────────────
-col = st.container()
-with col:
-    st.subheader("Rationale")
-    # From 2,200px the expanders sit two to a row, each as tall as itself (app.py's
-    # stylesheet).
-    with st.container(key="endow-list-saa-rationale"):
-        for sc in sub_classes:
-            pct = round(sc["target_weight"] * 100, 1)
-            bm  = sc["benchmark_ticker"] or "—"
-            with st.expander(f"{sc['name']} — {pct}% (benchmark: {bm})"):
-                _safe_md(sc["rationale"])
-                # A target that would rise with real yields: whether it is there yet. Left out
-                # when the series cannot be read.
-                try:
-                    _met = real_yield_condition_note(
-                        sc["rationale"], lambda: series_without_waiting("DFII10", "2003-01-01"))
-                except Exception:
-                    logging.exception("the real yield could not be read for %s's condition", sc["name"])
-                    _met = None
-                if _met:
-                    st.caption(_met)
-                # A sleeve benchmarked to a blend: its holdings' split against the blend's
-                # legs, derived from the trades and prices (audit item 15c).
-                try:
-                    _legs = blend_split(sc["name"], today_et().isoformat())
-                except Exception:
-                    _legs = None
-                if _legs:
-                    st.caption(blend_split_sentence(_legs))
-    st.divider()
+panel_head("Rationale")
+with st.container(key="fs-list-saa-rationale"):
+    for sc in sub_classes:
+        pct = round(sc["target_weight"] * 100, 1)
+        bm  = sc["benchmark_ticker"] or "—"
+        with st.expander(f"{sc['name']}, {pct}%, against {bm}"):
+            _safe_md(sc["rationale"])
+            # A target that would rise with real yields: whether it is there yet. Left out
+            # when the series cannot be read.
+            try:
+                _met = real_yield_condition_note(
+                    sc["rationale"], lambda: series_without_waiting("DFII10", "2003-01-01"))
+            except Exception:
+                logging.exception("the real yield could not be read for %s's condition", sc["name"])
+                _met = None
+            if _met:
+                st.caption(_met)
+            # A sleeve benchmarked to a blend: its holdings' split against the blend's
+            # legs, derived from the trades and prices (audit item 15c).
+            try:
+                _legs = blend_split(sc["name"], today_et().isoformat())
+            except Exception:
+                _legs = None
+            if _legs:
+                st.caption(blend_split_sentence(_legs))
 
 # ── Endowment comparison panel ─────────────────────────────────────────────────
-col = st.container()
-with col:
-    st.subheader("Endowment Context")
-    st.markdown(
-        f"This portfolio holds public markets only. At June 30, 2024, Yale had "
-        f"{alternatives_share(YALE):.0f}% of its investments in private equity, hedge funds, "
-        f"and real assets, and Princeton {alternatives_share(PRINCETON):.0f}%."
-    )
-
+_endowments = panel_head("Endowment Context")
+_mix, _context = panels("lead", "saa-endowments", "mix", "context")
+with _mix:
+    # What this portfolio holds in blues, what only an endowment can in ochres
     _endo_colors = {
-        "Public Equity":          "#2E4057",
-        "Private Equity / VC":    "#8C3B3B",
-        "Absolute Return / HF":   "#A67B5B",
-        "Real Assets":            "#6B7F4A",
-        "Fixed Income":           "#4A7C59",
-        "Cash and Other":         "#AEAEAE",
+        "Public Equity":          NAVY,
+        "Private Equity / VC":    OCHRE,
+        "Absolute Return / HF":   "#dcb27f",
+        "Real Assets":            STEEL,
+        "Fixed Income":           "#a9c3da",
+        "Cash and Other":         "#cdd6e0",
     }
+    show_legend(_endo_colors, into=_endowments)
 
     _entities = entities()
     _entity_names = list(_entities.keys())
@@ -517,33 +413,28 @@ with col:
             textposition="inside",
             insidetextanchor="middle",
             textangle=0,
-            textfont=dict(color="white"),
+            textfont=dict(color="white" if cat in ("Public Equity", "Private Equity / VC", "Real Assets")
+                          else "#1f2937"),
+            marker_line=dict(color="white", width=2),
             hovertemplate=f"%{{y}}<br>{cat}: %{{x:.1f}}%<extra></extra>",
         ))
+    house_style(_fig_endo)
     _fig_endo.update_layout(
-        barmode="stack",
-        height=170,
-        paper_bgcolor="white",
-        plot_bgcolor="white",
-        margin=dict(l=0, r=0, t=4, b=4),
-        showlegend=False,
+        barmode="stack", bargap=0.35, showlegend=False,
         # A figure that does not fit its segment is left to the hover: on a phone the small
         # ones were turned on their sides.
         uniformtext=dict(minsize=10, mode="hide"),
-        xaxis=dict(range=[0, 100], ticksuffix="%", gridcolor="#EBEBEB", showgrid=True),
-        yaxis=dict(showgrid=False, ticksuffix="  "),
+        xaxis=dict(range=[0, 100], ticksuffix="%", showgrid=False),
+        yaxis=dict(showgrid=False, ticksuffix="  ", tickfont=dict(color="#1f2937")),
     )
-    st.plotly_chart(_fig_endo, width='stretch', config={"displayModeBar": False})
-    # The legend is a line of text under the chart, as the allocation bar's is: Plotly's
-    # own did not fit a phone, where it scrolled over the bars.
-    st.markdown(
-        "&emsp;".join(
-            f'<span style="white-space:nowrap"><span style="color:{_endo_colors[c]}">■</span>'
-            f'&nbsp;<span style="color:#555; font-size:0.85rem">{c}</span></span>'
-            for c in CATEGORIES),
-        unsafe_allow_html=True,
-    )
+    show_chart(_fig_endo, "saa-endowments", short=True, config={"displayModeBar": False})
 
+with _context:
+    st.markdown(
+        f"This portfolio holds public markets only. At June 30, 2024, Yale had "
+        f"{alternatives_share(YALE):.0f}% of its investments in private equity, hedge funds, "
+        f"and real assets, and Princeton {alternatives_share(PRINCETON):.0f}%."
+    )
     st.markdown(
         "Those allocations rest on manager relationships built over decades, proprietary deal "
         "flow, and capital that can stay locked up for years, none of which a retail brokerage "
@@ -554,5 +445,5 @@ with col:
         "replicate endowment returns."
     )
     st.caption(source_line())
-    render_footer()
+render_footer()
 

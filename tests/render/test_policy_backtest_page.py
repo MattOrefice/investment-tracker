@@ -13,15 +13,14 @@ The page, top to bottom:
     the window; not the paper portfolio's record, earned by no account; the stand-ins,
     named in the sleeve table rather than in the banner; after fund expenses, before
     trading costs and taxes, with the policy set knowing the period;
-  * the title and a one-line subtitle naming the window once; five tiles for the policy;
-    "Return and Risk" and "Against Each Comparison", with the summary read;
-  * the growth, drawdown and rolling charts, one height and one palette, the policy's
-    stress episodes shaded on each; the episode table; each chart's read;
-  * the calendar years as a grouped bar chart and a full-height table with the policy's
-    differences; the sleeve weights, the rebalances with their turnover; the sleeves on
-    their own; the sleeves, funds and proxies at full height, Sources and Method in
-    expanders, and the data last;
-  * "hypothetical" in the page title, the disclosure, every chart title and once in
+  * the title and a one-line subtitle naming the window once; six figures for the policy;
+  * the growth and drawdown charts over one span of months, with the calendar years as a
+    table beside them; "Return and Risk", "Against Each Comparison" with the summary read,
+    and the rolling returns; the policy's stress episodes shaded on each chart, and their
+    table; each chart's read under it;
+  * the sleeve weights beside the rebalances with their turnover; the sleeves on their own
+    beside the sleeves, funds and proxies; the data, the method and the sources last;
+  * "hypothetical" in the page title, the disclosure, the line over every chart and once in
     every table caption, never in a section heading, and no caption begins with the
     bare word "Hypothetical.";
   * no sentence compares the policy with either benchmark except by stating the figures;
@@ -40,7 +39,7 @@ import os
 import re
 import shutil
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -48,6 +47,8 @@ import pandas as pd
 import pytest
 
 from src import policy_backtest as pb
+from src.charts import GRAY, NAVY, OCHRE
+from tests.page_layout import figures, legend, rendered, sections
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 PAGE = ROOT / "pages" / "16_Policy_Backtest.py"
@@ -64,6 +65,8 @@ SERIES = re.compile(r"\b(polic\w*|S&P 500|SPY|60/40)\b", re.IGNORECASE)
 READS = (pb.summary_read, pb.growth_read, pb.drawdown_read, pb.rolling_read,
          pb.calendar_read, pb.rebalance_read)
 ROWS = ["Policy", "S&P 500 (SPY)", "60/40 (60% SPY / 40% AGG)"]
+SHORT = ["Policy", "S&P 500", "60/40"]            # a table's columns, and a chart's key
+COLORS = [NAVY, OCHRE, GRAY]
 
 
 @dataclass
@@ -73,7 +76,6 @@ class Rendered:
     spec: dict
     locks_before: str
     locks_after: str
-    tables: "list[dict]" = field(default_factory=list)
 
 
 def _locks(book: Path) -> str:
@@ -91,8 +93,7 @@ def _locks(book: Path) -> str:
 
 def _render(mp, tmp_dir: Path, which: str, history: "pd.DataFrame | None" = None) -> Rendered:
     """The page on a copy of ``which`` book, offline; with ``history`` served in place of
-    the committed monthly file when given. Each st.dataframe call's height and column
-    settings are recorded, since the rendered element does not carry them."""
+    the committed monthly file when given."""
     import streamlit as st
     from streamlit.testing.v1 import AppTest
 
@@ -112,22 +113,12 @@ def _render(mp, tmp_dir: Path, which: str, history: "pd.DataFrame | None" = None
         mp.setattr(src.db, "DB_PATH", book)
         mp.setattr(src.db, "_migrated_paths", set())
         block_network(mp)
-    tables: "list[dict]" = []
-    real = st.dataframe
-
-    def recording(data=None, *args, **kwargs):
-        tables.append({"index": data.index.name, "rows": len(data),
-                       "height": kwargs.get("height", "auto"),
-                       "column_config": kwargs.get("column_config") or {}})
-        return real(data, *args, **kwargs)
-
-    mp.setattr(st, "dataframe", recording)
     before = _locks(book)
     st.cache_data.clear()
     at = AppTest.from_file(str(PAGE), default_timeout=300)
     at.run()
     st.cache_data.clear()
-    return Rendered(at, pb.run(), pb.load_spec(), before, _locks(book), tables)
+    return Rendered(at, pb.run(), pb.load_spec(), before, _locks(book))
 
 
 @pytest.fixture(scope="module", params=["demo", "frozen"])
@@ -151,12 +142,11 @@ def _all_text(at) -> str:
     return " ".join(t for t in (_text(n) for n in _elements(at)) if t)
 
 
-TABLES = ("dataframe", "table")
-
-
 def _tables(at) -> "list[pd.DataFrame]":
-    """Every table the page shows, in order: the scrolling ones and the static ones."""
-    return [n.value for n in _elements(at) if n.type in TABLES]
+    """Every table the page shows, in order. Each is a table of figures, which shows every
+    row (ui_helpers.figures_table)."""
+    assert not len(at.dataframe), "a scrolling table on the page"
+    return [n.value for n in _elements(at) if n.type == "table"]
 
 
 def _table(at, first_column: str) -> pd.DataFrame:
@@ -169,10 +159,24 @@ def _charts(at) -> "list[dict]":
     return [json.loads(c.proto.spec) for c in at.get("plotly_chart")]
 
 
-def _chart(at, starts: str) -> dict:
-    found = [c for c in _charts(at) if c["layout"]["title"]["text"].startswith(starts)]
-    assert len(found) == 1, [c["layout"]["title"]["text"] for c in _charts(at)]
+def _chart(at, key: str) -> dict:
+    """The chart in the box keyed ``key``: growth, drawdowns, rolling or weights."""
+    found = [json.loads(e.proto.spec) for e, inside in rendered(at)
+             if e.type == "plotly_chart" and inside[-1] == f"fs-chart-backtest-{key}"]
+    assert len(found) == 1, key
     return found[0]
+
+
+def _keys(at) -> "dict[str, dict]":
+    """The line over each chart, by the chart's box: what it measures, then each series and
+    its color."""
+    over, found = None, {}
+    for e, inside in rendered(at):
+        if e.type == "markdown" and 'class="fs-legend"' in str(e.value):
+            over = legend(e)
+        elif e.type == "plotly_chart":
+            found[inside[-1].removeprefix("fs-chart-backtest-")], over = over, None
+    return found
 
 
 def _ys(trace) -> "list[float]":
@@ -198,7 +202,7 @@ def _caption_after(at, index_name: str) -> str:
     """The caption printed after the table whose first column is ``index_name``."""
     shown = _elements(at)
     i = next(i for i, n in enumerate(shown)
-             if n.type in TABLES and n.value.index.name == index_name)
+             if n.type == "table" and n.value.index.name == index_name)
     return next(n.value for n in shown[i + 1:] if n.type == "caption")
 
 
@@ -209,9 +213,7 @@ def test_it_renders_without_an_exception(page):
 
 
 def test_the_disclosure_comes_first_above_the_title(page):
-    shown = [n for n in _elements(page.at) if _text(n)]
-    assert "endow-page-header" in shown[0].value, "premise: the home link is first"
-    first, title = shown[1], shown[2]
+    first, title = [n for n in _elements(page.at) if _text(n)][:2]
     assert first.type == "info" and first.value.startswith(
         "**Hypothetical, back-tested results:**"), first.value
     assert title.type == "title" and title.value == "Policy Backtest (hypothetical)"
@@ -242,29 +244,26 @@ def test_the_disclosure_is_four_short_sentences_without_the_proxy_list(page):
 
 def test_the_subtitle_names_the_window_once(page):
     window = f"{_month(page.bt.returns.index[0])} to {_month(page.bt.returns.index[-1])}"
-    subtitle = [n for n in _elements(page.at) if _text(n)][3]
-    assert subtitle.type == "caption"
-    assert subtitle.value == ("This book's SAA policy beside the S&P 500 (SPY) and the 60/40 "
-                              f"(60% SPY / 40% AGG), {window}; the tiles are the policy's.")
-    assert subtitle.value.count(window) == 1
+    subtitle = [n for n in _elements(page.at) if _text(n)][2]
+    assert subtitle.value == (
+        '<p class="fs-lede">This book\'s SAA policy beside the S&P 500 (SPY) and the 60/40 '
+        f"(60% SPY / 40% AGG), {window}; the figures are the policy's.</p>")
 
 
 # ── Hypothetical, where the owner listed it ──────────────────────────────────
 
-def test_hypothetical_is_in_the_title_every_chart_and_once_in_every_table_caption(page):
+def test_hypothetical_is_in_the_title_over_every_chart_and_once_in_every_table_caption(page):
     at = page.at
     assert [t.value for t in at.title] == ["Policy Backtest (hypothetical)"]
     page_config = re.search(r'page_title="([^"]+)"', PAGE.read_text(encoding="utf-8"))
     assert page_config.group(1) == "Policy Backtest (hypothetical)"
-    charts = _charts(at)
-    assert len(charts) == 5
-    for chart in charts:
-        assert "hypothetical" in chart["layout"]["title"]["text"], chart["layout"]["title"]
-        # Under the plot: above it, a phone wrapped the series names onto the title.
-        assert chart["layout"]["legend"]["y"] < 0, chart["layout"]["legend"]
+    keys = _keys(at)
+    assert list(keys) == ["growth", "drawdowns", "rolling", "weights"]
+    for chart, key in keys.items():
+        assert "hypothetical" in next(iter(key)).lower(), (chart, key)
     shown = _elements(at)
-    tables = [i for i, n in enumerate(shown) if n.type in TABLES]
-    assert len(tables) == len(_tables(at)) == 7
+    tables = [i for i, n in enumerate(shown) if n.type == "table"]
+    assert len(tables) == 7
     for i in tables:
         following = shown[i + 1]
         assert following.type == "caption", (shown[i].value.index.name, following.type)
@@ -273,13 +272,10 @@ def test_hypothetical_is_in_the_title_every_chart_and_once_in_every_table_captio
 
 
 def test_no_section_heading_holds_hypothetical_and_no_caption_opens_bare(page):
+    """The headings themselves are held by tests/render/test_page_layout.py."""
     at = page.at
-    headings = [h.value for h in at.subheader] + [e.label for e in at.expander]
-    assert headings == [
-        "Return and Risk", "Against Each Comparison", "Growth", "Drawdowns",
-        "Rolling 5-Year Returns", "Calendar Years", "Sleeve Weights Over Time",
-        "Sleeves on Their Own", "Sleeves, Funds, and Proxies", "The Data", "Sources",
-        "Method"]
+    headings = sections(at) + [e.label for e in at.expander]
+    assert len(headings) == 16
     assert not [h for h in headings if "hypothetical" in h.lower()]
     assert not [c.value for c in at.caption if re.match(r"Hypothetical\.", c.value)]
 
@@ -300,69 +296,78 @@ def test_rendering_changes_no_quarter_lock(page):
 
 # ── The tiles and the two tables up top ──────────────────────────────────────
 
-def test_five_tiles_for_the_policy_with_no_deltas(page):
+def test_six_figures_for_the_policy_with_no_deltas(page):
     st = page.bt.statistics[pb.POLICY]
-    tiles = [(m.label, m.value, m.proto.delta) for m in page.at.metric]
-    assert tiles == [
-        ("Annualized return", _pct(st.annual_return), ""),
-        ("Volatility", _pct(st.annual_volatility), ""),
-        ("Sharpe ratio", f"{st.sharpe:.2f}", ""),
-        ("Maximum drawdown", _pct(st.drawdown.depth), ""),
-        (f"\\${pb.GROWTH_OF:,} became", f"${st.ending_value:,.0f}", ""),
-    ]
+    assert figures(page.at) == {
+        "Annualized return": _pct(st.annual_return),
+        "vs. S&P 500, a year": _pct(
+            st.annual_return - page.bt.statistics[pb.SP500].annual_return, signed=True),
+        "Volatility": _pct(st.annual_volatility),
+        "Sharpe ratio": f"{st.sharpe:.2f}",
+        "Maximum drawdown": _pct(st.drawdown.depth),
+        f"\\${pb.GROWTH_OF:,} became": f"${st.ending_value:,.0f}",
+    }
+    assert not [m.label for m in page.at.metric if m.proto.delta]
+
+
+def _abbreviated(m: str) -> str:
+    return pd.Period(m, "M").strftime("%b %Y")
+
+
+def _fall(dd, last: str) -> "list[str]":
+    """A deepest drawdown as a table's three cells: its depth, its months, its recovery."""
+    return [_pct(dd.depth), f"{_abbreviated(dd.peak)} to {_abbreviated(dd.trough)}",
+            _abbreviated(dd.recovered) if dd.recovered else f"Not by {_abbreviated(last)}"]
 
 
 def test_return_and_risk_is_run_s(page):
     bt = page.bt
-    n, last = len(bt.returns), _month(bt.returns.index[-1])
-    table = _table(page.at, "Series")
-    assert list(table.columns) == ["Annualized return", "Volatility", "Sharpe ratio",
-                                   "Deepest drawdown", "Worst month", "Positive months",
-                                   "Ending value"]
-    assert list(table.index) == ROWS
-    for row, name in zip(table.values.tolist(), bt.returns.columns):
+    n, last = len(bt.returns), bt.returns.index[-1]
+    table = _table(page.at, "Measure")
+    assert list(table.index) == ["Annualized return", "Volatility", "Sharpe ratio", "Drawdown",
+                                 "Peak to trough", "Recovered", "Worst month",
+                                 "Months above 0%", "Ending value"]
+    assert list(table.columns) == SHORT
+    for column, name in zip(SHORT, bt.returns.columns):
         st, r = bt.statistics[name], bt.returns[name]
-        dd = st.drawdown
-        positive = int((r > 0).sum())
-        worst = r.idxmin()
-        assert row == [
+        positive, worst = int((r > 0).sum()), r.idxmin()
+        assert list(table[column]) == [
             _pct(st.annual_return), _pct(st.annual_volatility), f"{st.sharpe:.2f}",
-            f"{_pct(dd.depth)}: {_month(dd.peak)} to {_month(dd.trough)}, "
-            + (f"recovered {_month(dd.recovered)}" if dd.recovered else f"not recovered by {last}"),
-            f"{_pct(r[worst], signed=True)} ({_month(worst)})",
-            f"{_pct(positive / n)} ({positive} of {n})",
+            *_fall(st.drawdown, last),
+            f"{_pct(r[worst], signed=True)}, {_abbreviated(worst)}",
+            f"{_pct(positive / n)}, {positive} of {n}",
             f"${pb.GROWTH_OF * float((1 + r).prod()):,.0f}",
         ], name
-    caption = _caption_after(page.at, "Series")
+    caption = _caption_after(page.at, "Measure")
     assert caption.startswith(f"Each series' hypothetical figures, {_month(bt.returns.index[0])} "
-                              f"to {last}, {n} months.")
+                              f"to {_month(last)}, {n} months.")
 
 
 def test_against_each_comparison_is_run_s(page):
     bt = page.bt
-    table = _table(page.at, "Comparison")
-    assert list(table.index) == ROWS[1:]
-    assert list(table.columns) == ["Active return", "Beta", "Correlation", "Up-capture",
-                                   "Down-capture", "Tracking error"]
+    table = _table(page.at, "The policy's")
+    assert list(table.columns) == ["vs. S&P 500", "vs. 60/40"]
+    assert list(table.index) == ["Active return", "Tracking error", "Beta", "Correlation",
+                                 "Up-capture", "Down-capture"]
     p = bt.returns[pb.POLICY]
-    for row, name in zip(table.values.tolist(), [pb.SP500, pb.SIXTY_FORTY]):
+    for column, name in zip(table.columns, [pb.SP500, pb.SIXTY_FORTY]):
         c = bt.returns[name]
         ann = lambda r: (1 + r).prod() ** (12 / len(r)) - 1      # noqa: E731
         up, down = c >= 0, c < 0
-        assert row == [
+        assert list(table[column]) == [
             _pct(ann(p) - ann(c), signed=True),
+            _pct((p - c).std(ddof=1) * math.sqrt(12)),
             f"{p.cov(c) / c.var():.2f}",
             f"{p.corr(c):.2f}",
             _pct(ann(p[up]) / ann(c[up])),
             _pct(ann(p[down]) / ann(c[down])),
-            _pct((p - c).std(ddof=1) * math.sqrt(12)),
         ], name
 
 
 # ── Each paragraph is the engine's, and its figures are run()'s ──────────────
 
 def _paragraphs(at) -> "list[str]":
-    return [m.value for m in at.markdown]
+    return [str(n.value) for n in _elements(at) if n.type in ("markdown", "caption")]
 
 
 def _figures(bt: pb.Backtest) -> "dict[str, set]":
@@ -423,14 +428,14 @@ def _figures(bt: pb.Backtest) -> "dict[str, set]":
 
 
 def test_each_paragraph_is_the_engines_and_its_figures_are_run_s(page):
-    """Each of the six reads is printed whole, with only its dollar signs escaped for
-    markdown; every percentage, dollar amount, decimal and count in it is one of run()'s
+    """Each of the six reads is printed whole, by itself or at the end of its table's note,
+    with only its dollar signs escaped for markdown; every percentage, dollar amount, decimal and count in it is one of run()'s
     figures as the paragraphs round it, the counts derived here from run()'s series."""
     printed = _paragraphs(page.at)
     allowed = _figures(page.bt)
     for read in READS:
         text = read(page.bt)
-        assert text.replace("$", "\\$") in printed, read.__name__
+        assert any(p.endswith(text.replace("$", "\\$")) for p in printed), read.__name__
         rest = text.replace("S&P 500", "").replace("60/40", "")
         for token in re.findall(r"[+-]?\d+(?:\.\d+)?%", rest):
             assert token in allowed["pct"], (read.__name__, token)
@@ -446,23 +451,20 @@ def test_each_paragraph_is_the_engines_and_its_figures_are_run_s(page):
 
 
 def test_the_reads_sit_under_what_they_read(page):
-    """The summary under the two tables, each chart's read under it, the calendar read
-    under its table, the rebalance read under the rebalance table."""
-    shown = _elements(page.at)
-    order = [n.type if n.type != "markdown" else n.value[:20] for n in shown]
-    position = {read.__name__: next(i for i, n in enumerate(shown) if n.type == "markdown"
-                                    and n.value == read(page.bt).replace("$", "\\$"))
-                for read in READS}
-    heading = {h.value: next(i for i, n in enumerate(shown)
-                             if n.type == "subheader" and n.value == h.value)
-               for h in page.at.subheader}
-    assert heading["Against Each Comparison"] < position["summary_read"] < heading["Growth"]
-    assert heading["Growth"] < position["growth_read"] < heading["Drawdowns"]
-    assert heading["Drawdowns"] < position["drawdown_read"] < heading["Rolling 5-Year Returns"]
-    assert heading["Rolling 5-Year Returns"] < position["rolling_read"] < heading["Calendar Years"]
-    assert heading["Calendar Years"] < position["calendar_read"] < heading["Sleeve Weights Over Time"]
-    assert heading["Sleeve Weights Over Time"] < position["rebalance_read"] < heading[
-        "Sleeves on Their Own"], order
+    """Each chart's read under it, the summary under the policy against each comparison, the
+    calendar read under its table, the rebalance read under the rebalance table."""
+    under, section = {}, None
+    for e, inside in rendered(page.at):
+        if e.type == "subheader":
+            section = e.value
+        for read in READS:
+            if e.type in ("markdown", "caption") and str(e.value).endswith(
+                    read(page.bt).replace("$", "\\$")):
+                under[read.__name__] = section
+    assert under == {
+        "growth_read": "Growth", "drawdown_read": "Drawdowns",
+        "calendar_read": "Calendar Years", "summary_read": "Against Each Comparison",
+        "rolling_read": "Rolling 5-Year Returns", "rebalance_read": "Rebalances"}
 
 
 # ── The charts ───────────────────────────────────────────────────────────────
@@ -480,17 +482,18 @@ def _policy_bands(bt: pb.Backtest) -> "list[tuple[str, str]]":
     return spans
 
 
-def test_the_three_time_charts_share_a_height_a_palette_and_the_bands(page):
+def test_the_three_time_charts_share_a_span_a_palette_and_the_bands(page):
     bt = page.bt
-    charts = [_chart(page.at, "Growth of"), _chart(page.at, "Drawdown from"),
-              _chart(page.at, "5-year annualized return")]
-    assert {c["layout"]["height"] for c in charts} == {380}
+    charts = {key: _chart(page.at, key) for key in ("growth", "drawdowns", "rolling")}
     first, last = _end((pd.Period(bt.returns.index[0], "M") - 1).strftime("%Y-%m")), \
         _end(bt.returns.index[-1])
-    for chart in charts:
-        assert [t["line"]["color"] for t in chart["data"]] == ["#2E4057", "#B8742A", "#5C7A5C"]
+    for key, chart in charts.items():
+        assert [t["line"]["color"] for t in chart["data"]] == COLORS
         assert [t["name"] for t in chart["data"]] == ROWS
+        assert list(_keys(page.at)[key].items())[1:] == list(zip(SHORT, COLORS))
         assert [x[:10] for x in chart["layout"]["xaxis"]["range"]] == [first, last]
+        assert chart["layout"]["margin"]["r"] == charts["growth"]["layout"]["margin"]["r"], (
+            "a month is at the same place on each")
         assert _bands(chart) == _policy_bands(bt)
         labels = [a["text"] for a in chart["layout"].get("annotations", [])
                   if not a["text"].startswith("Policy ")]
@@ -500,8 +503,8 @@ def test_the_three_time_charts_share_a_height_a_palette_and_the_bands(page):
 
 
 def test_the_growth_chart_ticks_only_at_five_values(page):
-    growth = _chart(page.at, "Growth of")
-    assert growth["layout"]["title"]["text"] == f"Growth of ${pb.GROWTH_OF:,}, hypothetical (log scale)"
+    growth = _chart(page.at, "growth")
+    assert next(iter(_keys(page.at)["growth"])) == f"${pb.GROWTH_OF:,}, hypothetical, log scale"
     y = growth["layout"]["yaxis"]
     assert y["type"] == "log" and y["tickmode"] == "array"
     assert y["tickvals"] == [5_000, 10_000, 20_000, 50_000, 100_000]
@@ -519,7 +522,7 @@ def test_the_growth_chart_ticks_only_at_five_values(page):
 
 def test_the_drawdown_chart_marks_the_policy_s_trough(page):
     bt = page.bt
-    chart = _chart(page.at, "Drawdown from the last high, hypothetical")
+    chart = _chart(page.at, "drawdowns")
     dd = bt.statistics[pb.POLICY].drawdown
     notes = [a for a in chart["layout"]["annotations"] if a["text"].startswith("Policy ")]
     assert len(notes) == 1
@@ -533,7 +536,7 @@ def test_the_drawdown_chart_marks_the_policy_s_trough(page):
 
 def test_the_rolling_chart_draws_a_zero_line(page):
     bt = page.bt
-    chart = _chart(page.at, "5-year annualized return")
+    chart = _chart(page.at, "rolling")
     lines = [s for s in chart["layout"]["shapes"] if s.get("type") == "line"]
     assert len(lines) == 1 and lines[0]["y0"] == lines[0]["y1"] == 0
     for trace, name in zip(chart["data"], bt.returns.columns):
@@ -563,25 +566,7 @@ def test_the_episode_table_is_run_s(page):
 
 # ── Calendar years ───────────────────────────────────────────────────────────
 
-def test_the_calendar_chart_groups_the_three_series_and_marks_partial_years(page):
-    bt = page.bt
-    chart = _chart(page.at, "Calendar-year returns")
-    years = sorted({int(m[:4]) for m in bt.returns.index})
-    partial = set(bt.statistics[pb.POLICY].partial_years)
-    assert chart["layout"]["barmode"] == "group"
-    assert [t["type"] for t in chart["data"]] == ["bar"] * 3
-    assert [t["marker"]["color"] for t in chart["data"]] == ["#2E4057", "#B8742A", "#5C7A5C"]
-    for trace, name in zip(chart["data"], bt.returns.columns):
-        assert trace["x"] == [str(y) for y in years]
-        assert _ys(trace) == pytest.approx(
-            [bt.statistics[name].calendar_years[y] * 100 for y in years])
-        assert trace["marker"]["pattern"]["shape"] == ["/" if y in partial else "" for y in years]
-    # The years alone: the hatching and the subtitle say which are partial.
-    assert chart["layout"]["xaxis"]["ticktext"] == [str(y) for y in years]
-    assert "partial year" in chart["layout"]["title"]["text"] and partial, "premise"
-
-
-def test_the_calendar_table_is_full_height_with_both_differences(page):
+def test_the_calendar_table_has_every_year_and_both_differences(page):
     bt = page.bt
     years = sorted({int(m[:4]) for m in bt.returns.index})
     labels = []
@@ -594,20 +579,14 @@ def test_the_calendar_table_is_full_height_with_both_differences(page):
     assert [l for l in labels if " (" in l], "premise: a partial year"
     table = _table(page.at, "Year")
     assert list(table.index) == labels
-    assert list(table.columns) == ["Policy", "S&P 500 (SPY)", "60/40", "Policy − S&P 500",
-                                   "Policy − 60/40"]
+    assert list(table.columns) == [*SHORT, "vs. S&P 500, pp", "vs. 60/40, pp"]
     p = bt.statistics[pb.POLICY].calendar_years
-    for name, label in zip(bt.returns.columns, ["Policy", "S&P 500 (SPY)", "60/40"]):
+    for name, label in zip(bt.returns.columns, SHORT):
         assert list(table[label]) == [_pct(bt.statistics[name].calendar_years[y], signed=True)
                                       for y in years]
-    for name, column in ((pb.SP500, "Policy − S&P 500"), (pb.SIXTY_FORTY, "Policy − 60/40")):
+    for name, column in ((pb.SP500, "vs. S&P 500, pp"), (pb.SIXTY_FORTY, "vs. 60/40, pp")):
         assert list(table[column]) == [
-            f"{(p[y] - bt.statistics[name].calendar_years[y]) * 100:+.2f} pp" for y in years]
-    call = next(t for t in page.tables if t["index"] == "Year")
-    assert call["rows"] == len(years) and call["height"] == "content"
-    width = call["column_config"]["_index"]["width"]
-    # It fits its longest label in the page's largest type, about 9 pixels a character.
-    assert width == round(9 * max(map(len, labels))) + 32
+            f"{(p[y] - bt.statistics[name].calendar_years[y]) * 100:+.2f}" for y in years]
 
 
 def test_the_calendar_sentence_names_each_partial_year_as_the_table_does(page):
@@ -617,7 +596,7 @@ def test_the_calendar_sentence_names_each_partial_year_as_the_table_does(page):
     partial = [y for y in _table(page.at, "Year").index if " (" in y]
     assert partial, "premise: a partial year"
     said = [str(n.value) for n in _elements(page.at)
-            if n.type == "markdown" and "not counted here" in str(n.value)]
+            if n.type == "caption" and "not counted here" in str(n.value)]
     assert len(said) == 1, said
     assert said[0].endswith(
         f" {and_list(partial)} {'is a partial year' if len(partial) == 1 else 'are partial years'}"
@@ -629,7 +608,7 @@ def test_the_calendar_sentence_names_each_partial_year_as_the_table_does(page):
 def test_the_weights_chart_stacks_the_sleeves_in_the_policy_s_order_by_family(page):
     from src import policy
     bt = page.bt
-    chart = _chart(page.at, "Sleeve weights")
+    chart = _chart(page.at, "weights")
     assert [t["name"] for t in chart["data"]] == [s.name for s in bt.sleeves]
     assert {t.get("stackgroup") for t in chart["data"]} == {"weights"}
     lines = [s for s in chart["layout"]["shapes"] if s.get("type") == "line"]
@@ -654,6 +633,7 @@ def test_the_weights_chart_stacks_the_sleeves_in_the_policy_s_order_by_family(pa
         return min(abs(a - b), 360 - abs(a - b))
 
     colors = {t["name"]: t["fillcolor"] for t in chart["data"]}
+    assert {k: v for k, v in _keys(page.at)["weights"].items() if v} == colors
     hues: "dict[str, list[float]]" = {}
     for name, f in family.items():
         hues.setdefault(f, []).append(hue(colors[name]))
@@ -673,32 +653,23 @@ def test_the_rebalance_table_carries_the_turnover(page):
         for r in bt.simulation.rebalances]
 
 
-def test_the_sleeves_on_their_own_are_run_s_at_full_height(page):
+def test_the_sleeves_on_their_own_are_run_s(page):
     bt = page.bt
-    last = _month(bt.returns.index[-1])
+    last = bt.returns.index[-1]
     table = next(t for t in _tables(page.at)
                  if t.index.name == "Sleeve" and "Volatility" in t.columns)
     assert list(table.index) == [s.name for s in bt.sleeves]
-    assert list(table.columns) == ["Annualized return", "Volatility", "Deepest drawdown",
-                                   "Correlation with S&P 500 (SPY)"]
+    assert list(table.columns) == ["Return", "Volatility", "Drawdown", "Peak to trough",
+                                   "Recovered", "Correlation"]
     spy = bt.returns[pb.SP500]
     for row, s in zip(table.values.tolist(), bt.sleeves):
         held = bt.simulation.sleeve_returns[s.name]
-        st = bt.sleeve_statistics[s.name]
-        dd = st.drawdown
         assert row == [
             _pct((1 + held).prod() ** (12 / len(held)) - 1),
             _pct(held.std(ddof=1) * math.sqrt(12)),
-            f"{_pct(dd.depth)}: {_month(dd.peak)} to {_month(dd.trough)}, "
-            + (f"recovered {_month(dd.recovered)}" if dd.recovered else f"not recovered by {last}"),
+            *_fall(bt.sleeve_statistics[s.name].drawdown, last),
             f"{held.corr(spy):.2f}",
         ], s.name
-    # Static, so every row and column shows; the proxy table scrolls sideways but shows
-    # every row.
-    assert [t.value.index.name for t in page.at.table] == ["Series", "Comparison", "Sleeve"]
-    calls = [t for t in page.tables if t["index"] == "Sleeve"]
-    assert [(t["rows"], t["height"]) for t in calls] == [
-        (sum(len(s.mix) for s in bt.sleeves), "content")]
 
 
 def test_the_proxy_table_reads_the_policy_series_json_and_the_history_file(page):
@@ -727,7 +698,7 @@ def test_the_proxy_table_reads_the_policy_series_json_and_the_history_file(page)
                 both = months[[fund, proxy]].dropna()
                 f, p = both[fund], both[proxy]
                 ann = lambda r: (1 + r).prod() ** (12 / len(r)) - 1    # noqa: E731
-                row += [f"{_month(both.index[0])} to {_month(both.index[-1])}",
+                row += [f"{_abbreviated(both.index[0])} to {_abbreviated(both.index[-1])}",
                         str(len(both)), _pct(ann(f) - ann(p), signed=True),
                         _pct((f - p).std(ddof=1) * math.sqrt(12)), f"{f.corr(p):.3f}"]
             else:
@@ -760,11 +731,14 @@ def test_a_splice_is_measured_from_its_splice_month_and_the_caption_names_each_w
         f"holds: SPHQ July 2010 to {_month(last)} and IDHQ March 2012 to {_month(last)}.")
 
 
-def test_sources_and_method_are_expanders_under_the_sleeve_table_and_the_data_is_last(page):
+def test_the_data_the_method_and_the_sources_close_the_page(page):
     bt, spec = page.bt, page.spec
     at = page.at
-    assert [e.label for e in at.expander] == ["Sources", "Method"]
-    sources = [m.value for m in at.expander[0].markdown if m.value.startswith("- **")]
+    assert sections(at)[-3:] == ["The Data", "Method", "Sources"]
+    method, issuers = at.expander
+    assert (method.label, issuers.label) == ("How each figure is computed",
+                                             "Each issuer, with its date")
+    sources = [m.value for m in issuers.markdown if m.value.startswith("- **")]
     held = list(dict.fromkeys(f for s in bt.sleeves for f, _w in s.mix))
     for fund in held:
         entry = spec["funds"][fund]
@@ -781,9 +755,6 @@ def test_sources_and_method_are_expanders_under_the_sleeve_table_and_the_data_is
             assert c["cited"] in line and c["source"] in line and c["source_date"] in line
     assert any(l.startswith("- **AGG**") for l in sources)
     assert any(l.startswith(f"- **{spec['bill']['series']}**") for l in sources)
-    shown = _elements(at)
-    last_heading = [n for n in shown if n.type == "subheader"][-1]
-    assert last_heading.value == "The Data"
     last = _month(bt.returns.index[-1])
     data = next(c.value for c in at.caption if f"which runs through {last};" in c.value)
     for name in ("monthly_returns.csv", "series.json"):
@@ -796,7 +767,7 @@ def test_the_method_cites_morningstar_with_its_date(page):
     """A methodology claim says what its source says, cited with the source's date: up
     markets "with returns at or above 0%", down markets "less than 0" (Custom Calculation
     Data Points, October 2016, pages 29 and 7)."""
-    notes = [m.value for m in page.at.expander[1].markdown]
+    notes = [m.value for m in page.at.expander[0].markdown]
     capture = next(n for n in notes if n.startswith("- Up-capture is "))
     assert pb.CAPTURE_SOURCE["url"] in capture and pb.CAPTURE_SOURCE["date"] in capture
     assert "“markets with returns at or above 0%”" in capture
@@ -805,7 +776,7 @@ def test_the_method_cites_morningstar_with_its_date(page):
 
 # ── No volatility (#672) ─────────────────────────────────────────────────────
 
-SERIES_ROWS = dict(zip(ROWS, (pb.POLICY, pb.SP500, pb.SIXTY_FORTY)))
+SERIES_ROWS = dict(zip(SHORT, (pb.POLICY, pb.SP500, pb.SIXTY_FORTY)))
 
 
 @pytest.mark.parametrize("case", ["one month", "SPY never moves"])
@@ -822,36 +793,34 @@ def test_with_no_volatility_the_page_prints_a_dash_and_the_reason(case, tmp_path
     else:
         history = history.copy()
         history["SPY"] = 0.01
-        expect = {"S&P 500 (SPY)": pb.NO_VOLATILITY}
+        expect = {"S&P 500": pb.NO_VOLATILITY}
     with pytest.MonkeyPatch.context() as mp:
         shown = _render(mp, tmp_path, "demo", history=history)
     assert not shown.at.exception, shown.at.exception
     bt = shown.bt
-    table = _table(shown.at, "Series")
+    table = _table(shown.at, "Measure")
     for label, name in SERIES_ROWS.items():
-        st, row = bt.statistics[name], table.loc[label]
-        assert row["Annualized return"] == _pct(st.annual_return)
+        st, column = bt.statistics[name], table[label]
+        assert column["Annualized return"] == _pct(st.annual_return)
         if label in expect:
             assert st.no_volatility == expect[label]
-            assert row["Volatility"] == row["Sharpe ratio"] == f"— ({expect[label]})"
+            assert column["Volatility"] == column["Sharpe ratio"] == f"— ({expect[label]})"
         else:
             assert st.no_volatility is None
-            assert row["Volatility"] == _pct(st.annual_volatility)
-            assert row["Sharpe ratio"] == f"{st.sharpe:.2f}"
+            assert column["Volatility"] == _pct(st.annual_volatility)
+            assert column["Sharpe ratio"] == f"{st.sharpe:.2f}"
     for read in READS:
-        assert read(bt).replace("$", "\\$") in _paragraphs(shown.at), read.__name__
+        assert any(p.endswith(read(bt).replace("$", "\\$")) for p in _paragraphs(shown.at)), (
+            read.__name__)
     if case == "one month":
         assert list(bt.returns.index) == ["2006-03"]
-        assert [(m.label, m.value) for m in shown.at.metric][1:3] == [
-            ("Volatility", "—"), ("Sharpe ratio", "—")]
+        assert figures(shown.at)["Volatility"] == figures(shown.at)["Sharpe ratio"] == "—"
         captions = [c.value for c in shown.at.caption]
         assert any(c.startswith("Each series' hypothetical figures, March 2006 to March "
                                 "2006, 1 month.") for c in captions), captions
         assert ("From March 2006 to March 2006, the history holds 1 month, fewer than the 60 "
                 "a rolling 5-year return needs, so none is shown.") in _paragraphs(shown.at)
-        assert not [c for c in _charts(shown.at)
-                    if c["layout"]["title"]["text"].startswith("5-year annualized return")]
-        assert len(_charts(shown.at)) >= 3, "premise: the page's other charts are drawn"
+        assert list(_keys(shown.at)) == ["growth", "drawdowns", "weights"], "and no rolling chart"
 
 
 # ── The personal book, on a scratch copy ─────────────────────────────────────
@@ -862,12 +831,12 @@ def test_a_scratch_copy_of_the_personal_book_renders(tmp_path):
     with pytest.MonkeyPatch.context() as mp:
         shown = _render(mp, tmp_path, "personal")
     assert not shown.at.exception, shown.at.exception
-    alert = [n for n in _elements(shown.at) if _text(n)][1]
+    alert = [n for n in _elements(shown.at) if _text(n)][0]
     assert alert.type == "info" and alert.value.startswith(
         "**Hypothetical, back-tested results:**")
     assert "They are not this portfolio's record, and no account earned them." in alert.value
     assert [t.value for t in shown.at.title] == ["Policy Backtest (hypothetical)"]
-    assert len(_charts(shown.at)) == 5
+    assert len(_charts(shown.at)) == 4
     assert shown.locks_after == shown.locks_before
 
 

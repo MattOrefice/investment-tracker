@@ -9,6 +9,8 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import tables
+
 pytestmark = pytest.mark.usefixtures("frozen_book_module")
 FACTORS = ["Mkt-RF", "SMB", "HML", "RMW", "CMA"]
 
@@ -35,28 +37,34 @@ def tilts(frozen_book_module) -> dict:
 
 def test_the_summary_holds_every_equity_regression(page, tilts):
     from src.factors import sig_marker
-    table = next(d.value for d in page.dataframe if "Residual (bps/yr)" in d.value.columns)
+    from src.prose_helpers import signed
+    table = tables(page)["factor-loadings"]
     assert list(table.index) == [
         "US Equity", "International Core", *(f"{e['sleeve']} ({e['fund']})" for e in tilts.values())]
     for entry in tilts.values():
         row, r = table.loc[f"{entry['sleeve']} ({entry['fund']})"], entry["fund_result"]
         for f in FACTORS:
             assert row[f] == f"{r['betas'][f]:+.2f}{sig_marker(r['p_values'][f])}"
-        assert row["Residual (bps/yr)"] == (
-            f"{r['alpha_annual_bps']:+.0f}{sig_marker(r['p_alpha'])}")
+        assert row["Residual, bps a year"] == (
+            f"{signed(r['alpha_annual_bps'])}{sig_marker(r['p_alpha'])}")
 
 
 def test_a_fund_and_its_control_share_a_table(page, tilts):
-    from src.factors import alpha_ci_str
+    from src.factors import alpha_ci_str, sig_marker
+    from src.prose_helpers import signed
     assert len(tilts) == 3, "premise: the tilted book"
+    captions = " ".join(c.value for c in page.caption)
     for entry in tilts.values():
-        fund, control = entry["fund"], f"{entry['control']} control"
-        table = next(d.value for d in page.dataframe if control in d.value.columns)
+        fund, control = entry["fund"], entry["control"]
+        table = tables(page)[f"factor-tilt-{fund.lower()}"]
         assert list(table.index) == ["Residual", *FACTORS]
+        assert list(table.columns) == [fund, f"{fund} t", control, f"{control} t"]
         for name, r in ((fund, entry["fund_result"]), (control, entry["control_result"])):
-            assert table.loc["Residual", name] == alpha_ci_str(r)
+            assert table.loc["Residual", name] == f"{signed(r['alpha_annual_bps'])} bps"
+            assert f"{name} {alpha_ci_str(r)}" in captions, "with its interval, under the table"
             assert table.loc["HML", name] == f"{r['betas']['HML']:.3f}"
-            assert table.loc["HML", f"{name} t"] == f"{r['t_stats']['HML']:.2f}"
+            assert table.loc["HML", f"{name} t"] == (
+                f"{r['t_stats']['HML']:.2f}{sig_marker(r['p_values']['HML'])}")
     text = " ".join(m.value for m in page.markdown)
     assert "(fund)" not in text, "a separate table for the fund"
 

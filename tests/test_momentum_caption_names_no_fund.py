@@ -87,12 +87,12 @@ def test_the_caption_takes_the_loading_and_its_t_only():
     assert not hasattr(factors, "_MOMENTUM_THROUGH_QUALITY")
 
 
-def test_both_expanders_pass_the_loading_and_its_t():
+def test_the_page_passes_the_loading_and_its_t():
     tree = ast.parse(PAGE.read_text(encoding="utf-8"))
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and getattr(n.func, "id", None) == "momentum_caption"]
     assert [[ast.unparse(a) for a in c.args] + [k.arg for k in c.keywords]
-            for c in calls] == [["res_mom['betas']['Mom']", "res_mom['t_stats']['Mom']"]] * 2
+            for c in calls] == [["res_mom['betas']['Mom']", "res_mom['t_stats']['Mom']"]]
 
 
 def test_the_methodology_note_names_the_two_sleeves_the_supplement_tests(monkeypatch):

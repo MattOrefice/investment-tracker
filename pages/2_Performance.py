@@ -59,7 +59,7 @@ from src.performance import (
     window_bounds,
 )
 from src.cache import RAW_CLOSE_RULE_FROM, LockCoverageError
-from src.prose_helpers import places_that_add
+from src.prose_helpers import escape_md, places_that_add, signed
 from src.reports import generate_quarterly_report_bytes
 from src.sleeve_config import international_sleeves
 from src.tax_lots import open_lot_cost_basis
@@ -69,8 +69,10 @@ from src.positioning import get_effective_duration, live_duration_sources
 from src.rebalance import compute_drift
 from src.simulated_history import (POLICY_SET, disclosure, unavailable_note,
                                    years_or_reason)
-from src.ui_helpers import (demo_portfolio_phrase, figures_right, jump_links, render_footer,
-                            render_page_header, require_portfolio_account)
+from src.charts import DRIFT_KEY, drift_bars, growth_chart, growth_key, sleeve_bars
+from src.ui_helpers import (demo_portfolio_phrase, figures_table, heading_anchor, key_figures,
+                            page_head, panel_head, panels, render_footer, render_page_header,
+                            require_portfolio_account, show_chart, show_legend)
 render_page_header()
 
 # The naive benchmark's labels derive from its weights (#406 item 10).
@@ -120,11 +122,11 @@ RETURNS_ROW_LABEL = {**PERIOD_LABEL, **(
 _PORTFOLIO_CACHE_V = 5
 
 _PALETTE = {
-    "portfolio": "#2E4057",   # deep navy
-    "sp500":     "#B8742A",   # ochre
-    "blended":   "#5C7A5C",   # muted sage
-    "alloc":     "#5B7FA6",   # steel blue
-    "selection": "#A67B5B",   # warm tan
+    "portfolio": "#1e3a5f",   # the site's navy
+    "sp500":     "#b8742a",   # ochre
+    "blended":   "#5b8fb9",   # the navy's lighter blue: the policy it is held to
+    "alloc":     "#1e3a5f",
+    "selection": "#7da2c3",
 }
 
 
@@ -280,21 +282,19 @@ def _bps(v: float) -> str:
 
 # ── Page ─────────────────────────────────────────────────────────────────────
 
-if IS_DEMO:
-    st.info(get_demo_banner_text())
+# The page's slots, in reading order; the code below fills them as its figures arrive.
+_status  = page_head("Performance & Attribution",
+                     "Time-weighted return, benchmarking, and Brinson-Fachler decomposition.")
+_notices = st.container()
+_figures = st.container()
+_notes   = st.container(key="fs-row-thirds-performance-notes")
+_growth  = st.container(key="fs-panel-performance-growth")
+_returns = st.container(key="fs-row-thirds-performance-returns")
+_note_basis, _note_gap, _note_more = (
+    _notes.container(key=f"fs-note-performance-{n}") for n in ("basis", "gap", "more"))
 
 col = st.container()
 with col:
-
-    st.title("Performance & Attribution")
-    st.caption(
-        "Time-weighted return, benchmarking, and Brinson-Fachler decomposition."
-    )
-    # Reserved here so the as-of line keeps its position under the title; its
-    # inception day count is measured to the settled anchor C, which is only
-    # known after the price frontier is resolved below.
-    _asof_slot = st.empty()
-    _links_slot = st.empty()
 
     # Load data
     with st.spinner("Loading performance data…"):
@@ -316,12 +316,17 @@ with col:
     si_days = (_C_ts - pd.Timestamp(START)).days
     # _sw_cov comes from _load_drift; page 2 asserts below that all three of its
     # producers name the same unresolved set, so any of them answers for the banner.
-    _asof_slot.caption(
-        as_of_banner_with_inception(INCEPTION, si_days, coverage=_load_drift()[2])
-        if _YEARS is None else
-        f"{as_of_banner(coverage=_load_drift()[2])}\n\n{disclosure(_YEARS)}")
+    _status.caption(
+        (as_of_banner_with_inception(INCEPTION, si_days, coverage=_load_drift()[2])
+         if _YEARS is None else as_of_banner(coverage=_load_drift()[2]))
+        )
+    if IS_DEMO:
+        _note_basis.caption(" ".join(
+            [get_demo_banner_text(),
+             f"Scope: {demo_portfolio_phrase(_YEARS.since if _YEARS else None)}."]
+            + ([disclosure(_YEARS)] if _YEARS else [])))
     if _WHY_NO_YEARS:
-        st.warning(unavailable_note(INCEPTION, _WHY_NO_YEARS))
+        _notices.warning(unavailable_note(INCEPTION, _WHY_NO_YEARS))
     pv = pv[pv.index <= _C_ts]
     cf = cf[cf.index <= _C_ts]
     # The ledger's own series, for the one row that covers it alone, and then the history
@@ -331,7 +336,7 @@ with col:
         pv, cf = _YEARS.in_front_of(pv, cf)
 
     # ── Generate Report expander ──────────────────────────────────────────
-    with st.expander("Generate Quarterly Report", expanded=False):
+    with _note_more.expander("Generate Quarterly Report", expanded=False):
         # Session-scoped re-download (audit #6): a report generated this session is
         # held in st.session_state and re-served from memory. Nothing is written to
         # the shared Cloud filesystem, so no visitor can glob a directory and reach
@@ -449,12 +454,6 @@ with col:
             "to begin tracking returns and attribution."
         )
         st.stop()
-    with _links_slot:            # every section below renders from here on
-        jump_links(PERIOD_LABEL["SI"], "Period Returns",
-                   *(["Calendar Years"] if _YEARS else []), "Risk-Adjusted Metrics",
-                   f"Cumulative Return {PERIOD_LABEL['SI']}", "Two-Stage Attribution",
-                   "Drift Analysis", "Fixed Income Effective Duration")
-
     with st.spinner("Loading benchmark data…"):
         # The benchmarks are drawn at the portfolio's starting value. With no value on
         # that day (a holding unpriced on it, #643) they are drawn from 1.0: their
@@ -465,9 +464,9 @@ with col:
         bl = bl[bl.index <= _C_ts]
 
     if _sp_gaps:
-        st.warning(benchmark_gap_notice(_sp_gaps))
+        _notices.warning(benchmark_gap_notice(_sp_gaps))
     if _bl_gaps:
-        st.warning(benchmark_gap_notice(_bl_gaps))
+        _notices.warning(benchmark_gap_notice(_bl_gaps))
 
     _saa_parents, _saa_sleeves = _load_sleeve_targets()
     _non_eq_pct = 1.0 - _require_saa_weight(_saa_parents, "Equity", kind="parent")
@@ -536,76 +535,74 @@ with col:
 
     if _SERIES_GAP:
         _withheld = "Value, returns" if _COV_GAP else "Returns"
-        st.warning(
+        _notices.warning(
             f"⚠ **This page cannot be computed in full.** {_SERIES_GAP} {_withheld} "
             "and portfolio risk metrics are withheld rather than shown "
             "against a partial book; benchmark figures are unaffected."
         )
 
-    # ── Summary banner ────────────────────────────────────────────────────
-    _sum_value = _tile(f"${current_mv:,.0f}")
-    _sum_twr   = _series(f"{port_si*100:.1f}%")
-    st.markdown(
-        f"**{_sum_value}** current value &nbsp;·&nbsp; "
-        + (f"**{_sum_twr}** a year since {_YEARS.since} &nbsp;·&nbsp; " if _YEARS else
-           f"**{si_days}**-day inception period &nbsp;·&nbsp; "
-           f"**{_sum_twr}** cumulative TWR &nbsp;·&nbsp; ")
-        + f"**{_series(_bps(alpha_bl))}**{_A_YEAR} vs blended &nbsp;·&nbsp; "
-        f"**{_series(_bps(alpha_sp))}**{_A_YEAR} vs S&P 500",
-        unsafe_allow_html=False,
-    )
-
     _drip_gaps = distribution_gaps_for_holdings(INCEPTION, TODAY, account_id=_ACCT_ID)
     if _drip_gaps:
-        st.warning(drip_distribution_gap_notice(_drip_gaps))
+        _notices.warning(drip_distribution_gap_notice(_drip_gaps))
 
-    st.divider()
+    def _bench_return(series: pd.Series, period: str) -> float:
+        """A benchmark's return over a period, on the portfolio's own dates."""
+        start, _end = period_bounds(period, series.index[-1].date(), series.index[0].date())
+        sliced = series[series.index >= pd.Timestamp(start)]
+        return float(sliced.iloc[-1] / sliced.iloc[0] - 1) if len(sliced) > 1 else float("nan")
 
-    # From 2,200px each pair of sections below sits on one row (app.py's stylesheet):
-    # the whole history beside the quarter, the period returns beside the years, the
-    # risk metrics beside the cumulative return.
-    _grid_top = st.container(key="endow-grid-performance-top")
-    with _grid_top.container(key="endow-panel-performance-since"):
-        # ──────────────────────────────────────────────────────────────────────
-        # Section 1a — The whole history's headline metrics
-        # ──────────────────────────────────────────────────────────────────────
-        st.markdown(f"### {PERIOD_LABEL['SI']}")
-        st.caption(
-            f"Scope: {demo_portfolio_phrase(_YEARS.since if _YEARS else None)}." if IS_DEMO else
+    # The most recent completed quarter, from its LOCK, built by the PDF's own executive
+    # summary, so the page and the report cannot disagree (#383).
+    _q_rep = most_recent_reportable_quarter(INCEPTION, date.fromisoformat(TODAY))
+    _qf = None
+    if _q_rep is not None:
+        _q_start, _q_end, _q_label = _q_rep
+        try:
+            _qf = _load_locked_quarter(_q_label, _q_start.isoformat(), _q_end.isoformat())
+        except LockCoverageError as _q_exc:
+            _notices.info(str(_q_exc))
+        _q_stale = quarter_staleness_note(INCEPTION, date.fromisoformat(TODAY))
+        if _q_stale:
+            _notices.caption(_q_stale)
+
+    # The key figures: the history, the year, the quarter. No deltas: each benchmark's own
+    # return stands under the figure that compares to it.
+    _a_year = ", a year" if _YEARS else ""
+    _places = 1 if _YEARS else 2
+    with _figures:
+        key_figures("performance", [
+            ((f"Annualized since {_YEARS.since}", _series(_pct(port_si, 1)), "Time-weighted")
+             if _YEARS else
+             ("Return since inception", _series(_pct(port_si)),
+              f"Account value {escape_md(_tile(f'${current_mv:,.0f}'))}")),
+            (f"vs. Custom Blended{_a_year}", _series(_bps(alpha_bl)),
+             f"Blended: {_pct(blended_si, _places)}{_A_YEAR}"),
+            (f"vs. S&P 500{_a_year}", _series(_bps(alpha_sp)),
+             f"S&P 500: {_pct(sp500_si, _places)}{_A_YEAR}"),
+            (f"{TODAY[:4]} to date", _series(_pct(ytd_return)),
+             f"Blended: {_pct(_bench_return(bl, 'YTD'))}. S&P 500: {_pct(_bench_return(sp, 'YTD'))}"),
+            *([("Latest quarter", "—",
+                NO_COMPLETED_QUARTER if _q_rep is None else "Not locked")] if _qf is None else [
+              (f"{_q_label} return, locked", _tile(_qf["portfolio_return_pct"]),
+               f"Blended: {_qf['blended_return_pct']}. S&P 500: {_qf['sp500_return_pct']}"),
+              (f"{_q_label} vs. Custom Blended", _tile(_qf["alpha_bl_str"]),
+               f"vs. S&P 500: {_tile(_qf['alpha_sp_str'])}")]),
+        ])
+
+    if not IS_DEMO:
+        _note_basis.caption(
             f"Scope: **{_PORTFOLIO_ACCT['display_name']}**, the self-directed taxable "
             "book (the traded ledger). Retirement and externally-managed accounts are "
-            "not included; the Household View covers the whole household."
-        )
-        m1, m2, m3, m4 = st.columns(4)
+            "not included; the Household View covers the whole household.")
+    _note_gap.caption(
+        f"The gap to the S&P 500 reflects intentional diversification: "
+        f"{_non_eq_pct*100:.0f}% of the SAA is non-equity ({_non_eq_names}), and "
+        f"{_non_us_eq*100:.0f}% is non-US equity. The Custom Blended benchmark, a "
+        "target-weighted basket of cap-weighted indices in the same SAA, is the more meaningful "
+        "benchmark for separating implementation alpha from SAA-design effects. "
+        f"It is {blended_rule_note()}.")
 
-        # No deltas, as in the quarter row. The value and YTD tiles carried the portfolio's
-        # since-inception return as a delta, with a green arrow that read as a comparison;
-        # that figure leads the summary line above. The benchmark returns are captions.
-        if _YEARS:
-            m1.metric("Annualized return", _series(_pct(port_si, 1)))
-            m1.caption("Time-weighted")
-        else:
-            # The caption above names the account; on a big monitor the name cut the label off.
-            m1.metric("Account value", _tile(f"${current_mv:,.0f}"))
-        # The section's heading says since when; repeated here, a phone cut it off.
-        _a_year = ", a year" if _YEARS else ""       # on the label: a tile cut off "-317 bps a year"
-        m2.metric(f"vs. S&P 500{_a_year}", _series(_bps(alpha_sp)))
-        m2.caption(f"S&P 500 since {_YEARS.since}: {_pct(sp500_si, 1)} a year" if _YEARS else
-                   f"S&P 500 since inception: {_pct(sp500_si)}")
-        m3.metric(f"vs. Custom Blended{_a_year}", _series(_bps(alpha_bl)))
-        m3.caption(f"Blended since {_YEARS.since}: {_pct(blended_si, 1)} a year" if _YEARS else
-                   f"Blended since inception: {_pct(blended_si)}")
-        m4.metric(f"YTD return ({TODAY[:4]})",    _series(_pct(ytd_return)))
-
-        st.caption(
-            f"The gap to the S&P 500 reflects intentional diversification: "
-            f"{_non_eq_pct*100:.0f}% of the SAA is non-equity ({_non_eq_names}), and "
-            f"{_non_us_eq*100:.0f}% is non-US equity. The Custom Blended benchmark, a "
-            "target-weighted basket of cap-weighted indices in the same SAA, is the more meaningful "
-            "benchmark for separating implementation alpha from SAA-design effects. "
-            f"It is {blended_rule_note()}."
-        )
-
+    with _note_more:
         # ── Reconciliation note ────────────────────────────────────────────────
         # What the lots still held in this account cost, sales relieving the oldest lots
         # first: the Tax Lots page's method, not a second copy. The old query summed every
@@ -659,76 +656,26 @@ with col:
                     "the value series that ends at this current value. Quarters locked before "
                     f"{_raw_from_q} keep the adjusted-level figures they were locked with."
                 )
-        # ── End reconciliation note ────────────────────────────────────────────
-
-        st.divider()
-
-    with _grid_top.container(key="endow-panel-performance-quarter"):
-        # ──────────────────────────────────────────────────────────────────────
-        # Section 1b — Quarterly snapshot (most recently completed quarter)
-        # ──────────────────────────────────────────────────────────────────────
-        _q_rep = most_recent_reportable_quarter(INCEPTION, date.fromisoformat(TODAY))
-        if _q_rep is None:
-            # The most-recent completed quarter entirely predates inception (the
-            # portfolio did not exist during it). Render the empty state instead of
-            # an all-zero "locked" report for a span that precedes the portfolio.
-            st.markdown("### Quarterly Report")
-            st.info(NO_COMPLETED_QUARTER)
-        else:
-            _q_start, _q_end, _q_label = _q_rep
-            _q_stale = quarter_staleness_note(INCEPTION, date.fromisoformat(TODAY))
-            if _q_stale:
-                st.caption(_q_stale)
-            # From the quarter's LOCK, built by the PDF's own executive summary, so the
-            # page and the report cannot disagree (#383). These tiles used to compute
-            # the quarter from the live series under a "(locked)" heading: #371's
-            # label-without-a-lock, one level up.
-            st.markdown(f"### Quarterly Report: {_q_label} (locked)")
-            try:
-                _qf = _load_locked_quarter(_q_label, _q_start.isoformat(), _q_end.isoformat())
-            except LockCoverageError as _q_exc:
-                st.info(str(_q_exc))
-            else:
-                # No deltas. The return tile's delta was the S&P 500's return, so a quarter
-                # that trailed the S&P by 290 bp showed a green up-arrow; the two "vs." tiles
-                # carried benchmark returns in the delta slot too, with grey arrows. The
-                # benchmark returns are captions now, under the tiles that compare to them.
-                q1, q2, q3 = st.columns(3)
-                q1.metric(f"{_q_label} return", _tile(_qf["portfolio_return_pct"]))
-                q2.metric(f"vs. S&P 500 — {_q_label}", _tile(_qf["alpha_sp_str"]))
-                q2.caption(f"S&P 500: {_qf['sp500_return_pct']}")
-                q3.metric(f"vs. Custom Blended — {_q_label}", _tile(_qf["alpha_bl_str"]))
-                q3.caption(f"Blended: {_qf['blended_return_pct']}")
-
-        st.divider()
-
-    _grid_returns = st.container(key="endow-grid-performance-returns")
-    with _grid_returns.container(key="endow-panel-performance-periods"):
+    with _returns.container(key="fs-panel-performance-periods"):
         # ──────────────────────────────────────────────────────────────────────
         # Section 2 — TWR method toggle + period returns table
         # ──────────────────────────────────────────────────────────────────────
-        st.markdown("### Period Returns")
-        st.caption(
-            ("The 1-month, 3-month, 1-year, and 3-year windows are the 30, 90, 365, and 1,095 "
-             if _YEARS else "The 1-month, 3-month, and 1-year windows are the 30, 90, and 365 ")
-            + "calendar days to the latest close, not calendar months. Deposits and withdrawals "
-            "are netted out at the end of their day, so new money is never counted as return."
-        )
-
-        method = st.radio(
-            "TWR method",
-            ["Daily-linked", "Modified Dietz"],
-            horizontal=True,
-            help=(
-                "**Daily-linked TWR** chain-links daily sub-period returns with each "
-                "day's external cash flow netted out.  "
-                "**Modified Dietz** is an approximation that weights each external "
-                "flow by the fraction of the period it was invested. It is useful when "
-                "daily valuations aren't available and less precise when cash flows "
-                "are large or volatile.  With no mid-period flows the two methods "
-                "produce nearly identical results."
-            ),
-        )
+        with panel_head("Period Returns"):
+            method = st.selectbox(
+                "TWR method",
+                ["Daily-linked", "Modified Dietz"],
+                label_visibility="collapsed",
+                width=210,
+                help=(
+                    "**Daily-linked TWR** chain-links daily sub-period returns with each "
+                    "day's external cash flow netted out.  "
+                    "**Modified Dietz** is an approximation that weights each external "
+                    "flow by the fraction of the period it was invested. It is useful when "
+                    "daily valuations aren't available and less precise when cash flows "
+                    "are large or volatile.  With no mid-period flows the two methods "
+                    "produce nearly identical results."
+                ),
+            )
         method_key = "daily" if method == "Daily-linked" else "modified_dietz"
 
         def _benchmark_period_return(series: pd.Series, period: str) -> float:
@@ -794,16 +741,16 @@ with col:
 
         tbl_df = pd.DataFrame(display).T
         tbl_df.index.name = "Period"
-        styled = tbl_df.style.set_properties(
-            subset=["vs S&P 500", "vs Blended"],
-            **{"font-weight": "bold"},
-        )
-        st.dataframe(styled, height="content", width='stretch', column_config=figures_right(styled))
-        if _YEARS:
-            st.caption(
-                "Returns over more than a year are annualized. **Paper trades only** leaves out the "
-                "simulated years: it is the paper-trade portfolio from its first day, "
-                f"{format_long_date(INCEPTION)}, the span the quarterly reports measure.")
+        figures_table(tbl_df, "performance-periods", strong=("vs S&P 500", "vs Blended"))
+        st.caption(
+            ("The 1-month, 3-month, 1-year, and 3-year windows are the 30, 90, 365, and 1,095 "
+             if _YEARS else "The 1-month, 3-month, and 1-year windows are the 30, 90, and 365 ")
+            + "calendar days to the latest close, not calendar months. Deposits and withdrawals "
+            "are netted out at the end of their day, so new money is never counted as return."
+            + (" Returns over more than a year are annualized. **Paper trades only** leaves out the "
+               "simulated years: it is the paper-trade portfolio from its first day, "
+               f"{format_long_date(INCEPTION)}, the span the quarterly reports measure."
+               if _YEARS else ""))
         if _any_suppressed:
             # Day count lives in the header banner, and the SI row names its own start
             # date — so this only has to explain the em-dashes.
@@ -812,14 +759,12 @@ with col:
                 "portfolio fully spans are shown."
             )
 
-        st.divider()
-
     # ──────────────────────────────────────────────────────────────────────
     # Section 2a — Calendar years
     # ──────────────────────────────────────────────────────────────────────
     if _YEARS:
-        with _grid_returns.container(key="endow-panel-performance-years"):
-            st.markdown("### Calendar Years")
+        with _returns.container(key="fs-panel-performance-years"):
+            panel_head("Calendar Years")
             _sixty_forty, _sixty_forty_gaps = _load_naive_benchmark(start_val, _C, "60_40")
             _by_year = pd.DataFrame({
                 "Portfolio": calendar_years(twr_index(pv, cf)),
@@ -845,10 +790,8 @@ with col:
             _years_table = pd.DataFrame(
                 {_year_label(int(y)): _by_year_row(r) for y, r in _by_year.iterrows()}).T
             _years_table.index.name = "Year"
-            _years_style = _years_table.style.set_properties(
-                subset=["SAA design", "Implementation"], **{"font-weight": "bold"})
-            st.dataframe(_years_style, height="content", width="stretch",
-                         column_config=figures_right(_years_style))
+            figures_table(_years_table, "performance-years", strong=("SAA design", "Implementation"),
+                          widths=(20, 12, 15, 10, 11, 13, 19))
             st.caption(
                 f"**SAA design** is the blended benchmark less {_6040}: what the policy's mix added. "
                 "**Implementation** is the portfolio less the blended benchmark: what its funds, and "
@@ -856,91 +799,46 @@ with col:
                 "attribution below, a year at a time.")
             if _sixty_forty_gaps:
                 st.warning(benchmark_gap_notice(_sixty_forty_gaps))
-            st.divider()
 
-    _grid_risk = st.container(key="endow-grid-performance-risk")
-    with _grid_risk.container(key="endow-panel-performance-metrics"):
+    with _returns.container(key="fs-panel-performance-risk"):
         # ──────────────────────────────────────────────────────────────────────
         # Section 2b — Risk-adjusted metrics
         # ──────────────────────────────────────────────────────────────────────
-        st.markdown("### Risk-Adjusted Metrics")
-
-        # Benchmark options for relative metrics (TE, IR, beta, active return)
-        _RISK_BM_OPTIONS = {
-            "Custom Blended SAA":        "blended",
-            "S&P 500 (SPY)":             "spy",
-            _6040_full:                  "60_40",
-        }
-        _risk_bm_sel = st.radio(
-            "Compare against",
-            list(_RISK_BM_OPTIONS.keys()),
-            horizontal=True,
-            key="risk_bm_sel",
-            help=(
-                "Tracking error, information ratio, beta, and active return recompute "
-                "against the selected benchmark. Risk metrics (Std Dev, Sharpe, Sortino, "
-                "Max DD, VaR, CVaR) are shown for both portfolio and benchmark."
-            ),
-        )
-        _risk_bm_kind = _RISK_BM_OPTIONS[_risk_bm_sel]
-
-        # Load the selected benchmark series (normalized to 1.0 for risk metric computation)
-        _BM_ROW_LABELS = {
-            "blended": "Custom Blended SAA",
-            "spy":     "S&P 500 (SPY)",
-            "60_40":   _6040,
-        }
-        # The 60/40 series' gaps, disclosed under its row as the Stage 1 chart discloses
-        # them. The page-level notices above already cover the blended and SPY series.
-        _risk_bm_gaps: list = []
-        if _risk_bm_kind == "blended":
-            _bl_for_metrics = bl / float(bl.iloc[0])
-            _risk_bm_label  = "Custom Blended SAA"
-        elif _risk_bm_kind == "spy":
-            _bl_for_metrics = sp / float(sp.iloc[0])
-            _risk_bm_label  = "S&P 500 (SPY)"
-        else:
-            # A (series, gaps) pair since 710e9d3; this branch used the pair as the series
-            # and raised on .index (#417).
-            _naive_60_40, _risk_bm_gaps = _load_naive_benchmark(start_val, _C, "60_40")
-            _naive_60_40 = _naive_60_40[_naive_60_40.index <= _C_ts]
-            _bl_for_metrics = _naive_60_40 / float(_naive_60_40.iloc[0])
-            _risk_bm_label  = _6040_full
-        _bm_row_label = _BM_ROW_LABELS[_risk_bm_kind]
-
-        # Each window's risk-free rate is the average 3-month Treasury bill rate over the
-        # window's own dates, and Sortino's target is the same rate (audit item 15a). With
-        # no rate at all, Sharpe and Sortino are not shown rather than shown on a guess.
-        try:
-            _bills = risk_free.bill_series()
-            _rf_error = None
-        except risk_free.RiskFreeUnavailable as exc:
-            _bills, _rf_error = None, str(exc)
-
-        def _rf_for(window: str):
-            if _bills is None:
-                return None
-            _lo, _hi = window_bounds(window, pv.index)
-            try:
-                return risk_free.rate_over(_lo, _hi, _bills)
-            except risk_free.RiskFreeUnavailable:
-                return None
-
-        _rf_by_window = {w: _rf_for(w) for w in PERIODS}
-
-        # With the value series withheld (#643) the portfolio row is not shown, and the
-        # benchmark is measured on its own series in the portfolio's place, so its row and
-        # the windows' trading-day counts still show.
-        _pv_m, _cf_m = (_bl_for_metrics, None) if _SERIES_GAP else (pv, cf)
-
-        def _metrics(window: str) -> dict:
-            _r = _rf_by_window[window]
-            return compute_risk_metrics(_pv_m, _bl_for_metrics,
-                                        rf_annual=_r.annual if _r else float("nan"),
-                                        window=window, cashflows=_cf_m)
-
-        _metrics_by_window = {w: _metrics(w) for w in PERIODS}
         _RISK_WINDOW_CODES = {PERIOD_LABEL[w]: w for w in PERIODS}
+        with panel_head("Risk-Adjusted Metrics"):
+            _window_label = st.selectbox(
+                "Window", list(_RISK_WINDOW_CODES), index=len(_RISK_WINDOW_CODES) - 1,
+                label_visibility="collapsed", width=210, key="risk_metrics_window")
+        _window = _RISK_WINDOW_CODES[_window_label]
+
+        # Every benchmark at once, each on its own series, normalized to 1.0.
+        _naive_risk, _risk_bm_gaps = _load_naive_benchmark(start_val, _C, "60_40")
+        _naive_risk = _naive_risk[_naive_risk.index <= _C_ts]
+        _risk_benchmarks = {"Custom Blended": bl, _6040: _naive_risk, "S&P 500": sp}
+        _risk_benchmarks = {n: x / float(x.iloc[0]) for n, x in _risk_benchmarks.items()}
+
+        # The risk-free rate is the average 3-month Treasury bill rate over the window's own
+        # dates, and Sortino's target is the same rate (audit item 15a). With no rate at all,
+        # Sharpe and Sortino are not shown rather than shown on a guess.
+        _rf_error, _rf_sel = None, None
+        try:
+            _rf_sel = risk_free.rate_over(*window_bounds(_window, pv.index), risk_free.bill_series())
+        except risk_free.RiskFreeUnavailable as exc:
+            _rf_error = str(exc)
+
+        # With the value series withheld (#643) the portfolio's column is not shown, and each
+        # benchmark is measured on its own series in the portfolio's place.
+        def _metrics(benchmark: pd.Series) -> dict:
+            _pv_m, _cf_m = (benchmark, None) if _SERIES_GAP else (pv, cf)
+            return compute_risk_metrics(_pv_m, benchmark,
+                                        rf_annual=_rf_sel.annual if _rf_sel else float("nan"),
+                                        window=_window, cashflows=_cf_m)
+
+        # A benchmark that could not be priced has no figures, and the portfolio's own come from
+        # one that could be.
+        _by_benchmark = {n: _metrics(x) for n, x in _risk_benchmarks.items()}
+        _measured = next((n for n, m in _by_benchmark.items() if m), "Custom Blended")
+        _own_risk = _by_benchmark[_measured]
 
         def _fmt_ratio(v) -> str:
             return f"{v:.2f}" if v == v else "—"
@@ -948,190 +846,89 @@ with col:
         def _fmt_pct(v) -> str:
             return f"{v:.1f}%" if v == v else "—"
 
-        if _metrics_by_window["SI"]:
-            _window_label = st.radio(
-                "Window",
-                list(_RISK_WINDOW_CODES),
-                index=len(_RISK_WINDOW_CODES) - 1,
-                horizontal=True,
-                key="risk_metrics_window",
-            )
-            _m = _metrics_by_window.get(_RISK_WINDOW_CODES.get(_window_label)) or {}
+        # This window's own count, from the function that applies the floor (#502, #512).
+        _have = trading_days_in_window(
+            *((_risk_benchmarks[_measured],) * 2 if _SERIES_GAP else
+              (pv, _risk_benchmarks[_measured])),
+            window=_window, cashflows=None if _SERIES_GAP else cf)
+        if not _own_risk:
+            st.caption(
+                f"Insufficient data for the {_window_label} window: it needs at least "
+                f"{MIN_TRADING_DAYS} trading days; it has {_have}.")
+        else:
+            _rows = {}
+            for _name, _key, _fmt in (
+                    ("Volatility, annualized", "annualized_vol_pct", _fmt_pct),
+                    ("Sharpe ratio", "sharpe", _fmt_ratio),
+                    ("Sortino ratio", "sortino", _fmt_ratio),
+                    ("Maximum drawdown", "max_drawdown_pct", _fmt_pct),
+                    ("One-day VaR, 95%", "var_95_pct", _fmt_pct),
+                    ("One-day CVaR, 95%", "cvar_95_pct", _fmt_pct)):
+                _rows[_name] = {"Portfolio": _series(_fmt(_own_risk[_key])),
+                                **{n: _fmt(m.get(f"bench_{_key}", float("nan")))
+                                   for n, m in _by_benchmark.items()}}
+            for _name, _key, _fmt in (
+                    ("Active return, annualized", "active_return_pct", _fmt_pct),
+                    ("Tracking error", "tracking_error_pct", _fmt_pct),
+                    ("Information ratio", "information_ratio", _fmt_ratio),
+                    ("Beta", "beta", _fmt_ratio)):
+                _rows[_name] = {"Portfolio": "",
+                                **{n: _series(_fmt(m.get(_key, float("nan"))))
+                                   for n, m in _by_benchmark.items()}}
+            _risk_table = pd.DataFrame(_rows).T
+            _risk_table.index.name = "Measure"
+            figures_table(_risk_table, "performance-risk", strong=("Portfolio",),
+                          rule_above=("Active return, annualized",))
+            if _risk_bm_gaps:
+                st.warning(benchmark_gap_notice(_risk_bm_gaps))
+            _risk_notes = ["The last four rows measure the portfolio against each benchmark."]
+            if _window in YEARLY and not _SERIES_GAP:
+                _fall = deepest_fall(pv, _risk_benchmarks[_measured], _window, cf)
+                if _fall:
+                    _risk_notes.append(
+                        f"The portfolio's deepest fall ran from its high on "
+                        f"{format_long_date(_fall.high.date())} to {format_long_date(_fall.low.date())}"
+                        + (f" and was recovered on {format_long_date(_fall.back.date())}."
+                           if _fall.back is not None else " and is not yet recovered."))
+            _risk_notes.append(
+                f"Risk-free rate: {risk_free.describe(_rf_sel)}." if _rf_sel else
+                "Sharpe and Sortino are not shown: "
+                + (_rf_error or "the 3-month Treasury bill series does not reach this window") + ".")
+            if _window in ("1M", "3M"):
+                _risk_notes.append(f"The window holds {_have} trading days: read Sharpe and Sortino "
+                                   "as directional rather than statistically stable.")
+            if _window == "1Y" and (_overlap := one_year_overlap_note(si_days)):
+                _risk_notes.append(_overlap)
+            st.caption(" ".join(_risk_notes))
+        st.expander("How these metrics are computed", expanded=False).caption(
+            "Std Dev: annualized return volatility (trading days only, ddof=1). "
+            "Sharpe and Sortino use the window's average 3-month Treasury bill rate "
+            "(FRED DGS3MO) as the risk-free rate. Sortino divides by the downside "
+            "deviation: the root mean square of returns below that rate, over every "
+            "trading day. "
+            "Benchmark metrics are computed from the same return series used in the "
+            "comparisons, over the selected window. "
+            "Max drawdown = peak-to-trough decline within the selected window. "
+            "VaR(95%) = daily loss exceeded only 5% of trading days (historical simulation). "
+            "CVaR(95%) = average daily loss on the worst 5% of trading days (Expected Shortfall). "
+            "IR formula: (geometric annualized active return) / tracking error. "
+            "Geometric annualization compounds as the chain-linked TWR does. "
+            "Arithmetic annualization (mean daily active × 252) is the common alternative.")
 
-            if not _m:
-                # The floor and this window's own count, from the function that applies
-                # the floor (#502): the sentence used to name 20 trading days for a rule
-                # that counted calendar rows.
-                _have = trading_days_in_window(_pv_m, _bl_for_metrics,
-                                               window=_RISK_WINDOW_CODES[_window_label],
-                                               cashflows=_cf_m)
-                st.caption(
-                    f"Insufficient data for the {_window_label} window: it needs at least "
-                    f"{MIN_TRADING_DAYS} trading days; it has {_have}."
-                )
-            else:
-                # Row 1 — portfolio metrics, every one computed from the value series (#643)
-                _rt = _series
-                st.caption("Portfolio")
-                _c1, _c2, _c3, _c4, _c5, _c6 = st.columns(6)
-                _c1.metric("Std Dev (ann.)", _rt(_fmt_pct(_m["annualized_vol_pct"])))
-                _c2.metric("Sharpe",         _rt(_fmt_ratio(_m["sharpe"])))
-                _c3.metric("Sortino",        _rt(_fmt_ratio(_m["sortino"])))
-                _c4.metric("Max DD",         _rt(_fmt_pct(_m["max_drawdown_pct"])))
-                _c5.metric("VaR (95%)",      _rt(_fmt_pct(_m["var_95_pct"])))
-                _c6.metric("CVaR (95%)",     _rt(_fmt_pct(_m["cvar_95_pct"])))
-
-                # Row 2 — benchmark metrics (same window and trading-day filter)
-                st.caption(_bm_row_label)
-                _b1, _b2, _b3, _b4, _b5, _b6 = st.columns(6)
-                _b1.metric("Std Dev (ann.)", _fmt_pct(_m["bench_annualized_vol_pct"]))
-                _b2.metric("Sharpe",         _fmt_ratio(_m["bench_sharpe"]))
-                _b3.metric("Sortino",        _fmt_ratio(_m["bench_sortino"]))
-                _b4.metric("Max DD",         _fmt_pct(_m["bench_max_drawdown_pct"]))
-                _b5.metric("VaR (95%)",      _fmt_pct(_m["bench_var_95_pct"]))
-                _b6.metric("CVaR (95%)",     _fmt_pct(_m["bench_cvar_95_pct"]))
-                if _risk_bm_gaps:
-                    st.warning(benchmark_gap_notice(_risk_bm_gaps))
-                if _RISK_WINDOW_CODES[_window_label] in YEARLY and not _SERIES_GAP:
-                    _fall = deepest_fall(pv, _bl_for_metrics,
-                                         _RISK_WINDOW_CODES[_window_label], cf)
-                    if _fall:
-                        st.caption(
-                            f"The portfolio's deepest fall ran from its high on "
-                            f"{format_long_date(_fall.high.date())} to {format_long_date(_fall.low.date())}"
-                            + (f" and was recovered on {format_long_date(_fall.back.date())}."
-                               if _fall.back is not None else " and is not yet recovered."))
-
-                _rf_sel = _rf_by_window[_RISK_WINDOW_CODES[_window_label]]
-                if _rf_sel is not None:
-                    st.caption(f"Risk-free rate, {_window_label}: {risk_free.describe(_rf_sel)}.")
-                else:
-                    st.caption("Sharpe and Sortino are not shown: "
-                               + (_rf_error or "the 3-month Treasury bill series does not "
-                                               "reach this window") + ".")
-
-                st.markdown("---")
-
-                # Row 3 — benchmark-relative metrics
-                st.caption(f"vs {_risk_bm_label}")
-                _r1, _r2, _r3, _r4 = st.columns(4)
-                _r1.metric("Track. Err",      _rt(_fmt_pct(_m["tracking_error_pct"])))
-                _r2.metric("Info Ratio",       _rt(_fmt_ratio(_m["information_ratio"])))
-                _r3.metric("Beta",             _rt(_fmt_ratio(_m["beta"])))
-                _r4.metric("Active Ret (ann.)", _rt(_fmt_pct(_m["active_return_pct"])))
-
-            st.expander("How these metrics are computed", expanded=False).caption(
-                "Std Dev: annualized return volatility (trading days only, ddof=1). "
-                "Sharpe and Sortino use the window's average 3-month Treasury bill rate "
-                "(FRED DGS3MO) as the risk-free rate. Sortino divides by the downside "
-                "deviation: the root mean square of returns below that rate, over every "
-                "trading day. "
-                "Benchmark metrics computed from the same return series used in the vs-benchmark "
-                "statistics below, over the selected window. "
-                f"Tracking error, information ratio, beta, and active return vs. {_risk_bm_label}. "
-                "Max drawdown = peak-to-trough decline within the selected window. "
-                "VaR(95%) = daily loss exceeded only 5% of trading days (historical simulation). "
-                "CVaR(95%) = average daily loss on the worst 5% of trading days (Expected Shortfall). "
-                "IR formula: (geometric annualized active return) / tracking error. "
-                "Geometric annualization compounds as the chain-linked TWR does. "
-                "Arithmetic annualization (mean daily active × 252) is the common alternative."
-            )
-            # Each window's own count, from the function the floor is held to, whether or
-            # not the window has figures (#512). They read `n_days or 21` and `or 63`: a
-            # window below the floor has no n_days, so the sentence printed 21 or 63
-            # trading days for a window that held, say, three.
-            _n_1m = trading_days_in_window(_pv_m, _bl_for_metrics, window="1M", cashflows=_cf_m)
-            _n_3m = trading_days_in_window(_pv_m, _bl_for_metrics, window="3M", cashflows=_cf_m)
-
-            _disc_parts = []
-            _overlap = one_year_overlap_note(si_days)
-            if _overlap:
-                _disc_parts.append(_overlap)
-            _disc_parts.append(
-                f"Risk ratios at 1M and 3M windows reflect "
-                f"{_n_1m} and {_n_3m} trading days respectively; "
-                "interpret short-window Sharpe and Sortino as directional rather than "
-                "statistically stable."
-            )
-            st.markdown("*" + " ".join(_disc_parts) + "*")
-
-        st.divider()
-
-    with _grid_risk.container(key="endow-panel-performance-cumulative"):
+    with _growth:
         # ──────────────────────────────────────────────────────────────────────
         # Section 3 — Cumulative return chart
         # ──────────────────────────────────────────────────────────────────────
-        st.markdown(f"### Cumulative Return {PERIOD_LABEL['SI']}")
-
-        # Normalize all series to start at 1.0 for return comparison. The portfolio's is
-        # its TWR growth of $1, not pv / pv[0]: the benchmarks carry no flows, but pv
-        # steps up on every deposit, which that ratio would draw as a gain (#349).
-        pv_norm = twr_index(pv, cf)
-        sp_norm = sp / float(sp.iloc[0])
-        bl_norm = bl / float(bl.iloc[0])
-
-        fig = go.Figure()
-
-        # The portfolio's line is computed from the value series: withheld with it (#643).
-        # The benchmarks' lines still show.
+        # The portfolio's line is its TWR growth of $1, not pv / pv[0]: the benchmarks carry
+        # no flows, but pv steps up on every deposit, which that ratio would draw as a gain
+        # (#349). Withheld with the value series it is computed from (#643).
+        _lines = {**({} if _SERIES_GAP else {"Portfolio": twr_index(pv, cf)}),
+                  "Custom Blended": bl, "S&P 500": sp}
+        show_legend(growth_key(_lines), into=panel_head(f"Cumulative Return {PERIOD_LABEL['SI']}"))
         if _SERIES_GAP:
             st.caption("The portfolio's cumulative return is withheld, as the warning above "
                        "says; the benchmarks' are shown.")
-        else:
-            fig.add_trace(go.Scatter(
-                x=pv_norm.index, y=(pv_norm - 1) * 100,
-                name="Portfolio",
-                line=dict(color=_PALETTE["portfolio"], width=2.5),
-                hovertemplate="<b>Portfolio</b><br>%{x|%B %-d, %Y}<br>Return: %{y:.2f}%<extra></extra>",
-            ))
-        fig.add_trace(go.Scatter(
-            x=sp_norm.index, y=(sp_norm - 1) * 100,
-            name="S&P 500 (SPY)",
-            line=dict(color=_PALETTE["sp500"], width=1.5, dash="dot"),
-            hovertemplate="<b>S&P 500</b><br>%{x|%B %-d, %Y}<br>Return: %{y:.2f}%<extra></extra>",
-        ))
-        fig.add_trace(go.Scatter(
-            x=bl_norm.index, y=(bl_norm - 1) * 100,
-            name="Custom Blended",
-            line=dict(color=_PALETTE["blended"], width=1.5, dash="dash"),
-            hovertemplate="<b>Custom Blended</b><br>%{x|%B %-d, %Y}<br>Return: %{y:.2f}%<extra></extra>",
-        ))
-
-        fig.update_layout(
-            yaxis_title="Cumulative Return (%)",
-            xaxis_title=None,
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-            margin=dict(l=0, r=0, t=40, b=0),
-            height=380,
-            hovermode="x unified",
-            plot_bgcolor="white",
-            paper_bgcolor="white",
-            font=dict(color="#333"),
-            # Plotly's own steps: 2% on a book that has moved less than 10%, where a step of
-            # 10 labeled one line, 0%, and 20% on the demo's.
-            yaxis=dict(gridcolor="#E8E8E8", zeroline=True, zerolinecolor="#CCCCCC",
-                       ticksuffix="%"),
-            xaxis=dict(gridcolor="#E8E8E8"),
-        )
-        if _YEARS:
-            # What the reader is looking at, on the chart itself: where the simulated years end,
-            # and the day the policy was set. The labels are short enough for a phone, and stand
-            # apart because the two dates are close.
-            fig.add_vrect(x0=_YEARS.base, x1=_YEARS.joins, fillcolor="#5B7FA6", opacity=0.09,
-                          line_width=0, layer="below")
-            for _day, _text, _at, _side in (
-                    (_YEARS.joins, "Simulated", 0.99, "right"),
-                    (_YEARS.joins, "Paper trades", 0.99, "left"),
-                    (POLICY_SET.isoformat(), "Policy set", 0.02, "right")):
-                if _text != "Simulated":
-                    fig.add_shape(type="line", x0=_day, x1=_day, xref="x", y0=0, y1=1, yref="paper",
-                                  line=dict(color="#777777", width=1, dash="dot"))
-                if _day <= _C:
-                    fig.add_annotation(x=_day, xref="x", y=_at, yref="paper", text=_text,
-                                       showarrow=False, xanchor=_side, xshift=4 if _side == "left" else -4,
-                                       yanchor="top" if _at > 0.5 else "bottom",
-                                       font=dict(color="#555555"))
-        st.plotly_chart(fig, width='stretch', height="stretch")    # as tall as its row
+        show_chart(growth_chart(_lines, _YEARS, POLICY_SET), "performance-growth")
         if _YEARS:
             st.caption(
                 f"The shaded years are simulated. The first line marks {format_long_date(_YEARS.joins)}, "
@@ -1139,28 +936,40 @@ with col:
                 "when the policy took its present form: everything to its left was known when the policy "
                 "was written.")
 
-        st.divider()
-
     # ──────────────────────────────────────────────────────────────────────
     # Section 4 — Two-Stage Attribution + Brinson-Fachler decomposition
     # ──────────────────────────────────────────────────────────────────────
-    st.markdown("### Two-Stage Attribution")
-
     # Dynamic quarter label for the help text — sourced from the SAME
     # most_recent_reportable_quarter the quarterly report uses (single source of
     # truth), so it never goes stale and, in personal mode, never names a quarter
     # that predates inception.
     _rep_q_phrase = reportable_quarter_phrase(INCEPTION, date.fromisoformat(TODAY))
-    bf_period = st.radio(
-        "Attribution period",
-        PERIODS,
-        index=PERIODS.index("SI" if _YEARS else "3M"),
-        format_func=lambda p: PERIOD_LABEL[p],
-        horizontal=True,
-        key="bf_period",
-        help=f"PDF quarterly report uses the most recent completed quarter {_rep_q_phrase}."
-             + ("" if _YEARS else " Select SI to compare since-inception active return."),
-    )
+    _NAIVE_OPTIONS = {
+        _6040_full: "60_40",
+        "S&P 500 (SPY)": "spy",
+    }
+    with panel_head("Two-Stage Attribution"):
+        with st.container(horizontal=True, horizontal_alignment="right", width="content"):
+            bf_period = st.selectbox(
+                "Attribution period",
+                PERIODS,
+                index=PERIODS.index("SI" if _YEARS else "3M"),
+                format_func=lambda p: PERIOD_LABEL[p],
+                label_visibility="collapsed",
+                width=210,
+                key="bf_period",
+                help=f"PDF quarterly report uses the most recent completed quarter {_rep_q_phrase}."
+                     + ("" if _YEARS else " Select SI to compare since-inception active return."),
+            )
+            _naive_sel = st.selectbox(
+                "Naive benchmark",
+                list(_NAIVE_OPTIONS.keys()),
+                format_func=lambda n: f"against {n}",
+                label_visibility="collapsed",
+                width=330,
+                key="naive_benchmark",
+                help="Stage 1 measures the SAA design effect relative to this baseline.",
+            )
     # A window longer than a year, or one reaching into the simulated years, is attributed
     # piece by piece and linked (src/linked_attribution.py); any other as the quarterly
     # report is, from the weights at its start.
@@ -1168,17 +977,6 @@ with col:
         bf_period in YEARLY or period_bounds(bf_period, _C, START)[0] < INCEPTION)
     _bps_unit = "bps a year" if bf_period in YEARLY else "bps"
 
-    _NAIVE_OPTIONS = {
-        _6040_full: "60_40",
-        "S&P 500 (SPY)": "spy",
-    }
-    _naive_sel = st.radio(
-        "Naive benchmark",
-        list(_NAIVE_OPTIONS.keys()),
-        horizontal=True,
-        key="naive_benchmark",
-        help="Stage 1 measures the SAA design effect relative to this baseline.",
-    )
     naive_kind   = _NAIVE_OPTIONS[_naive_sel]
     naive, _naive_gaps = _load_naive_benchmark(start_val, _C, naive_kind)
     naive        = naive[naive.index <= _C_ts]   # settled frontier (C)
@@ -1208,40 +1006,8 @@ with col:
     _wt_tips    = _require_saa_weight(_saa_sleeves, "TIPS")
     _wt_equity  = _require_saa_weight(_saa_parents, "Equity", kind="parent")
 
-    st.markdown(
-        f"**Stage 1** is what the SAA's asset mix returned against {_naive_label}. "
-        "**Stage 2** is what holding these funds at these weights added to that mix or cost it. "
-        "Together they make the portfolio's active return against that baseline."
-    )
-    with st.expander("What the two stages measure", expanded=False):
-        st.markdown(
-            "- **Stage 1, SAA design:** the SAA blend's return less the baseline's. It is the "
-            f"effect of the policy's tilts (VTV at {_wt_uslv*100:.0f}%, AVUV at "
-            f"{_wt_ussc*100:.0f}%, emerging markets at {_wt_em*100:.0f}%, real assets at "
-            f"{_wt_real*100:.0f}%, TIPS at {_wt_tips*100:.0f}%) and of holding "
-            f"{_wt_equity*100:.0f}% in equity, before any execution. "
-            + (f"Both blends are {blended_rule_note()}.\n" if naive_kind == "60_40"
-               else f"The SAA blend is {blended_rule_note()}.\n")
-            + "- **Stage 2, implementation:** the portfolio's return less the SAA blend's. "
-            "Brinson-Fachler splits it in two. The **allocation effect** is being over or under a "
-            "sleeve's target, mainly through drift"
-            + (" between rebalances" if _YEARS else
-               ", since the portfolio is not rebalanced within a quarter")
-            + ". The **selection effect** is a sleeve's funds against its benchmark, and "
-            "is not zero for an index fund whose index is not the benchmark's, as with VTV "
-            "against IWD.\n"
-            + (f"- **Precision:** over three years, and since {_YEARS.since}, Brinson-Fachler is "
-               "run on each quarter and on each stretch between rebalances, and the effects are "
-               "linked by Carino's method, so they sum to the active return. Over a year or less "
-               "it holds the weights at the window's start, and is most precise over about a "
-               "quarter.\n\n"
-               if _YEARS else
-               "- **Precision:** Brinson-Fachler holds the weights at the window's start for the "
-               "whole window, so it is most precise over about a quarter and less so over YTD, "
-               "1Y, and SI, as the actual weights drift.\n\n") +
-            "The Factor Profile page reads the same tilts another way, as factor loadings."
-        )
-
+    _stage_1, _stage_2, _stages = panels(
+        "thirds", "performance-attribution", "stage-1", "stage-2", "total")
     # Attribution anchors on the same settled frontier C as the rest of the page;
     # pv and naive are already clipped to C above, so the BF window (_load_attribution
     # via period_bounds) and the price-series side both end at C. They reconcile, and
@@ -1315,12 +1081,6 @@ with col:
         if _linked and not math.isnan(_naive_r):
             _ts["per_sleeve"] = linked_design(_pieces, naive, _over_years)
 
-        st.caption(
-            f"Window: {PERIOD_LABEL[bf_period]}, for both stages"
-            + (", in basis points a year" if bf_period in YEARLY else "")
-            + f". They sum to the active return against {_naive_label}."
-        )
-
         _ts1_bps = _ts["stage1"] * 10_000
         _ts2_bps = _ts["stage2"] * 10_000
         _tot_bps = _ts["total"]  * 10_000
@@ -1328,39 +1088,43 @@ with col:
         def _sign(v: float) -> str:
             return "+" if v >= 0 else ""
 
-        # Descriptions as captions, not deltas: in the delta slot each carried a grey
-        # up-arrow, including under a negative Stage 2 (2026-09-25 audit, item 7).
-        _tc1, _tc2, _tc3 = st.columns(3)
-        _tc1.metric("Stage 1: SAA Design", _bps(_ts["stage1"]))
-        # The selected naive benchmark, which Stage 1 is measured against: this read
-        # "60/40" whichever was selected (#406 item 10).
-        _tc1.caption(f"SAA blend vs. {_naive_short}")
-        # Stage 2 and the total are the portfolio's return over the window: withheld
-        # with the value series (#643). Stage 1 is two benchmarks and still shows.
-        _tc2.metric("Stage 2: Implementation", _series(_bps(_ts["stage2"])))
-        _tc2.caption("Portfolio vs. SAA blend")
-        _tc3.metric(f"Total: Portfolio vs. {_naive_short}", _series(_bps(_ts["total"])))
-        _tc3.caption("Stage 1 + Stage 2")
+        # Each stage's figure stands over its own sleeves, and says what it measures. Stage 2
+        # and the total are the portfolio's return over the window: withheld with the value
+        # series (#643). Stage 1 is two benchmarks and still shows.
+        _unit = " a year" if bf_period in YEARLY else ""
+        for _panel, _label, _value, _says in (
+                (_stage_1, "Stage 1: SAA design", _bps(_ts["stage1"]),
+                 f"What the SAA's asset mix returned against {_naive_label}."),
+                (_stage_2, "Stage 2: implementation", _series(_bps(_ts["stage2"])),
+                 "What holding these funds at these weights added to that mix or cost it."),
+                (_stages, f"Total: portfolio vs. {_naive_short}", _series(_bps(_ts["total"])),
+                 "Stage 1 and Stage 2 together: the active return against that baseline.")):
+            with _panel.container(key=f"fs-figure-{heading_anchor(_label)}"):
+                st.metric(f"{_label}{_unit and ', a year'}", _value)
+                st.caption(_says)
+
+        # What a missing stage is missing: the blend is Stage 1's and Stage 2's, the baseline
+        # Stage 1's and the total's.
+        _unpriced = ("the custom blended benchmark" if math.isnan(_r_b_ps) else
+                     f"the {_naive_short} baseline")
 
         # Stage1+Stage2=Total by construction (price-series throughout); residual is floating-point only
         _resid_bps = _ts["algebra_residual"] * 10_000
         if _SERIES_GAP:
-            st.caption("Reconciliation is withheld with Stage 2 and the total, which are "
-                       "computed from the portfolio's value.")
+            _reconciled = ("Reconciliation is withheld with Stage 2 and the total, which are "
+                           "computed from the portfolio's value.")
         elif math.isnan(_resid_bps):
-            # naive_return was NaN (baseline unpriceable this window) — the
-            # compact equation below can't render meaningfully with a missing
-            # term, so an explicit unavailable note replaces it rather than
-            # showing "nan bps" anywhere.
-            st.caption(
-                "Reconciliation is unavailable this period: the naive baseline could "
+            # A benchmark could not be priced over this window, so a term is missing and the
+            # equation below would print "nan bps".
+            _reconciled = (
+                f"Reconciliation is unavailable this period: {_unpriced} could "
                 "not be priced, as the benchmark data gap notice above states."
             )
         else:
             # In whole basis points it could read "+100 + 109 = +208".
             _dp = places_that_add([_ts1_bps, _ts2_bps], _tot_bps)
             _one, _two, _all = (round(v, _dp) + 0.0 for v in (_ts1_bps, _ts2_bps, _tot_bps))
-            st.caption(
+            _reconciled = (
                 f"Reconciliation: {_one:+.{_dp}f} "
                 f"{'-' if _two < 0 else '+'} {abs(_two):.{_dp}f} = "
                 f"{_all:+.{_dp}f} {_bps_unit} "
@@ -1368,9 +1132,7 @@ with col:
                 f"✓ reconciled"
             )
 
-        # Stage 1's chart beside Stage 2's, from 2,200px
-        _grid_stages = st.container(key="endow-grid-performance-stages")
-        with _grid_stages.container(key="endow-panel-performance-stage-1"):
+        with _stage_1:
             # ── Stage 1 sleeve bar chart ─────────────────────────────────────────────────────
             # Every per-sleeve contribution subtracts naive_return (see
             # compute_two_stage_attribution), so a NaN naive baseline poisons the
@@ -1396,32 +1158,23 @@ with col:
                     marker_color=_PALETTE["alloc"],
                     hovertemplate="%{y}: %{x:.1f} bps<extra></extra>",
                 ))
-                for _si, (_slv, _val) in enumerate(zip(_sleeve_order, _sleeve_vals_bps)):
+                for _slv, _val in zip(_sleeve_order, _sleeve_vals_bps):
                     _fig_s1.add_annotation(
-                        x=_val + (3 if _val >= 0 else -3),
-                        y=_slv,
-                        text=f"{_sign(_val)}{_val:.0f}",
-                        showarrow=False,
-                        font=dict(color="#555"),
-                        xanchor="left" if _val >= 0 else "right",
-                    )
-                _fig_s1.update_layout(
-                    xaxis_title="Basis Points a Year" if bf_period in YEARLY else "Basis Points",
-                    yaxis_title=None,
-                    showlegend=False,
-                    margin=dict(l=0, r=80, t=20, b=0),
-                    height=380,
-                    plot_bgcolor="white",
-                    paper_bgcolor="white",
-                    font=dict(color="#333"),
-                    yaxis=dict(autorange="reversed"),
-                    xaxis=dict(gridcolor="#E8E8E8", zeroline=True, zerolinecolor="#888"),
-                )
-                st.plotly_chart(_fig_s1, width='stretch')
+                        x=_val, y=_slv, text=f"{_sign(_val)}{_val:.0f}", showarrow=False,
+                        xanchor="left" if _val >= 0 else "right", xshift=5 if _val >= 0 else -5)
+                sleeve_bars(_fig_s1)
+                _fig_s1.update_yaxes(autorange="reversed")
+                show_legend({f"Contribution by sleeve, {_bps_unit}": None})
+                show_chart(_fig_s1, "performance-stage-1")
 
                 _sleeve_sum_bps = sum(_sleeve_vals_bps)
                 _rebal_bps = _rebal * 10_000
-                if abs(_rebal_bps) >= 0.5:
+                if math.isnan(_ts1_bps):
+                    _sum_line = (
+                        f"Stage 1 sleeve contributions sum to {_sign(_sleeve_sum_bps)}{_sleeve_sum_bps:.0f} bps. "
+                        f"Stage 1 itself is unavailable: {_unpriced} could not be priced. "
+                    )
+                elif abs(_rebal_bps) >= 0.5:
                     # The sleeve contributions hold one basket from the window's start;
                     # Stage 1 reads the blend rebalanced each quarter (#383).
                     _dp = places_that_add([_sleeve_sum_bps, _rebal_bps], _ts1_bps)
@@ -1442,19 +1195,11 @@ with col:
                     + (", quarter by quarter, linked." if _linked else ".")
                 )
 
-        _stage_2 = _grid_stages.container(key="endow-panel-performance-stage-2")
-        with _stage_2:
-            st.caption(
-                "Stage 2 implementation effect (drift + selection) is decomposed in the "
-                "Brinson-Fachler chart below."
-            )
 
     # ── Brinson-Fachler decomposition (Stage 2 detail) ──────────────────────────────────
     if bf_df.empty:
         st.info("Not enough data for the selected period.")
     else:
-        # The chart, then the table under it: side by side, the table was cut off after
-        # "Bench Ret" on a laptop screen, hiding the effects it is there to show.
         sleeves_sorted = bf_df.sort_values("total_effect")["sleeve"].tolist()
         alloc_vals = [
             bf_df.loc[bf_df["sleeve"] == s, "allocation_effect"].iloc[0] * 10_000
@@ -1484,65 +1229,44 @@ with col:
 
         # Annotate total effect per sleeve
         for i, (sleeve, total) in enumerate(zip(sleeves_sorted, total_vals)):
-            sign = "+" if total >= 0 else ""
             fig2.add_annotation(
-                x=max(alloc_vals[i] + sel_vals[i], 0) + 2,
-                y=sleeve,
-                text=f"{sign}{total:.0f}",
-                showarrow=False,
-                font=dict(color="#555"),
-                xanchor="left",
-            )
-
-        fig2.update_layout(
-            barmode="stack",
-            xaxis_title="Basis Points a Year" if bf_period in YEARLY else "Basis Points",
-            yaxis_title=None,
-            legend=dict(orientation="h", yanchor="bottom", y=1.02,
-                        xanchor="left", x=0),
-            margin=dict(l=0, r=60, t=40, b=0),
-            height=400,
-            plot_bgcolor="white",
-            paper_bgcolor="white",
-            font=dict(color="#333"),
-            yaxis=dict(autorange=True),
-            xaxis=dict(gridcolor="#E8E8E8", zeroline=True,
-                       zerolinecolor="#888"),
-        )
-        with _stage_2:                # under its caption: bf_df is not empty here either
-            st.plotly_chart(fig2, width='stretch')
+                x=max(alloc_vals[i], 0) + max(sel_vals[i], 0), y=sleeve,
+                text=f"{'+' if total >= 0 else ''}{total:.0f}", showarrow=False,
+                xanchor="left", xshift=5)
+        fig2.update_layout(barmode="relative")
+        sleeve_bars(fig2)
+        with _stage_2:
+            show_legend({f"Effect by sleeve, {_bps_unit}": None,
+                         "Allocation": _PALETTE["alloc"], "Selection": _PALETTE["selection"]})
+            show_chart(fig2, "performance-stage-2")
+            st.caption("The number beside each bar is the sleeve's allocation and selection "
+                       "effects together.")
 
         # Sleeves with no real benchmark (w_b == 0, e.g. an unmapped
         # ticker's "Unknown" bucket): the r_b value is a placeholder that
         # cancels in the math — render the cell blank, not a fake 0.00%.
         _no_bm = set(bf_df.attrs.get("no_benchmark_sleeves", []))
-        tbl_data = []
-        for _, row in bf_df.sort_values("total_effect", ascending=False).iterrows():
-            tbl_data.append({
-                "Sleeve":       row["sleeve"],
-                "Port Wt":      row["w_p"] * 100,
-                "Bench Wt":     row["w_b"] * 100,
-                "Port Ret":     row["r_p"] * 100,
-                "Bench Ret":    None if row["sleeve"] in _no_bm else row["r_b"] * 100,
-                "Alloc (bps)":  row["allocation_effect"] * 10_000,
-                "Sel (bps)":    row["selection_effect"] * 10_000,
-                "Total (bps)":  row["total_effect"] * 10_000,
-            })
-        st.dataframe(
-            pd.DataFrame(tbl_data),
-            hide_index=True,
-            height="content",
-            width='stretch',
-            column_config={
-                "Port Wt":     st.column_config.NumberColumn("Port Wt",     format="%.1f%%"),
-                "Bench Wt":    st.column_config.NumberColumn("Bench Wt",    format="%.1f%%"),
-                "Port Ret":    st.column_config.NumberColumn("Port Ret",    format="%.2f%%"),
-                "Bench Ret":   st.column_config.NumberColumn("Bench Ret",   format="%.2f%%"),
-                "Alloc (bps)": st.column_config.NumberColumn("Alloc (bps)", format="%+.1f"),
-                "Sel (bps)":   st.column_config.NumberColumn("Sel (bps)",   format="%+.1f"),
-                "Total (bps)": st.column_config.NumberColumn("Total (bps)", format="%+.1f"),
-            },
-        )
+        def _of_100(v: float, places: int) -> str:
+            return "—" if v is None or math.isnan(v) else f"{v * 100:.{places}f}%"
+
+        def _effect(v: float) -> str:
+            return signed(v * 10_000, 1)
+
+        _by_sleeve = pd.DataFrame({
+            row["sleeve"]: {
+                "Port. weight":  _of_100(row["w_p"], 1),
+                "Bench. weight": _of_100(row["w_b"], 1),
+                "Port. return":  _of_100(row["r_p"], 2),
+                "Bench. return": "—" if row["sleeve"] in _no_bm else _of_100(row["r_b"], 2),
+                "Alloc.":        _effect(row["allocation_effect"]),
+                "Select.":       _effect(row["selection_effect"]),
+                "Total":         _effect(row["total_effect"]),
+            } for _, row in bf_df.sort_values("total_effect", ascending=False).iterrows()}).T
+        _by_sleeve.index.name = "Sleeve"
+        with _stages:
+            show_legend({f"Stage 2 by sleeve, effects in {_bps_unit}": None})
+            figures_table(_by_sleeve, "performance-brinson", strong=("Total",))
+            st.caption(_reconciled)
 
         # — Algebra summary (Phase 38b-2: ex-cash strategic active + operational cash drag) —
         # BF weights are ex-cash (9 strategic sleeves sum to 1.0); the operational
@@ -1554,16 +1278,16 @@ with col:
             _cash    = float(bf_df.attrs["cash_drag"])
             _s2_gap  = (_effects + _cash - _ts["stage2"]) * 10_000
             _dp = places_that_add([_effects * 100, _cash * 100], (_effects + _cash) * 100, least=2)
-            st.caption(
+            _stages.caption(
                 f"**BF decomposition:**  "
                 f"Strategic active (ex-cash): {_effects * 100:+.{_dp}f}%  &nbsp;·&nbsp;  "
                 f"Operational cash drag: {_cash * 100:+.{_dp}f}%  &nbsp;·&nbsp;  "
                 f"Total active vs SAA blend: {(_effects + _cash) * 100:+.{_dp}f}%"
                 + (" a year" if bf_period in YEARLY else "") + "  &nbsp;·&nbsp;  "
-                + ("vs. Stage 2: withheld" if _SERIES_GAP else
+                + ("vs. Stage 2: withheld" if _SERIES_GAP or math.isnan(_s2_gap) else
                    f"vs. Stage 2: {'✓' if abs(_s2_gap) < 0.5 else '⚠'} "
                    f"{round(_s2_gap, 2) + 0.0:+.2f} bps"))
-            st.caption(
+            _stages.caption(
                 f"Run on {bf_df.attrs['pieces']} stretches in which neither the portfolio nor the "
                 "benchmark traded, and linked, so the effects sum to the active return. The "
                 "table's weights are averages over the window"
@@ -1589,7 +1313,7 @@ with col:
             # book, so it is checked against the Stage 2 tile's own return.
             _bf_s2_gap_bps = (total_active / 100 - (_r_p_ps - _r_b_bf)) * 10_000
             _bf_window_cf = cf[(cf.index > pd.Timestamp(_bf_start)) & (cf.index <= pd.Timestamp(_bf_end))]
-            if _SERIES_GAP:
+            if _SERIES_GAP or math.isnan(_bf_s2_gap_bps):
                 # The check compares with Stage 2, the portfolio's return: withheld (#643).
                 _s2_check, _s2_disclosure = "vs. Stage 2: withheld", None
             else:
@@ -1598,7 +1322,7 @@ with col:
                     {d.date().isoformat(): float(a) for d, a in _bf_window_cf.items()},
                 )
             _dp = places_that_add([ex_cash_active, cash_drag_pct], total_active, least=2)
-            st.caption(
+            _stages.caption(
                 f"**BF decomposition:**  "
                 f"Strategic active (ex-cash): {ex_cash_active:+.{_dp}f}%  &nbsp;·&nbsp;  "
                 f"Operational cash drag: {cash_drag_pct:+.{_dp}f}%  &nbsp;·&nbsp;  "
@@ -1608,9 +1332,9 @@ with col:
                 f"{_s2_check}"
             )
             if _s2_disclosure:
-                st.caption(_s2_disclosure)
+                _stages.caption(_s2_disclosure)
             if abs(_rebal * 10_000) >= 0.5:
-                st.caption(
+                _stages.caption(
                     f"Stage 2 is measured against the SAA blend rebalanced each calendar "
                     f"quarter; Brinson-Fachler holds one basket from the window\u2019s start. "
                     f"Over this window the two benchmark returns differ by "
@@ -1623,7 +1347,7 @@ with col:
         # to drift by roughly the excluded sleeve's weight × return differential.
         # The ⚠ quantifies that exclusion; it is not a computation error.
         if bf_df.attrs.get("benchmark_gaps") or bf_df.attrs.get("price_gaps"):
-            st.caption(
+            _stages.caption(
                 "_A benchmark or price data gap excluded one or more sleeves "
                 "from the BF decomposition above. Those sleeves still "
                 "contribute to the Stage 1 + Stage 2 portfolio return, so the "
@@ -1632,17 +1356,46 @@ with col:
                 "that exclusion; it does not flag a computation error._"
             )
 
-    st.divider()
+    with _stage_2.expander("What the two stages measure", expanded=False):
+        st.markdown(
+            "- **Stage 1, SAA design:** the SAA blend's return less the baseline's. It is the "
+            f"effect of the policy's tilts (VTV at {_wt_uslv*100:.0f}%, AVUV at "
+            f"{_wt_ussc*100:.0f}%, emerging markets at {_wt_em*100:.0f}%, real assets at "
+            f"{_wt_real*100:.0f}%, TIPS at {_wt_tips*100:.0f}%) and of holding "
+            f"{_wt_equity*100:.0f}% in equity, before any execution. "
+            + (f"Both blends are {blended_rule_note()}.\n" if naive_kind == "60_40"
+               else f"The SAA blend is {blended_rule_note()}.\n")
+            + "- **Stage 2, implementation:** the portfolio's return less the SAA blend's. "
+            "Brinson-Fachler splits it in two. The **allocation effect** is being over or under a "
+            "sleeve's target, mainly through drift"
+            + (" between rebalances" if _YEARS else
+               ", since the portfolio is not rebalanced within a quarter")
+            + ". The **selection effect** is a sleeve's funds against its benchmark, and "
+            "is not zero for an index fund whose index is not the benchmark's, as with VTV "
+            "against IWD.\n"
+            + (f"- **Precision:** over three years, and since {_YEARS.since}, Brinson-Fachler is "
+               "run on each quarter and on each stretch between rebalances, and the effects are "
+               "linked by Carino's method, so they sum to the active return. Over a year or less "
+               "it holds the weights at the window's start, and is most precise over about a "
+               "quarter.\n\n"
+               if _YEARS else
+               "- **Precision:** Brinson-Fachler holds the weights at the window's start for the "
+               "whole window, so it is most precise over about a quarter and less so over YTD, "
+               "1Y, and SI, as the actual weights drift.\n\n") +
+            "The Factor Profile page reads the same tilts another way, as factor loadings."
+        )
 
     # ──────────────────────────────────────────────────────────────────────
     # Section 5 — Drift analysis
     # ──────────────────────────────────────────────────────────────────────
-    st.markdown("### Drift Analysis")
+    _drift, _duration = panels("span", "performance-drift", "drift", "duration")
+    with _drift:
+        show_legend(DRIFT_KEY, into=panel_head("Drift Analysis"))
 
     sw, band_map, _sw_cov = _load_drift()
 
     if sw.empty:
-        st.info("No holdings found.")
+        _drift.info("No holdings found.")
     else:
         # compute_drift is the single authority on each sleeve's tolerance band and
         # RAISES on a missing one, so this drift table and the chart's band bars read
@@ -1662,104 +1415,74 @@ with col:
             )
         except ValueError as _drift_err:
             drift_df = None
-            st.error(f"Drift analysis unavailable: {_drift_err}")
+            _drift.error(f"Drift analysis unavailable: {_drift_err}")
 
         if drift_df is not None:
-            # The chart beside the table, from 2,200px
-            _grid_drift = st.container(key="endow-grid-performance-drift")
-            with _grid_drift.container(key="endow-panel-performance-drift-chart"):
-                # Actual weight as a bar, inside its tolerance band, with the target as a line
-                # across both. The target was a bar behind the actual one, so it could not be
-                # seen on any overweight sleeve. Band and target read drift_df, as the table does.
+            with _drift:
+                _drift_chart, _drift_figures = panels("even", "performance-drift", "chart", "table")
+            with _drift_chart:
                 _sleeves_ch = sw.index.tolist()
-                _band_ch, _target_ch, _actual_ch = (
-                    [drift_df.loc[s, col] * 100 for s in _sleeves_ch]
-                    for col in ("Band", "Target Weight", "Actual Weight"))
-                _fig_alloc = go.Figure()
-                _fig_alloc.add_trace(go.Bar(
-                    name="Tolerance band",
-                    y=_sleeves_ch,
-                    x=[2 * b for b in _band_ch],
-                    base=[t - b for t, b in zip(_target_ch, _band_ch)],
-                    customdata=[[t - b, t + b] for t, b in zip(_target_ch, _band_ch)],
-                    orientation="h",
-                    width=0.78,
-                    marker=dict(color="rgba(91, 127, 166, 0.20)", line=dict(width=0)),
-                    hovertemplate="Band: %{customdata[0]:.1f}% to %{customdata[1]:.1f}%<extra></extra>",
-                ))
-                _fig_alloc.add_trace(go.Bar(
-                    name="Actual",
-                    y=_sleeves_ch,
-                    x=_actual_ch,
-                    orientation="h",
-                    width=0.42,
-                    marker_color=_PALETTE["portfolio"],
-                    hovertemplate="Actual: %{x:.1f}%<extra></extra>",
-                ))
-                _fig_alloc.add_trace(go.Scatter(
-                    name="Target",
-                    y=_sleeves_ch,
-                    x=_target_ch,
-                    mode="markers",
-                    marker=dict(symbol="line-ns", size=17,
-                                line=dict(width=3, color=_PALETTE["sp500"])),
-                    hovertemplate="Target: %{x:.1f}%<extra></extra>",
-                ))
-                _fig_alloc.update_layout(
-                    barmode="overlay",
-                    xaxis_title="Weight (%)",
-                    yaxis_title=None,
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-                    margin=dict(l=0, r=0, t=40, b=0),
-                    height=60 + 30 * len(_sleeves_ch),
-                    plot_bgcolor="white",
-                    paper_bgcolor="white",
-                    font=dict(color="#333"),
-                    xaxis=dict(gridcolor="#E8E8E8", rangemode="tozero"),
-                    yaxis=dict(autorange="reversed"),
-                    hovermode="y unified",
-                )
-                st.plotly_chart(_fig_alloc, width='stretch', height="stretch")
+                show_chart(drift_bars(drift_df.loc[_sleeves_ch]), "performance-drift")
 
-            with _grid_drift.container(key="endow-panel-performance-drift-table"):
+            with _drift_figures:
                 outside_band_count = int((~drift_df["In Band"]).sum())
 
-                drift_rows = []
-                for sleeve, row in drift_df.iterrows():
-                    band = row["Band"]
-                    drift_rows.append({
-                        "Sleeve":        sleeve,
-                        "Target":        row["Target Weight"] * 100,
-                        "Actual":        row["Actual Weight"] * 100,
-                        "Drift (bps)":   row["Drift"] * 10_000,
-                        "Band (±bps)":   f"±{band*10000:.0f}",
-                        "Status":        "✓ Within" if row["In Band"] else "⚠ Outside",
-                    })
-
-                # Sort by absolute drift descending
-                drift_rows.sort(key=lambda r: abs(r["Drift (bps)"]), reverse=True)
-                st.dataframe(
-                    pd.DataFrame(drift_rows),
-                    hide_index=True,
-                    height="content",
-                    width='stretch',
-                    column_config={
-                        "Target":      st.column_config.NumberColumn("Target",      format="%.1f%%"),
-                        "Actual":      st.column_config.NumberColumn("Actual",      format="%.1f%%"),
-                        "Drift (bps)": st.column_config.NumberColumn("Drift (bps)", format="%+.0f"),
-                    },
-                )
+                # In the chart's order, so a sleeve's bar and its row are read together
+                _order = _sleeves_ch
+                _drift_table = pd.DataFrame({
+                    sleeve: {
+                        "Target": f"{row['Target Weight'] * 100:.1f}%",
+                        "Actual": f"{row['Actual Weight'] * 100:.1f}%",
+                        "Drift, bps": signed(row['Drift'] * 10_000),
+                        "Band, bps": f"±{row['Band'] * 10_000:.0f}",
+                        "Status": "Within" if row["In Band"] else "⚠ Outside",
+                    } for sleeve, row in drift_df.loc[_order].iterrows()}).T
+                _drift_table.index.name = "Sleeve"
+                figures_table(_drift_table, "performance-drift", strong=("Drift, bps",))
                 st.caption(
                     f"Rebalance candidates: **{outside_band_count}** sleeve"
                     f"{'s' if outside_band_count != 1 else ''} outside tolerance band."
                 )
 
-    st.divider()
-
+    # ── Fixed Income Effective Duration ───────────────────────────────────────
+    with _duration:
+        panel_head("Fixed Income Effective Duration")
+    dur      = get_effective_duration(TODAY)
+    fi_dur   = dur["fi_sleeve_duration"]
+    agg_dur  = dur["agg_benchmark"]
+    agg_name = dur["agg_name"]
+    fi_wt    = dur["fi_weight_pct"]
+    cash_wt  = dur["cash_weight_pct"]
+    delta_yr  = round(fi_dur - agg_dur, 1)
+    dur_diff  = abs(fi_dur - agg_dur)
+    if dur_diff < 0.05:
+        dur_vs_caption = f"in line with {agg_name}"
+    else:
+        vs_agg = "below" if delta_yr < 0 else "above"
+        dur_vs_caption = f"{abs(delta_yr):.1f} yrs {vs_agg} {agg_name}"
+    with _duration.container(key="fs-figure-duration"):
+        st.metric(
+            "Core Fixed Income and TIPS together",
+            f"{fi_dur} years",
+            help=(
+                "Weighted average duration of Core Fixed Income (VGIT) and TIPS (SCHP) only. "
+                "Cash/SPAXX is excluded: it carries zero duration and is not in the Bloomberg Agg."
+            ),
+        )
+        st.caption(f"{dur['agg_short']}: {agg_dur} years, a difference of {delta_yr:+.1f}")
+    _duration.caption(
+        f"FI weight (Core FI + TIPS): {fi_wt}% of portfolio. "
+        f"Cash/SPAXX: {cash_wt}% (excluded from duration calculation and from Bloomberg Agg). "
+        f"FI sleeve duration is {dur_vs_caption}. "
+        "Duration also flows through equity via discount-rate effects, so it is a "
+        "whole-portfolio consideration. "
+        f"Durations from each fund's issuer, and the benchmark's from AGG's: "
+        f"{live_duration_sources()}."
+    )
     # ──────────────────────────────────────────────────────────────────────
     # Task 5 — Methodology validation expander
     # ──────────────────────────────────────────────────────────────────────
-    with st.expander("Methodology validation"):
+    with _duration.expander("Methodology validation"):
         if si_days < 365:
             st.info(
                 f"**1Y window note:** Portfolio has {si_days} days of history (inception "
@@ -1822,41 +1545,4 @@ with col:
             )
             st.markdown("---")
 
-
-    st.divider()
-
-    # ── Fixed Income Effective Duration ───────────────────────────────────────
-    st.subheader("Fixed Income Effective Duration")
-    dur      = get_effective_duration(TODAY)
-    fi_dur   = dur["fi_sleeve_duration"]
-    agg_dur  = dur["agg_benchmark"]
-    agg_name = dur["agg_name"]
-    fi_wt    = dur["fi_weight_pct"]
-    cash_wt  = dur["cash_weight_pct"]
-    delta_yr  = round(fi_dur - agg_dur, 1)
-    dur_diff  = abs(fi_dur - agg_dur)
-    if dur_diff < 0.05:
-        dur_vs_caption = f"in line with {agg_name}"
-    else:
-        vs_agg = "below" if delta_yr < 0 else "above"
-        dur_vs_caption = f"{abs(delta_yr):.1f} yrs {vs_agg} {agg_name}"
-    st.metric(
-        label="FI Sleeve Duration (Core FI + TIPS)",
-        value=f"{fi_dur} yrs",
-        delta=f"{delta_yr:+.1f} yrs vs {dur['agg_short']} ({agg_dur} yrs)",
-        delta_color="off",      # shorter than the benchmark is not worse than it: no red
-        help=(
-            "Weighted average duration of Core Fixed Income (VGIT) and TIPS (SCHP) only. "
-            "Cash/SPAXX is excluded: it carries zero duration and is not in the Bloomberg Agg."
-        ),
-    )
-    st.caption(
-        f"FI weight (Core FI + TIPS): {fi_wt}% of portfolio. "
-        f"Cash/SPAXX: {cash_wt}% (excluded from duration calculation and from Bloomberg Agg). "
-        f"FI sleeve duration is {dur_vs_caption}. "
-        "Duration also flows through equity via discount-rate effects, so it is a "
-        "whole-portfolio consideration. "
-        f"Durations from each fund's issuer, and the benchmark's from AGG's: "
-        f"{live_duration_sources()}."
-    )
     render_footer()

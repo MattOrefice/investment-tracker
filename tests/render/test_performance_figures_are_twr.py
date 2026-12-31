@@ -25,6 +25,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from tests import first_principles as fp
+from tests.page_layout import figures, within
 
 pytestmark = pytest.mark.usefixtures("frozen_book_module", "ledger_alone_module")
 
@@ -53,24 +54,17 @@ def _quarter(at, book) -> "tuple[str, str, str, str]":
     from datetime import date
     from src.asof import most_recent_reportable_quarter
     q_start, q_end, label = most_recent_reportable_quarter(book.inception, date.today())
-    tile = next((m for m in at.metric if m.label == f"{label} return"), None)
-    assert tile is not None, f"no '{label} return' tile among {[m.label for m in at.metric]}"
-    return label, q_start.isoformat(), q_end.isoformat(), tile.value
+    return label, q_start.isoformat(), q_end.isoformat(), figures(at)[f"{label} return, locked"]
 
 
 def _portfolio_line(at) -> "dict[str, float]":
     """The cumulative-return chart's Portfolio trace, as {ISO date: percent}."""
-    for chart in at.get("plotly_chart"):
-        spec = json.loads(chart.proto.spec)
-        title = (spec.get("layout", {}).get("yaxis", {}).get("title") or {}).get("text")
-        if title != "Cumulative Return (%)":
-            continue
-        trace = next(t for t in spec["data"] if t.get("name") == "Portfolio")
-        y = trace["y"]
-        if isinstance(y, dict):          # plotly 6 typed array
-            y = np.frombuffer(base64.b64decode(y["bdata"]), dtype=y["dtype"]).tolist()
-        return {str(x)[:10]: float(v) for x, v in zip(trace["x"], y)}
-    raise AssertionError("no chart titled 'Cumulative Return (%)'")
+    chart, = within(at, "fs-chart-performance-growth")
+    trace = next(t for t in json.loads(chart.proto.spec)["data"] if t.get("name") == "Portfolio")
+    y = trace["y"]
+    if isinstance(y, dict):          # plotly 6 typed array
+        y = np.frombuffer(base64.b64decode(y["bdata"]), dtype=y["dtype"]).tolist()
+    return {str(x)[:10]: float(v) for x, v in zip(trace["x"], y)}
 
 
 def test_the_deposit_would_move_every_figure(rendered):

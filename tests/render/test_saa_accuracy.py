@@ -10,7 +10,6 @@ was 32.6); and "International Developed (20%)", a sleeve the demo book split int
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import shutil
@@ -21,6 +20,7 @@ import pytest
 
 import src.db as db
 import src.prices as prices
+from tests.page_layout import tables
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -39,19 +39,10 @@ def saa_page(tmp_path_factory):
     mp.setattr(db, "_RUNTIME_CACHE", None)
     mp.setattr(prices._SESSION, "get", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
     mp.setattr(config, "IS_DEMO", True)
-    # AppTest keeps no element-level layout, so the table's height is read at the call.
-    calls = []
-    real = st.dataframe
-
-    def _record(data, *a, **k):
-        calls.append((data, k))
-        return real(data, *a, **k)
-
-    mp.setattr(st, "dataframe", _record)
     st.cache_data.clear()
     at = AppTest.from_file(str(ROOT / "pages" / "1_SAA.py"), default_timeout=600).run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    yield at, calls
+    yield at
     st.cache_data.clear()
     mp.undo()
 
@@ -60,14 +51,13 @@ def _markdown(at):
     return [str(m.value) for m in at.markdown]
 
 
-def _sleeve_table(at, calls):
-    frames = [(d, k) for d, k in calls if isinstance(d, pd.DataFrame) and "Sleeve" in d.columns]
-    assert len(frames) == 1, "premise: one sleeve table"
-    return frames[0]
+def _number(printed: str) -> float:
+    """17.4% and -0.9 pp as they are printed, as numbers."""
+    return float(re.match(r"[+-]?[\d.]+", printed).group())
 
 
 def test_the_endowment_row_is_the_saa_targets(saa_page):
-    at, _ = saa_page
+    at = saa_page
     with db.get_connection() as conn:
         parents = {r["name"]: float(r["target_weight"]) * 100 for r in conn.execute(
             "SELECT name, target_weight FROM asset_classes WHERE parent_id IS NULL")}
@@ -84,26 +74,22 @@ def test_the_endowment_row_is_the_saa_targets(saa_page):
 
 
 def test_the_table_shows_actual_and_drift_for_every_sleeve(saa_page):
-    at, calls = saa_page
-    df, kwargs = _sleeve_table(at, calls)
-    assert {"Target (%)", "Actual (%)", "Drift (pp)"} <= set(df.columns), list(df.columns)
-    assert len(df) == 12
-    # Drift is computed before rounding, so it may differ from the rounded columns by 0.1.
-    assert ((df["Actual (%)"] - df["Target (%)"] - df["Drift (pp)"]).abs() <= 0.1 + 1e-9).all()
-    assert not [v for v in df["Drift (pp)"] if v == 0 and math.copysign(1, v) < 0], \
-        "a rounded drift renders as -0.0"
-    assert kwargs.get("height") == "content", kwargs
+    table = tables(saa_page)["saa-allocation"]
+    assert {"Target", "Actual", "Drift"} <= set(table.columns), list(table.columns)
+    assert len(table) == 12
+    for sleeve, row in table.iterrows():
+        # Drift is computed before rounding, so it may differ from the rounded columns by 0.1.
+        gap = _number(row["Actual"]) - _number(row["Target"]) - _number(row["Drift"])
+        assert abs(gap) <= 0.1 + 1e-9, sleeve
+        assert row["Drift"].endswith(" pp") and not row["Drift"].startswith("-0.0"), row["Drift"]
 
 
 def test_the_actual_column_matches_the_weights_the_band_verdict_uses(saa_page):
-    at, calls = saa_page
-    df, _ = _sleeve_table(at, calls)
     from datetime import date
     from src.holdings import sleeve_weights_with_coverage
     sw, _ = sleeve_weights_with_coverage(date.today().isoformat())
-    for _, r in df.iterrows():
-        expected = float(sw["Actual Weight"].get(r["Sleeve"], 0.0)) * 100
-        assert r["Actual (%)"] == pytest.approx(round(expected, 1)), r["Sleeve"]
+    for sleeve, printed in tables(saa_page)["saa-allocation"]["Actual"].items():
+        assert printed == f"{float(sw['Actual Weight'].get(sleeve, 0.0)) * 100:.1f}%", sleeve
 
 
 def _earlier_years_by_loop(series, level):
@@ -116,7 +102,7 @@ def _earlier_years_by_loop(series, level):
 
 
 def test_the_cape_sentence_is_derived_and_reads_cleanly(saa_page):
-    at, _ = saa_page
+    at = saa_page
     from src.shiller import get_cape_series
     from src.prose_helpers import year_ranges
     s = get_cape_series().dropna()
@@ -131,7 +117,7 @@ def test_the_cape_sentence_is_derived_and_reads_cleanly(saa_page):
 
 
 def test_the_international_sleeves_are_named_as_the_split_defines_them(saa_page):
-    at, _ = saa_page
+    at = saa_page
     from src.sleeve_config import international_sleeves
     names = international_sleeves()
     assert len(names) == 4, "premise: the demo book splits developed international"
@@ -143,7 +129,7 @@ def test_the_international_sleeves_are_named_as_the_split_defines_them(saa_page)
 def test_the_tilt_lists_keep_the_serial_comma(saa_page):
     """The site's convention is the serial comma (the owner's review of the writing
     sweep, item 14a). The calibration draft's _and_join had dropped it."""
-    at, _ = saa_page
+    at = saa_page
     para = next(m for m in _markdown(at) if "positive long-run premia" in m)
     assert "premia: quality, value, and small-cap value." in para, para
     tickers = r"[A-Z]{3,5}, [A-Z]{3,5}, and [A-Z]{3,5}"
@@ -156,7 +142,7 @@ def test_real_assets_states_its_split_against_the_blend(saa_page):
     from datetime import date
     from src.holdings import blend_split
     from src.prose_helpers import blend_split_sentence
-    at, _ = saa_page
+    at = saa_page
     expected = blend_split_sentence(blend_split("Real Assets", date.today().isoformat()))
     boxes = {e.label: [str(c.value) for c in e.caption] for e in at.expander}
     real = [k for k in boxes if k.startswith("Real Assets")]

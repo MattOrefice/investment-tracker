@@ -114,7 +114,7 @@ def _render(pytestconfig, tmp_path, deposit: bool):
             at = AppTest.from_file("pages/2_Performance.py", default_timeout=180).run()
             assert not at.exception, f"page raised: {at.exception}"
             for label in ("3M", "1M", "SI"):
-                [r for r in at.radio if r.key == "bf_period"][0].set_value(label).run()
+                [r for r in at.selectbox if r.key == "bf_period"][0].set_value(label).run()
                 caps = [str(c.value) for c in at.caption]
                 line = next(c for c in caps if c.startswith("**BF decomposition:**"))
                 assert not any("dividend-adjusted levels" in c for c in caps), (

@@ -15,6 +15,8 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import figures, tables, within
+
 
 @pytest.fixture(scope="module")
 def risk_app() -> AppTest:
@@ -116,22 +118,16 @@ def test_risk_contribution_behaves_per_band(risk_app: AppTest) -> None:
 
 
 def test_risk_contribution_chart_gated_with_table(risk_app: AppTest) -> None:
-    """The weight-vs-risk bar chart is additive and gated identically to the table:
-      - decomposition present (demo) → the chart's caption renders (proxy for the
-        chart, which AppTest does not expose as a typed element);
-      - insufficient-history (personal) → NO chart caption, only the empty-state.
-    AppTest renders st.plotly_chart without raising (covered by the no-exception
-    test); the chart caption is a deterministic present/absent marker."""
-    all_text = _all_text(risk_app)
-    chart_marker = "share of risk (navy) beside its share of capital"
-    if "insufficient history for risk decomposition" in all_text:
-        assert chart_marker not in all_text, (
-            "Chart must be suppressed in the risk empty-state, like the table."
-        )
+    """The risk-beside-capital chart and its table are gated alike: both render with the
+    decomposition (demo), and on too short a history (personal) neither does, only the
+    empty state."""
+    chart = within(risk_app, "fs-chart-risk-contribution")
+    table = tables(risk_app).get("risk-contribution")
+    if "insufficient history for risk decomposition" in _all_text(risk_app):
+        assert not chart and table is None, (
+            "Chart must be suppressed in the risk empty-state, like the table.")
     else:
-        assert chart_marker in all_text, (
-            "Weight-vs-risk chart caption missing in the decomposition branch."
-        )
+        assert [e.type for e in chart] == ["plotly_chart"] and table is not None
 
 
 def test_risk_contribution_low_confidence_caveat_tracks_its_own_band(risk_app: AppTest) -> None:
@@ -213,15 +209,15 @@ def test_current_prices_with_a_lagging_factor_file_render_risk_contribution(monk
     assert not at.exception, f"Risk page raised: {at.exception}"
     text = " ".join(str(m.value) for m in (*at.markdown, *at.caption, *at.info))
     assert "Factor betas are deliberately suppressed" in text      # regression: empty state
-    assert any("Policy / SAA volatility" in str(m.label) for m in at.metric), \
-        "risk contribution is ok, so its section must render in full"
+    assert "Policy volatility is **" in text and list(tables(at)) == ["risk-contribution"], (
+        "risk contribution is ok, so its section must render in full, and it alone")
 
 
 def test_both_short_render_both_empty_states(monkeypatch):
     """Both insufficient: each section shows its own empty state, from its own n."""
     at = _render_with(monkeypatch, rc_days=40)
     assert not at.exception, f"Risk page raised: {at.exception}"
-    assert not any("Policy / SAA volatility" in str(m.label) for m in at.metric)
+    assert not figures(at) and not tables(at), "no figure is printed without its section"
     infos = " ".join(str(i.value) for i in at.info)
     assert "40" in infos, f"risk contribution's empty state must state ITS n (40): {infos}"
 
@@ -229,7 +225,7 @@ def test_both_short_render_both_empty_states(monkeypatch):
 def test_the_scenarios_open_with_their_comparison(risk_app: AppTest) -> None:
     """The five cards came before the table that compares them, two screens below the
     heading. The table leads and says what each scenario moves; the workings follow it."""
-    table = next((d.value for d in risk_app.dataframe if "What moves" in d.value.columns), None)
+    table = tables(risk_app).get("risk-scenarios")
     if table is None:
         pytest.skip("history too short: the scenarios are not shown")
     assert len(table) == 5

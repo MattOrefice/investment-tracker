@@ -111,7 +111,7 @@ def test_with_a_close_missing_inside_q3_the_page_stays_on_q2_and_names_it(octobe
     # The page: Q2's tiles, the note, and neither Q3 nor the lock's refusal.
     at = _performance()
     labels = [m.label for m in at.metric]
-    assert "Q2 2026 return" in labels, labels
+    assert "Q2 2026 return, locked" in labels, labels
     assert not [lb for lb in labels if "Q3 2026" in lb], labels
     assert NOTE in [str(c.value) for c in at.caption]
     shown = " ".join(str(e.value) for e in list(at.error) + list(at.warning) + list(at.info)

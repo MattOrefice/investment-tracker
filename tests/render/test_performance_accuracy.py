@@ -89,12 +89,18 @@ def test_the_one_year_note_says_what_the_windows_share(performance):
     simulated years, shares too little with its last twelve months to need a note."""
     from streamlit.testing.v1 import AppTest
     from tests.conftest import ledger_alone
-    whole = " ".join(_texts(performance))
-    assert "once the portfolio crosses 18 months" not in whole
-    assert "The 1 Year window is the last 12 of the " not in whole
-    with ledger_alone():
+    note = "The 1 Year window is the last 12 of the "
+
+    def over_one_year() -> str:
         at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=600).run()
-        assert "The 1 Year window is the last 12 of the " in " ".join(_texts(at))
+        at.selectbox(key="risk_metrics_window").set_value("1 Year").run()
+        assert not at.exception, [str(e.value) for e in at.exception]
+        return " ".join(_texts(at))
+
+    assert "once the portfolio crosses 18 months" not in " ".join(_texts(performance))
+    assert note not in over_one_year()
+    with ledger_alone():
+        assert note in over_one_year()
 
 
 @pytest.mark.parametrize("si_days, expected", [

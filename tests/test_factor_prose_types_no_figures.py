@@ -248,7 +248,7 @@ def test_the_fi_paragraph_points_to_the_duration_line_where_the_reader_finds_it(
     for text in (page, pdf):
         assert "5.5" not in text and "6.8" not in text and "-year" not in text
     # Each pointer resolves: the line is where it says.
-    assert 'st.subheader("Fixed Income Effective Duration")' in (
+    assert 'panel_head("Fixed Income Effective Duration")' in (
         ROOT / "pages" / "2_Performance.py").read_text(encoding="utf-8")
     assert "<h3>Fixed Income Effective Duration</h3>" in (
         ROOT / "templates" / "quarterly_report.html").read_text(encoding="utf-8")

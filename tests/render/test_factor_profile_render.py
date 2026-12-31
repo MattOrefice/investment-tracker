@@ -9,6 +9,8 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import tables
+
 
 # Rendered against the FROZEN TEST BOOK (#302 test half, #187): a copy of
 # tests/fixtures/frozen_book.db, offline, in every mode. These tests anchor authored
@@ -62,7 +64,7 @@ def test_global_factors_discontinued_in_methodology(factor_profile_app: AppTest)
 
 def test_us_sleeve_regression_renders(factor_profile_app: AppTest) -> None:
     """US equity sleeve regression table must render with R²/T in caption. Pinned: Phase 8g; updated Phase 41."""
-    if not factor_profile_app.dataframe:
+    if not factor_profile_app.table:
         pytest.skip("No regression data — skipped in local/empty-DB mode")
     captions = [c.value for c in factor_profile_app.caption]
     assert any("R²" in c for c in captions), (
@@ -71,13 +73,13 @@ def test_us_sleeve_regression_renders(factor_profile_app: AppTest) -> None:
     )
 
 
-def test_factor_profile_has_dataframes(factor_profile_app: AppTest) -> None:
-    """Factor regression tables must render as dataframes. Pinned: Phase 8g."""
-    if not factor_profile_app.dataframe:
-        pytest.skip("No dataframes — skipped in local/empty-DB mode")
-    assert len(factor_profile_app.dataframe) >= 1, (
-        "Expected at least one regression-table dataframe"
-    )
+def test_factor_profile_has_its_tables(factor_profile_app: AppTest) -> None:
+    """Each regression prints its table, and one table holds every equity sleeve's. Pinned:
+    Phase 8g."""
+    if not factor_profile_app.table:
+        pytest.skip("No tables — skipped in local/empty-DB mode")
+    assert {"factor-loadings", "factor-us", "factor-developed-exus", "factor-fi"} <= set(
+        tables(factor_profile_app))
 
 
 def test_build_caption_suppressed_without_env(factor_profile_app: AppTest) -> None:
@@ -93,7 +95,7 @@ def test_build_caption_suppressed_without_env(factor_profile_app: AppTest) -> No
 
 def test_institutional_prose_for_intl_developed(factor_profile_app: AppTest) -> None:
     """Intl Developed sleeve must show Korea universe-mismatch prose. Pinned: Phase 41 Item 1."""
-    if not factor_profile_app.dataframe:
+    if not factor_profile_app.table:
         pytest.skip("No regression data — skipped in local/empty-DB mode")
     all_md = " ".join(str(m.value) for m in factor_profile_app.markdown)
     assert "korea" in all_md.lower() or "universe mismatch" in all_md.lower(), (
@@ -104,7 +106,7 @@ def test_institutional_prose_for_intl_developed(factor_profile_app: AppTest) -> 
 
 def test_carhart_caption_uses_dynamic_mom_loading(factor_profile_app: AppTest) -> None:
     """Carhart expander caption must reference 'Mom loading' dynamically. Pinned: Phase 41 Item 3."""
-    if not factor_profile_app.dataframe:
+    if not factor_profile_app.table:
         pytest.skip("No regression data — skipped in local/empty-DB mode")
     captions = [c.value for c in factor_profile_app.caption]
     assert any("Mom loading" in c for c in captions), (
@@ -120,7 +122,7 @@ def _carhart_captions_with_their_funds(at: AppTest) -> "list[tuple[str, list[str
     for c in at.caption:
         value = c.value if isinstance(c.value, str) else ""
         if value.startswith("Tickers: "):
-            funds = value[len("Tickers: "):].split(", ")
+            funds = value[len("Tickers: "):].split(". FF5: ")[0].split(", ")
         elif value.startswith("Mom loading of "):
             pairs.append((value, funds))
     return pairs
