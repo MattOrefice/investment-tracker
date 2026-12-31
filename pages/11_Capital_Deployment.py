@@ -520,7 +520,9 @@ with _grid.container(key="endow-panel-deployment-cash"):
                     )
 
                 # ── Post-deployment drift preview ────────────────────────────────────
-                with st.expander("Post-deployment drift preview", expanded=False):
+                # Open, as the shares are. At 3,408 it fills the room under the shares,
+                # beside the taller amounts (#809); below 2,200px the page is longer by it.
+                with st.expander("Post-deployment drift preview", expanded=True):
                     # Map edited ticker allocations back to sleeve level
                     sleeve_alloc_edited: dict[str, float] = {}
                     for _, row in edited_df.iterrows():
