@@ -249,24 +249,24 @@ def build_liquidity_ladder(
         free_tranche = min(max(0.0, float(roth_contribution_basis)), roth_total)   # underwater-safe cap
         earnings_tranche = max(0.0, roth_total - free_tranche)
 
+        # The two rows are named to fit the Symbol column, a ticker's width: the Account
+        # column names the Roth, and the tier and the note say whether it is locked.
         if free_tranche > 0:
             rows.append({
-                "symbol": "Roth IRA — contribution basis (free)",
+                "symbol": "Roth basis",
                 "account": roth_account, "tax_treatment": "roth_ira",
                 **_priced(free_tranche, 0.0), "embedded_gain": None, "tier": 1,
                 "note": "Roth contributions come out first — tax- and penalty-free at any age (basis you entered)",
             })
         if earnings_tranche > 0:
             if roth_is_qualified_age:
-                e_sym = "Roth IRA — earnings (qualified, tax-free)"
                 e_tier, e_cost = 1, 0.0
                 e_note = "Roth earnings — tax-free: you are 59½+ (a 5-year account is assumed, not verified)"
             else:
-                e_sym = "Roth IRA — earnings (locked until 59½)"
                 e_tier, e_cost = 3, earnings_tranche * penord
                 e_note = "Roth earnings — locked: 10% penalty + ordinary income if withdrawn before 59½"
             rows.append({
-                "symbol": e_sym,
+                "symbol": "Roth earnings",
                 "account": roth_account, "tax_treatment": "roth_ira",
                 **_priced(earnings_tranche, e_cost), "embedded_gain": None,
                 "tier": e_tier,
