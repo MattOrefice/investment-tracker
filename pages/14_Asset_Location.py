@@ -8,7 +8,6 @@ templated from the live CSV. Every register row must belong to some action group
 does not touch holdings.py, rebalance.py, or page 11.
 """
 import logging
-from contextlib import nullcontext
 import streamlit as st
 
 st.set_page_config(page_title="Asset Location", layout="wide")
@@ -16,7 +15,8 @@ st.set_page_config(page_title="Asset Location", layout="wide")
 import pandas as pd
 
 from src.config import IS_DEMO
-from src.ui_helpers import WHOLE_DOLLARS, render_page_header, table_height, wide_page
+from src.ui_helpers import (WHOLE_DOLLARS, figures_table, key_figures, page_head, page_notes,
+                            panel_head, panels, reading_head, render_page_header, table_height)
 
 render_page_header()
 
@@ -28,11 +28,10 @@ if IS_DEMO:
     st.info("Asset location analysis is available in personal mode only.")
     st.stop()
 
-wide_page()
-
 # ── Personal-mode imports ──────────────────────────────────────────────────────
 from datetime import date
 
+from src.asof import format_long_date
 from src.db import get_connection
 from src.household_data import load_latest_positions
 from src.household import (
@@ -43,6 +42,7 @@ from src.household import (
 )
 from src.liquidity import residence_names, residence_tax_profile
 from src.personal_profile import load_federal_tax, load_tax_residence
+from src.prose_helpers import dollars
 from src.location_config import (
     SLEEVE_PRIORITY_BY_ACCOUNT_TYPE,
     ACCOUNT_SHELTER_PRIORITY,
@@ -260,24 +260,35 @@ def _summary_line(group: dict, resolved: dict, reg_rows: pd.DataFrame) -> str:
     return " · ".join(parts)
 
 
-def _reasons(group: dict, alone: bool):
-    """Where a card writes its For and Against: in two columns from 2,200px when the card
-    takes both of its grid's columns (app.py's stylesheet), else where it stands."""
-    return (st.container(key=f"endow-columns-location-{group['key']}") if alone
-            else nullcontext())
+_bucket_counts = {s: sum(1 for g in _ordered_groups if _status(g) == s) for s in STATUS_ORDER}
 
-
-# ── Title ──────────────────────────────────────────────────────────────────────
+# ── The page's head, figures and notes ─────────────────────────────────────────
+page_head("Asset Location",
+          f"{len(ACTION_GROUPS)} decisions: deploy idle Roth cash, then "
+          f"{len(ACTION_GROUPS) - 1} ranked cleanup actions."
+          ).caption(f"As of {format_long_date(_as_of_date.isoformat())}, from {_csv_path.name}.")
+key_figures("location", [
+    ("Decisions", f"{len(ACTION_GROUPS)}", f"{_bucket_counts['act_now']} to act on now"),
+    ("Idle Roth cash", f"${_kpi_idle_roth:,.0f}"),
+    ("Annual tax drag (A/B/D)", f"${_kpi_annual_drag:,.0f}", "A yearly flow"),
+    ("Removed by acting today", _fmt_dollars(_actionable_drag), "Of the yearly drag"),
+    ("Waiting or accepted", _fmt_dollars(_deferred_drag), "The rest of the drag"),
+    ("Repositionable in shelters (C)", f"${_kpi_repositionable:,.0f}", "Once, and free of tax"),
+])
+_how = page_notes(
+    "location",
+    "Annual tax drag is a yearly flow (cases A/B/D; case C is excluded — it "
+    "carries no drag). Repositionable is a one-time stock of dollars that can "
+    "move between shelters for free (case C). Different units — never summed."
+    # A total that omits rows says so where the total is read.
+    + (f"\n\n{escape_md(_kpi_drag_note)}" if _kpi_drag_note else ""),
+    f"The drag counts A/B/D across all groups; about {escape_md(_fmt_dollars(_deferred_drag))} "
+    "of it sits in accepted or capacity-blocked groups you can't act on now — most of it "
+    "waiting on the 401(k) rollover to free pre-tax space — so the drag you'd actually "
+    f"remove by acting today is about {escape_md(_fmt_dollars(_actionable_drag))}.")
 col = st.container()
 with col:
-    st.title("Asset Location")
-    st.caption(
-        f"{len(ACTION_GROUPS)} decisions: deploy idle Roth cash, then "
-        f"{len(ACTION_GROUPS) - 1} ranked cleanup actions"
-    )
-    st.caption(f"As of {_as_of_date.isoformat()} · source: {_csv_path.name}")
-
-    with st.expander("How to read this page", expanded=False):
+    with _how.expander("How to read this page", expanded=False):
         st.markdown(
             f"**{len(ACTION_GROUPS)} decisions, not a table.** Each card is a decision with a "
             "score (authored, 1–10), a one-line summary, a **For** and an "
@@ -349,42 +360,18 @@ with col:
             f"traded now. The others ({', '.join(_coordination_names)}) are externally "
             "managed and need coordination before anything moves."
         )
-    st.divider()
 
-# ── KPIs ────────────────────────────────────────────────────────────────────────
-col = st.container()
-with col:
-    k1, k2, k3 = st.columns(3)
-    k1.metric("Idle Roth cash", f"${_kpi_idle_roth:,.0f}")
-    k2.metric("Annual tax drag (A/B/D)", f"${_kpi_annual_drag:,.0f}")
-    if _kpi_drag_note:
-        # Directly under the figure it qualifies, not in the expander: a total that
-        # omits rows must say so where the total is read.
-        k2.caption(escape_md(_kpi_drag_note))
-    k3.metric("Repositionable in shelters (C)", f"${_kpi_repositionable:,.0f}")
-    st.caption(
-        "Annual tax drag is a yearly flow (cases A/B/D; case C is excluded — it "
-        "carries no drag). Repositionable is a one-time stock of dollars that can "
-        "move between shelters for free (case C). Different units — never summed."
-    )
-    st.caption(
-        f"The drag counts A/B/D across all groups; about {escape_md(_fmt_dollars(_deferred_drag))} "
-        "of it sits in accepted or capacity-blocked groups you can't act on now — most of it "
-        "waiting on the 401(k) rollover to free pre-tax space — so the drag you'd actually "
-        f"remove by acting today is about {escape_md(_fmt_dollars(_actionable_drag))}."
-    )
-    st.divider()
-
-# ── Six decisions ───────────────────────────────────────────────────────────────
+# ── The decisions ──────────────────────────────────────────────────────────────
 _CASE_LABEL = {
     "A": "A — low-eff in taxable", "B": "B — medium-eff in taxable",
     "C": "C — premium-space waste in Roth", "D": "D — high-priority stuck in taxable",
 }
 
-# Each status bucket gets a visible section header (H2, above the H3 card titles) so
-# the act-now → evaluate → blocked → accepted grouping is obvious at a glance — not
-# just implied by each card's caption. _ordered_groups is status-then-score sorted,
-# so a bucket's cards are contiguous and the header fires on each status change.
+# Each status is a section, so the act-now → evaluate → blocked → accepted grouping is
+# obvious at a glance — not just implied by each decision's caption. _ordered_groups is
+# status-then-score sorted, so a status's decisions are contiguous and its heading comes
+# on each change. A decision is one row: what to do at the left, then its For, then its
+# Against, with the positions behind it under all three.
 _BUCKET_BLURB = {
     "act_now":  "Trade now — free, or clearly worth the cost.",
     # Says what is true of the BUCKET, not of whichever card sits in it. The four
@@ -396,7 +383,6 @@ _BUCKET_BLURB = {
     "blocked":  "Waiting on an external event before it can happen.",
     "accepted": "Logged as a deliberate decision — no action.",
 }
-_bucket_counts = {s: sum(1 for g in _ordered_groups if _status(g) == s) for s in STATUS_ORDER}
 _prev_status = None
 
 for group in _ordered_groups:
@@ -413,12 +399,10 @@ for group in _ordered_groups:
     _card = (deploy_card_text(group, _deploy_tier, resolved)
              if group["key"] == "deploy_roth_cash" else None)
 
-    # Each status heading keeps the full width, and its cards sit two to a row under it
-    # from 2,200px, in a grid of its own (app.py's stylesheet).
     if _status(group) != _prev_status:
         _n = _bucket_counts[_status(group)]
-        st.header(_STATUS_LABEL[_status(group)])
-        st.caption(f"{_n} {'decision' if _n == 1 else 'decisions'} · {_BUCKET_BLURB[_status(group)]}")
+        panel_head(_STATUS_LABEL[_status(group)]).caption(
+            f"{_n} {'decision' if _n == 1 else 'decisions'}. {_BUCKET_BLURB[_status(group)]}")
         if _status(group) == "act_now":
             # Actionable dollar weight in one glance — every figure computed from
             # the register above. Below the floor there is no deploy to weigh, so
@@ -436,56 +420,57 @@ for group in _ordered_groups:
                 f"in-shelter (free)"
             )
         _prev_status = _status(group)
-        _grid_status = st.container(key=f"endow-grid-location-{_status(group)}")
-        _place = 0
-    _place += 1
-    # The odd last card of a status takes both columns, so its For and Against run in two.
-    _alone = _place == _n and _n % 2 == 1
-    with _grid_status.container(key=f"endow-panel-location-{group['key']}"):
+    with st.container(key=f"fs-decision-{group['key']}"):
+        _do, _for, _against = panels("thirds", f"location-{group['key']}", "do", "for", "against")
         if _card is not None:
             # The deploy card's head, body and parts all come from its tier
             # (deploy_card_text), so what renders here is what the tests pin.
-            st.subheader(_card["subheader"])
-            if _card["action"] is not None:
-                st.markdown(f"**{_card['action']}**")
-            else:
-                _dts = deploy_targets_split(deploy)
-                if _dts["deploy_targets"]:
-                    st.markdown(f"**{render_prose_md(group['action'], {**resolved, **_dts})}**")
+            with _do:
+                with reading_head(group["title"]):
+                    if _deploy_tier["score"] is not None:
+                        st.metric("Score", f"{_deploy_tier['score']}/10")
+                if _card["action"] is not None:
+                    st.markdown(f"**{_card['action']}**")
                 else:
-                    st.markdown("**Deploy the idle Roth cash across your underweight Roth sleeves.**")
-            st.caption(escape_md(f"**{_card['status_label']}** — {_card['summary']}"))
-            with _reasons(group, _alone):
-                st.markdown(f"**For.** {_card['body']}")
-                if _card["show_against"]:
-                    st.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
+                    _dts = deploy_targets_split(deploy)
+                    if _dts["deploy_targets"]:
+                        st.markdown(f"**{render_prose_md(group['action'], {**resolved, **_dts})}**")
+                    else:
+                        st.markdown("**Deploy the idle Roth cash across your underweight Roth sleeves.**")
+                st.caption(escape_md(f"**{_card['status_label']}** — {_card['summary']}"))
+            _for.markdown(f"**For.** {_card['body']}")
+            if _card["show_against"]:
+                _against.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
         elif (_gone := card_account_gone(group, positions_df, accounts_df)) is not None:
             # Its text prints a figure from an account the positions file does not hold
             # (a rollover emptied it): the heading and the rows stay, and the text is
             # this (December 2026). It used to raise on the missing figure.
-            st.subheader(f"{group['title']}  ·  {group['score']}/10")
-            st.markdown(escape_md(_gone))
+            with _do:
+                with reading_head(group["title"]):
+                    st.metric("Score", f"{group['score']}/10")
+                st.markdown(escape_md(_gone))
         else:
-            st.subheader(f"{group['title']}  ·  {group['score']}/10")
-            # One-line imperative decision, directly under the score — what to DO, in
-            # bold, before the two-paragraph For/Against reasoning below.
-            st.markdown(f"**{render_prose_md(group['action'], resolved)}**")
-            _sum = _summary_line(group, resolved, reg_rows)
-            st.caption(escape_md(f"**{_STATUS_LABEL[group['status']]}**" + (f" — {_sum}" if _sum else "")))
-            # A recorded decision keeps its decision and its date; its figures and
-            # rates are today's, and a reason today's rates reverse is flagged (#706).
-            _rec = decision_review(group, positions_df, accounts_df, register, _tax_profile,
-                                   capital_gains_headroom(
-                                       register, tax_year=_tax_profile["tax_year"]))
-            if _rec is not None:
-                _on = date.fromisoformat(_rec["recorded"])
-                st.caption(f"Decision recorded {_on:%B} {_on.day}, {_on.year} "
-                           f"(commit {_rec['commit']}). Its figures and rates are today's.")
-                if not _rec["holds"]:
-                    st.warning(_rec["review"])
-            with _reasons(group, _alone):
-                st.markdown(f"**For.** {render_prose_md(group['pros'], resolved)}")
-                st.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
+            with _do:
+                with reading_head(group["title"]):
+                    st.metric("Score", f"{group['score']}/10")
+                # One-line imperative decision, directly under its name — what to DO, in
+                # bold, before the two-paragraph For/Against reasoning beside it.
+                st.markdown(f"**{render_prose_md(group['action'], resolved)}**")
+                _sum = _summary_line(group, resolved, reg_rows)
+                st.caption(escape_md(f"**{_STATUS_LABEL[group['status']]}**" + (f" — {_sum}" if _sum else "")))
+                # A recorded decision keeps its decision and its date; its figures and
+                # rates are today's, and a reason today's rates reverse is flagged (#706).
+                _rec = decision_review(group, positions_df, accounts_df, register, _tax_profile,
+                                       capital_gains_headroom(
+                                           register, tax_year=_tax_profile["tax_year"]))
+                if _rec is not None:
+                    _on = date.fromisoformat(_rec["recorded"])
+                    st.caption(f"Decision recorded {_on:%B} {_on.day}, {_on.year} "
+                               f"(commit {_rec['commit']}). Its figures and rates are today's.")
+                    if not _rec["holds"]:
+                        st.warning(_rec["review"])
+            _for.markdown(f"**For.** {render_prose_md(group['pros'], resolved)}")
+            _against.markdown(f"**Against.** {render_prose_md(group['cons'], resolved)}")
 
         if group["key"] == "deploy_roth_cash":
             if _card["show_buys"]:
@@ -498,10 +483,13 @@ for group in _ordered_groups:
                 disp = pd.concat([tbl, total], ignore_index=True).rename(
                     columns={"ticker": "Ticker", "sleeve": "Sleeve", "dollar": "Amount ($)"}
                 )
-                st.dataframe(
-                    disp, height=table_height(len(disp)), width="stretch", hide_index=True,
-                    column_config={"Amount ($)": st.column_config.NumberColumn(format=DEPLOY_BUY_FORMAT)},
-                )
+                with _do:
+                    figures_table(
+                        disp.set_index("Ticker").assign(**{
+                            "Amount ($)": disp["Amount ($)"].map(DEPLOY_BUY_FORMAT.format).to_numpy()}
+                        ).rename(columns={"Amount ($)": "Amount"}),
+                        "location-buys", left=("Sleeve",), strong=("Amount",),
+                        rule_above=("Total",), widths=(22, 50, 28))
                 _sizing_note = (
                     "One is_in_saa ticker per sleeve; the idle cash is sized to close each "
                     "sleeve's household gap to target, filling the underweight equity "
@@ -516,7 +504,7 @@ for group in _ordered_groups:
                         f"{escape_md(_fmt_dollars(_deploy_residual))} of the idle cash stays "
                         "undeployed rather than being forced into a sleeve past its target."
                     )
-                st.caption(_sizing_note)
+                _do.caption(_sizing_note)
 
             with st.expander("How these weights were sized", expanded=False):
                 _total_hh = float(positions_df["current_value"].sum())
@@ -552,15 +540,13 @@ for group in _ordered_groups:
                     "current $, current %, target %, and drift — is on the Household "
                     "View page."
                 )
-                st.dataframe(
-                    _exhibit.round({"Gap ($)": 0}), height="content", width="stretch", hide_index=True,
-                    column_config={
-                        "Target (%)":  st.column_config.NumberColumn(format="%.1f%%"),
-                        "Current (%)": st.column_config.NumberColumn(format="%.1f%%"),
-                        "Gap ($)":     st.column_config.NumberColumn(**WHOLE_DOLLARS),
-                        "Buy ($)":     st.column_config.NumberColumn(format=DEPLOY_BUY_FORMAT),
-                    },
-                )
+                _printed = {"Target (%)": "{:.1f}%".format, "Current (%)": "{:.1f}%".format,
+                            "Gap ($)": dollars, "Buy ($)": DEPLOY_BUY_FORMAT.format}
+                figures_table(pd.DataFrame({
+                    name.split(" (")[0]: _exhibit[name].map(
+                        lambda v, form=form: "—" if pd.isna(v) else form(v))
+                    for name, form in _printed.items() if name in _exhibit}).set_index(
+                        pd.Index(_exhibit["Sleeve"], name="Sleeve")), "location-gaps")
 
                 _lt_symbols = set(compositions_df["fund_symbol"].unique())
                 _lt_value = float(
@@ -602,7 +588,7 @@ for group in _ordered_groups:
                 # Prominent (normal-weight markdown, not a muted st.caption): the
                 # book-vs-mislocation gap is the whole reason the count exceeds the
                 # rows below, so it must be unmissable, directly above the expander.
-                st.markdown(_cap)
+                _do.markdown(_cap)
             # Show EVERY register row backing this group, including sub-threshold
             # (< MIN_ANNUAL_BENEFIT) drag. The Value column gives each row its position
             # size, so a small drag reads as small — not as a count-vs-empty-table
@@ -675,12 +661,11 @@ for group in _ordered_groups:
                         "Case C “Annual Benefit” is repositioning value, not tax drag — "
                         "excluded from the drag KPI above."
                     )
-        st.divider()
 
 # ── Assumptions ─────────────────────────────────────────────────────────────────
 col = st.container()
 with col:
-    with st.expander("Assumptions", expanded=False):
+    with _how.expander("Assumptions", expanded=False):
         # Every rate here is read from the profile the register was built with
         # (_tax_profile): federal from the private federal_tax, state and local from
         # the residence. Each federal rate names its tax year and IRS source (#724).

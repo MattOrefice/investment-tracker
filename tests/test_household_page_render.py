@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from src.holdings import NO_TRADE_LEDGER
+from tests.page_layout import tables
 from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
     SYNTHETIC_RESIDENCE, _personal_page, bootstrapped_book,
 )
@@ -43,8 +44,7 @@ def test_without_a_returns_file_it_says_so_and_prints_no_made_up_figure(
     said = _said(at)
     assert "No returns are on file." in said
     assert "Fidelity reported" not in said and "The household returned" not in said
-    assert not [d for d in at.dataframe if "1Y" in d.value.columns
-                or "1Y Return" in d.value.columns]
+    assert not {"household-returns", "household-benchmarks"} & set(tables(at))
 
 
 def test_with_one_it_prints_that_files_figures_with_their_signs(
@@ -59,11 +59,11 @@ def test_with_one_it_prints_that_files_figures_with_their_signs(
     perf.write_text(text.replace("acct_01,TWR,1M,1.00,", "acct_01,TWR,1M,-3.10,"),
                     encoding="utf-8")
     at = _page(monkeypatch, tmp_path, bootstrapped_book, returns)
-    table = next(d.value for d in at.dataframe if "1Y" in d.value.columns).set_index("Account")
+    table = tables(at)["household-returns"]
     assert table.loc["Individual Taxable (Self-Directed)", "1M"] == "-3.10%"
     said = _said(at)
     assert "None on file for Traditional IRA." in said       # the one present and unreported
-    assert "one year (2025-06-01 to 2026-05-31)" in said
+    assert "One year (2025-06-01 to 2026-05-31)." in said
     assert "The household returned +12.00% over the year: it trailed S&P 500" in said
 
 
@@ -87,10 +87,10 @@ def test_its_counts_are_counted_and_its_codes_are_words(
     assert str(accounts) == "5"
     said = _said(at)
     assert "Advisor-managed: 3 of 5 accounts." in said and "of seven" not in said
-    shown = " ".join(d.value.to_string() for d in at.dataframe)
+    shown = " ".join(table.reset_index().to_string() for table in tables(at).values())
     for code in ("no_exposure", "workplace_plan", "roth_ira", "traditional_ira", "external"):
         assert code not in shown, code
-    for word in ("none held", "underweight", "Workplace plan", "Roth IRA", "Advisor", "Self",
+    for word in ("None held", "Underweight", "Workplace plan", "Roth IRA", "Advisor", "Self",
                  "Plan"):
         assert word in shown, word
 
@@ -112,14 +112,15 @@ def test_only_the_advisors_accounts_are_called_the_advisors(
     external = advisor + value(["acct_wkpl_02"])
     said = _said(at)
     assert ("the advisor-managed accounts (3 of 5 accounts, \\$" f"{advisor:,.0f}).") in said
-    assert f"{external:,.0f}" not in " ".join(str(c.value) for c in at.caption)
+    assert not [c.value for c in at.caption
+                if f"{external:,.0f}" in c.value and "advisor" in c.value.lower()]
     tiles = {m.label: m.value for m in at.metric}
-    assert tiles["Ext. Managed"] == f"${external:,.0f}"
+    assert tiles["Externally Managed"] == f"${external:,.0f}"
     assert tiles["Self-Directed"] == f"${value(['acct_01']):,.0f}"
-    for columns in (("Tax Treatment", "Dominant Sleeve"), ("1Y", "SI Start")):
-        table = next(d.value for d in at.dataframe if set(columns) <= set(d.value.columns))
-        assert sorted(table["Managed By"]) == ["Advisor", "Advisor", "Advisor", "Plan", "Self"]
-    accounts = next(d.value for d in at.dataframe if "Dominant Sleeve" in d.value.columns)
+    for key in ("household-accounts", "household-returns"):
+        assert sorted(tables(at)[key]["Managed By"]) == [
+            "Advisor", "Advisor", "Advisor", "Plan", "Self"], key
+    accounts = tables(at)["household-accounts"]
     assert list(accounts.loc[accounts["Tax Treatment"] == "Workplace plan", "Managed By"]) == [
         "Plan"]
 
@@ -153,7 +154,7 @@ def _log(book: Path, trades: "list[tuple[str, float]]") -> None:
 
 
 def _share_table(at):
-    return next((d.value for d in at.dataframe if "Trade Ledger" in d.value.columns), None)
+    return tables(at).get("household-shares")
 
 
 @pytest.mark.parametrize("trades, said, table", [
@@ -164,9 +165,9 @@ def _share_table(at):
      "Every holding in Individual Taxable (Self-Directed) has the same share count in the "
      "trade ledger and in this export.", None),
     ([("VGIT", 50.0), ("IEMG", 150.0)],             # a 4-for-1 split the ledger never saw
-     "1 of 2 holdings in Individual Taxable (Self-Directed) have", [["VGIT", 50.0, 200.0, -150.0]]),
+     "1 of 2 holdings in Individual Taxable (Self-Directed) have", {"VGIT": ["50.000", "200.000", "-150.000"]}),
     ([("VGIT", 200.0), ("IEMG", 150.0), ("VOO", 3.0)],      # sold, and the sale not logged
-     "1 of 3 holdings in Individual Taxable (Self-Directed) have", [["VOO", 3.0, 0.0, 3.0]]),
+     "1 of 3 holdings in Individual Taxable (Self-Directed) have", {"VOO": ["3.000", "0.000", "3.000"]}),
 ])
 def test_it_checks_the_trade_ledgers_shares_against_the_export(
         monkeypatch, tmp_path, bootstrapped_book, trades, said, table):  # noqa: F811
@@ -183,7 +184,7 @@ def test_it_checks_the_trade_ledgers_shares_against_the_export(
     assert not at.exception, [str(e.value) for e in at.exception]
     assert said in " ".join(str(e.value) for kind in (at.caption, at.warning) for e in kind)
     shown = _share_table(at)
-    assert (None if shown is None else shown.values.tolist()) == table
+    assert (None if shown is None else shown.T.to_dict("list")) == table
 
 
 @pytest.mark.parametrize("name", ["household_performance.csv", "household_benchmarks.csv"])

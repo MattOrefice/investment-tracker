@@ -10,6 +10,7 @@ import pytest
 
 from src.liquidity import build_liquidity_ladder, EARLY_WITHDRAWAL_PENALTY
 from src.location_config import ordinary_rate, ltcg_rate
+from tests.page_layout import sections, tables
 from tests.tax_profiles import SYNTHETIC_TAX_PROFILE
 from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
     SYNTHETIC_RESIDENCE, _personal_page, bootstrapped_book,
@@ -345,12 +346,12 @@ def test_liquidity_page_renders_live(monkeypatch):
     def _num(s):
         return float(re.sub(r"[^\d.]", "", s))
 
-    for lbl in ("Tier 1 · taxable, minimal gains", "Tier 2 · taxable with gains",
-                "Tier 3 · locked (retirement)", "Accessible now, no penalty (Tier 1 + Tier 2)",
+    for lbl in ("Tier 1: taxable, minimal gains", "Tier 2: taxable with gains",
+                "Tier 3: locked (retirement)", "Accessible now, no penalty (Tier 1 + Tier 2)",
                 "Total portfolio (gross)", "Total net if fully liquidated"):
         assert lbl in mets, f"tier card '{lbl}' missing"
-    _t1, _t2, _t3 = (_num(mets["Tier 1 · taxable, minimal gains"]),
-                     _num(mets["Tier 2 · taxable with gains"]), _num(mets["Tier 3 · locked (retirement)"]))
+    _t1, _t2, _t3 = (_num(mets["Tier 1: taxable, minimal gains"]),
+                     _num(mets["Tier 2: taxable with gains"]), _num(mets["Tier 3: locked (retirement)"]))
     assert abs((_t1 + _t2 + _t3) - _num(mets["Total portfolio (gross)"])) < 1.5, "tier cards must sum to portfolio gross"
     # "Accessible now" is exactly Tier 1 + Tier 2 (excludes locked Tier 3) — same source.
     assert abs(_num(mets["Accessible now, no penalty (Tier 1 + Tier 2)"]) - (_t1 + _t2)) < 1.5, (
@@ -361,16 +362,17 @@ def test_liquidity_page_renders_live(monkeypatch):
     # Basis-aware caveat (replaced "can't see your basis or age"): names the templated
     # basis, the Tier-1 treatment, the verification forms, and the 5-year-clock clause.
     assert any("contribution basis of" in i.value and "Tier-1 free" in i.value
-               and "Form 8606" in i.value and "5-year clocks" in i.value for i in at.info), "basis caveat missing"
-    assert not any("can't see your basis or age" in i.value for i in at.info), "stale caveat still present"
+               and "Form 8606" in i.value and "5-year clocks" in i.value for i in at.caption), "basis caveat missing"
+    assert not any("can't see your basis or age" in i.value
+                   for i in [*at.info, *at.caption]), "stale caveat still present"
     # Part 3 — marginal cost exhibit: subheader + readout naming both boundaries
-    assert any("Marginal cost of the next dollar" in s.value for s in at.subheader), "exhibit missing"
+    assert "Marginal Cost of the Next Dollar Raised" in sections(at), "exhibit missing"
     assert any("before touching a taxable gain" in c.value and "before touching retirement" in c.value
                for c in at.caption), "exhibit readout missing the two boundaries"
     # ladder
-    tables = [d.value for d in at.dataframe if "Cumulative net cash ($)" in list(d.value.columns)]
-    assert tables, "liquidity ladder not rendered"
-    t = tables[0]
+    ladders = [d.value for d in at.dataframe if "Cumulative net cash ($)" in list(d.value.columns)]
+    assert ladders, "liquidity ladder not rendered"
+    t = ladders[0]
     assert (t["Cumulative net cash ($)"].diff().dropna() >= -0.01).all(), "cumulative must be non-decreasing"
     # The tier names the page priced with, read from the private federal profile, never
     # typed here (#724).
@@ -388,7 +390,7 @@ def test_liquidity_page_renders_live(monkeypatch):
     assert float(_free["Value ($)"]) == pytest.approx(20_000.0, abs=1.0), "basis tranche == entered basis"
     assert "locked" in _earn["Tier"] and float(_earn["Cost to cash ($)"]) > 0, "earnings tranche must be locked"
     # Tier-header cards reflect the shift: Tier 1 now includes the $20k basis tranche.
-    assert _num(mets["Tier 1 · taxable, minimal gains"]) > 20_000.0, "Tier 1 must include the Roth basis tranche"
+    assert _num(mets["Tier 1: taxable, minimal gains"]) > 20_000.0, "Tier 1 must include the Roth basis tranche"
     # Fix 1 — no locked (Tier-3) row shows $0 cost
     locked = t[t["Tier"].str.contains("locked")]
     assert not locked.empty and (locked["Cost to cash ($)"] > 0).all(), "no locked row may show $0 cost"
@@ -397,12 +399,12 @@ def test_liquidity_page_renders_live(monkeypatch):
     # accounts only, and the totals read off the picks table.
     at.number_input[0].set_value(4000).run()
     assert not at.exception
-    plans = [d.value for d in at.dataframe if "Est. realized gain/loss ($)" in list(d.value.columns)]
-    assert plans, "sell plan table missing"
+    plan = tables(at).get("liquidity-picks")
+    assert plan is not None, "sell plan table missing"
     _taxable = {"Individual Taxable (Self-Directed)", "Individual Taxable (TOD)"}
-    assert set(plans[0]["Account"]) <= _taxable, "the plan picked a tax-advantaged account"
-    _raised = {m.label: m.value for m in at.metric}["Total raised"]
-    assert _num(_raised) == pytest.approx(float(plans[0]["Value ($)"].sum()), abs=0.01)
+    assert set(plan.index) <= _taxable, "the plan picked a tax-advantaged account"
+    _raised = next(m.value for m in at.markdown if m.value.startswith("**Total raised:** "))
+    assert _num(_raised.split(". **")[0]) == pytest.approx(plan["Value"].map(_num).sum(), abs=0.01)
     assert not any("sell the top" in s.value for s in at.success), "Feature A's readout survived"
 
 
@@ -518,7 +520,8 @@ def test_the_page_says_why_the_roth_entries_were_not_read(
     assert not at.exception, [str(e.value) for e in at.exception]
     assert any("could not be read (Invalid isoformat string: '1/31/1990')" in w.value
                for w in at.warning)
-    assert not any("No Roth contribution basis is configured" in i.value for i in at.info)
+    assert not any("No Roth contribution basis is configured" in i.value
+                   for i in [*at.info, *at.caption])
 
 
 _LADDER_DOLLARS = ("Value ($)", "Embedded Gain ($)", "Cost to cash ($)", "Net cash ($)",

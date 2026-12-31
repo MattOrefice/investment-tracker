@@ -44,6 +44,8 @@ from src.location_config import (
 from src.household import build_location_register
 from src.liquidity import residence_tax_profile
 from src.personal_profile import load_tax_residence
+from tests.page_layout import heading, sections
+from tests.page_layout import rendered as elements_of
 
 ROOT       = pathlib.Path(__file__).resolve().parent.parent
 TRACKER_DB = ROOT / "data" / "tracker.db"
@@ -1382,8 +1384,8 @@ def test_page14_action_lines_and_prominent_captions_live(monkeypatch):
 
 
 def test_page14_renders_status_bucket_headers_live(monkeypatch):
-    """Status grouping is made visible: each status bucket renders a section header
-    (st.header), in act_now -> evaluate -> blocked -> accepted order, above its cards."""
+    """Status grouping is made visible: each status bucket is a section of its own, in
+    act_now -> evaluate -> blocked -> accepted order, above its cards."""
     from src.household_data import find_latest_positions_csv
     csv = find_latest_positions_csv()
     if csv is None or not TRACKER_DB.exists() or TRACKER_DB.stat().st_size == 0:
@@ -1395,7 +1397,7 @@ def test_page14_renders_status_bucket_headers_live(monkeypatch):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "pages" / "14_Asset_Location.py"), default_timeout=90).run()
     assert not at.exception, f"page raised: {at.exception}"
-    headers = [h.value for h in at.header]
+    headers = sections(at)
     assert headers == ["Act now", "Evaluate", "Blocked", "Accepted"], (
         f"status bucket headers missing or out of order: {headers}"
     )
@@ -2240,8 +2242,8 @@ PINNED_DEPLOY_LENGTHS = (565, 375)   # measured and READ at 2026-09-23, not tran
 def test_a_nonzero_buy_never_prints_as_zero_in_the_buy_tables():
     """The tables format with DEPLOY_BUY_FORMAT. "$%.0f" printed a $0.40 leg as
     "$0" — a real amount shown as zero."""
-    assert DEPLOY_BUY_FORMAT % 0.40 == "$0.40"
-    assert DEPLOY_BUY_FORMAT % 1.13 == "$1.13"
+    assert DEPLOY_BUY_FORMAT.format(0.40) == "$0.40"
+    assert DEPLOY_BUY_FORMAT.format(1.13) == "$1.13"
 
 
 def test_page14_position_tables_print_a_dash_where_the_total_row_has_no_figure():
@@ -2261,11 +2263,9 @@ def test_page14_position_tables_print_a_dash_where_the_total_row_has_no_figure()
 def test_page14_buy_columns_use_the_cents_format():
     """Both buy columns read the constant; neither may carry a whole-dollar literal."""
     text = (ROOT / "pages" / "14_Asset_Location.py").read_text(encoding="utf-8")
-    for col in ('"Amount ($)"', '"Buy ($)"'):
-        lines = [ln for ln in text.splitlines() if col in ln and "NumberColumn" in ln]
-        assert lines, f"{col} column_config not found"
-        for ln in lines:
-            assert "DEPLOY_BUY_FORMAT" in ln and "$%.0f" not in ln, ln
+    for col in ('disp["Amount ($)"].map(', '"Buy ($)": '):
+        assert f"{col}DEPLOY_BUY_FORMAT.format" in text, f"{col} is not printed to the cent"
+    assert "$%.0f" not in text
 
 
 @pytest.mark.parametrize("x, want", [
@@ -2298,17 +2298,15 @@ def test_page14_live_below_floor_card_renders_its_third_state(monkeypatch):
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "pages" / "14_Asset_Location.py"), default_timeout=90).run()
     assert not at.exception, f"page raised: {at.exception}"
-    subs = [s.value for s in at.subheader]
-    deploy_sub = [s for s in subs if s.startswith("Deploy idle Roth cash")]
-    assert deploy_sub == ["Deploy idle Roth cash"], f"below-floor card carries a score: {deploy_sub}"
+    card = [e for e, inside in elements_of(at) if "fs-panel-location-deploy_roth_cash-do" in inside]
+    assert "Deploy idle Roth cash" in [heading(e) for e in card]
+    assert not [e for e in card if e.type == "metric"], "below-floor card carries a score"
     md = " ||| ".join(m.value for m in at.markdown)
     assert "No buy proposed" in md and "the balance is not lost" in md
-    # It is not in the Act now bucket: its subheader comes after the Accepted header.
-    order = [(e.type, e.value) for e in at.main if getattr(e, "type", "") in ("header", "subheader")]
-    heads = [v for t, v in order if t == "header"]
-    pos_accepted = next(i for i, (t, v) in enumerate(order) if t == "header" and v == "Accepted")
-    pos_card = next(i for i, (t, v) in enumerate(order) if v == "Deploy idle Roth cash")
-    assert pos_card > pos_accepted, f"below-floor card rendered outside Accepted: {heads}"
+    # It is not in the Act now bucket: its heading comes after the Accepted section's.
+    heads = [heading(e) for e, _inside in elements_of(at) if heading(e)]
+    assert heads.index("Deploy idle Roth cash") > heads.index("Accepted"), (
+        f"below-floor card rendered outside Accepted: {heads}")
 
 
 def test_page14_live_kpi_states_the_same_below_floor_balance_as_the_card(monkeypatch):

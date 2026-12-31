@@ -95,7 +95,7 @@ _DEPLOY_ROTH_CASH_BELOW_FLOOR = (
 # $0.40 leg as "$0", a real amount shown as zero. A small leg is possible at ANY
 # balance (a sleeve with a tiny gap gets a tiny share), so this does not rely on the
 # floor.
-DEPLOY_BUY_FORMAT = "$%.2f"
+DEPLOY_BUY_FORMAT = "${:,.2f}"
 # Rendered INSTEAD of the pros when the balance is a measured zero. It must not
 # template {value}: there is no figure to state, and printing "$0" is what made
 # the fabricated zero indistinguishable from a real one in the first place.

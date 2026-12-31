@@ -26,7 +26,7 @@ import pandas as pd
 import pytest
 
 from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
-    ACCOUNTS, NAN, SECURITIES, SYNTHETIC_RESIDENCE, _frame, _personal_page, _pos,
+    ACCOUNTS, NAN, SECURITIES, SYNTHETIC_RESIDENCE, _personal_page, _pos,
     bootstrapped_book,
 )
 
@@ -399,9 +399,8 @@ def test_the_page_says_in_one_line_that_the_plan_raises_the_gap_too(
     assert ("Pending activity of -\\$250.00 in Individual Taxable (TOD) takes its cash "
             "\\$250.00 below zero, so the plan raises \\$1,000.00 plus that \\$250.00: the "
             "first sales in Individual Taxable (TOD) cover it.") in said
-    mets = {m.label: m.value for m in at.metric}
-    assert mets["Total raised"] == "$1,250.00"
-    ladder = _frame(at, "Cumulative net cash ($)")
+    assert any(m.value.startswith("**Total raised:** \\$1,250.00. ") for m in at.markdown)
+    [ladder] = [d.value for d in at.dataframe]
     assert (ladder["Net cash ($)"] >= 0).all()
     assert ladder["Cumulative net cash ($)"].is_monotonic_increasing
     assert "Pending activity" not in set(ladder["Symbol"])

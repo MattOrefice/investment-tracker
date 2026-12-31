@@ -120,12 +120,12 @@ def _in_order(at):
 
 
 def _notices(at) -> "dict[str, str]":
-    """{card title: its notice}, each notice read under the subheader above it."""
+    """{card title: its notice}, each notice read under the heading above it."""
     out, title = {}, None
     for node in _in_order(at):
         kind, value = type(node).__name__, str(getattr(node, "value", ""))
-        if kind == "Subheader":
-            title = value.split("  ·  ")[0]
+        if kind == "Markdown" and value.startswith("#### "):
+            title = value.removeprefix("#### ")
         elif kind == "Markdown" and value.startswith("This card was written around"):
             out[title] = value.split(" It needs a new decision.")[0]
             assert value.endswith(" It needs a new decision."), value
@@ -149,7 +149,7 @@ def test_a_card_written_around_a_gone_account_says_so_under_its_heading_and_keep
     at = _render(monkeypatch, tmp_path, bootstrapped_book, "14_Asset_Location", _rolled(gone))
     assert not at.exception, [str(e.value)[:300] for e in at.exception]
     assert _notices(at) == NOTICES[gone]
-    titles = {str(s.value).split("  ·  ")[0] for s in at.subheader}
+    titles = {m.value.removeprefix("#### ") for m in at.markdown if m.value.startswith("#### ")}
     assert set(NOTICES[("acct_wkpl_02", "acct_trad_ira_01")]) <= titles, "the headings stay"
     rows = {s for d in at.dataframe if "Symbol" in d.value.columns for s in d.value["Symbol"]}
     assert {"PDBC", "SCHP", "VGIT", "VNQ"} <= rows, "SAA sleeves in taxable keeps its rows"

@@ -9,10 +9,10 @@ import streamlit as st
 st.set_page_config(page_title="Household View", layout="wide")
 
 import pandas as pd
-import plotly.graph_objects as go
 
 from src.config import IS_DEMO
-from src.ui_helpers import WHOLE_DOLLARS, figures_right, render_page_header, wide_page
+from src.ui_helpers import (figures_table, key_figures, page_head, panel_head, panels,
+                            render_page_header, show_chart, show_legend)
 
 render_page_header()
 
@@ -24,10 +24,10 @@ if IS_DEMO:
     st.info("Household aggregation is available in personal mode only.")
     st.stop()
 
-wide_page()
-
 # ── Personal-mode imports ──────────────────────────────────────────────────────
 from src import household
+from src.asof import format_long_date
+from src.charts import DRIFT_KEY, drift_bars
 from src.db import get_connection
 from src.household_data import load_latest_positions
 from src.household import (
@@ -56,7 +56,7 @@ from src.household import (
     manager_label,
 )
 from src.location_config import is_directable
-from src.prose_helpers import and_list
+from src.prose_helpers import and_list, signed
 from src.reconciliation import check_ledger_against_export
 # render_prose / escape_md reused from the Asset Location module so page 13 follows
 # the SAME rule: figures are templated from the live CSV and an unresolvable
@@ -140,17 +140,39 @@ _synthesis_tail = (
     + (["a workplace-default target-date fund (RFUTX) that drives a large share of the "
         "equity exposure on auto-pilot"] if "RFUTX" in _held else []))
 
-_BLUE     = "#3D5A80"
-_BLUE_LT  = "rgba(61, 90, 128, 0.30)"
-_GRAY_DK  = "#6B6B6B"
 
-# ── Title ──────────────────────────────────────────────────────────────────────
+def _dollars(v: float) -> str:
+    return f"-${abs(v):,.0f}" if round(v) < 0 else f"${v:,.0f}"
+
+
+# ── The page's head, its figures' place, and what it can be asked to show ──────
+page_head("Household View",
+          "Every account together, against the Strategic Asset Allocation."
+          ).caption(f"As of {format_long_date(_as_of_date.isoformat())}, from {_csv_path.name}.")
+_figures = st.container()
+_choice, _note, _how = panels("thirds", "household-notes", "choice", "note", "more")
+with _choice, st.container(horizontal=True, gap="large"):
+    scope_label = st.radio(
+        "View scope",
+        ["Total Household", "Self-Directed Only", "Externally Managed Only"],
+        horizontal=True,
+        width="content",
+    )
+    mode_label = st.radio(
+        "Fund treatment",
+        ["Look Through", "As Held"],
+        horizontal=True,
+        width="content",
+    )
+
+_SCOPE = {"Total Household": "total", "Self-Directed Only": "self_only", "Externally Managed Only": "external_only"}
+_MODE  = {"Look Through": "look_through", "As Held": "as_held"}
+scope  = _SCOPE[scope_label]
+mode   = _MODE[mode_label]
+
 col = st.container()
 with col:
-    st.title("Household View")
-    st.caption("All accounts aggregated against the Strategic Asset Allocation")
-
-    with st.expander("How to read this page", expanded=False):
+    with _how.expander("How to read this page", expanded=False):
         st.markdown(
             "**Scope.** This page aggregates every household account — self-directed "
             "and externally-managed — against the SAA framework. "
@@ -184,89 +206,6 @@ with col:
             "**Asset location.** Tax-location cleanup and where to deploy new tax-advantaged "
             "cash are on the **Asset Location** page."
         )
-    st.divider()
-
-# ── KPI header ─────────────────────────────────────────────────────────────────
-col = st.container()
-with col:
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Total AUM",     f"${summary['total_aum']:,.0f}")
-    k2.metric("Accounts",       summary["account_count"])
-    k3.metric("Self-Directed", f"${summary['self_aum']:,.0f}")
-    k4.metric("Ext. Managed",  f"${summary['external_aum']:,.0f}")
-    st.caption(f"As of {summary['as_of_date']} · source: {_csv_path.name}")
-    st.divider()
-
-# ── Strategic Comparison ───────────────────────────────────────────────────────
-col = st.container()
-with col:
-    st.subheader("Strategic Comparison — SAA vs Advisor Book")
-    st.caption(
-        "Side-by-side framing of the SAA framework against the positioning of the "
-        f"advisor-managed accounts ({_advisor_count}, \\${_advisor_aum:,.0f}). "
-        "The advisor book runs a coherent strategy of its own. This comparison is editorial; "
-        "the computed drift and exposures follow."
-    )
-
-    # The fixed-income book's tickers are read from the book (#706): a typed list named
-    # funds the manager had since swapped out.
-    _fi = advisor_fixed_income_tickers(positions_df, accounts_df, securities_df)
-    _fi_list = (" (" + ", ".join(_fi) + ")") if _fi else ""
-    # From 2,200px the synthesis beside the table by dimension (app.py's stylesheet).
-    _grid_strategy = st.container(key="endow-grid-household-strategy")
-    with _grid_strategy.container(key="endow-panel-household-synthesis"):
-        with st.expander("Advisor portfolio — strategic synthesis", expanded=True):
-            st.markdown(
-                "The advisor-managed portion of the household reads as a risk-aware, "
-                "income-focused, diversified portfolio with an explicit downside-protection "
-                "philosophy and a credit-tilted fixed income book. The structure is "
-                "recognizable: a broad-market equity core (ITOT, VONE, IXUS, VXUS, IEFA, "
-                "IJH, IJR) overlaid with active hedged-equity strategies (JHEQX, JEPI, "
-                "JEPQ, HELO) that participate in upside while explicitly pricing left-tail "
-                f"risk; a multi-sector fixed income book{_fi_list} built around yield "
-                "generation through credit and "
-                "floating-rate exposure rather than duration ballast; "
-                + "; ".join(_synthesis_tail[:-1]) + "; and " + _synthesis_tail[-1] + "."
-            )
-            st.markdown(
-                "This is a thoughtful diversifier, the kind of book a careful manager builds "
-                "when optimizing for 'won't blow up, won't underperform by much, generates "
-                "income, sleeps well at night.' The SAA framework is a different philosophy: "
-                "factor tilts (Quality, Value, Small Value) rather than market-cap broad "
-                "exposure; Treasury and TIPS for duration ballast rather than credit risk for "
-                "yield; commodities and REITs at a strategic 10% rather than token positions; "
-                "no active hedging overlay; no thematic satellites. Neither approach is wrong; "
-                "they are different philosophies for different reasons. Understanding the "
-                "gap is more useful than trying to eliminate it."
-            )
-
-    with _grid_strategy.container(key="endow-panel-household-dimensions"):
-        st.caption("Strategic positioning by dimension.")
-        st.dataframe(build_strategic_comparison(), height="content", width="stretch", hide_index=True)
-    st.divider()
-
-# ── Toggles ────────────────────────────────────────────────────────────────────
-col = st.container()
-with col:
-    tc1, tc2 = st.columns(2)
-    with tc1:
-        scope_label = st.radio(
-            "View scope",
-            ["Total Household", "Self-Directed Only", "Externally Managed Only"],
-            horizontal=True,
-        )
-    with tc2:
-        mode_label = st.radio(
-            "Fund treatment",
-            ["Look Through", "As Held"],
-            horizontal=True,
-        )
-    st.divider()
-
-_SCOPE = {"Total Household": "total", "Self-Directed Only": "self_only", "Externally Managed Only": "external_only"}
-_MODE  = {"Look Through": "look_through", "As Held": "as_held"}
-scope  = _SCOPE[scope_label]
-mode   = _MODE[mode_label]
 
 # ── Compute allocation ─────────────────────────────────────────────────────────
 alloc_df = compute_household_allocation(
@@ -274,169 +213,92 @@ alloc_df = compute_household_allocation(
     mode=mode, scope=scope,
 )
 
-# From 2,200px the sections below sit two to a row, each ending in its divider (app.py's
-# stylesheet): the chart beside the drift of the SAA sleeves, the off-SAA exposure beside
-# the accounts, their performance beside the concentration. Below that they stack.
-_grid_household = st.container(key="endow-grid-household")
+saa_tbl, off_tbl = build_drift_table(alloc_df)
 
-# ── SAA Drift Chart ────────────────────────────────────────────────────────────
-with _grid_household.container(key="endow-panel-household-chart"):
-    st.subheader("Actual vs. Target — SAA Sleeves")
-
-    saa_chart = (
-        alloc_df[~alloc_df["is_off_saa"] & (alloc_df["target_weight"] > 0)]
-        .sort_values("percent_weight", ascending=True)
-    )
-
-    fig_saa = go.Figure()
-    fig_saa.add_trace(go.Bar(
-        name="Actual",
-        y=saa_chart["sleeve"],
-        x=saa_chart["percent_weight"].round(1),
-        orientation="h",
-        marker_color=_BLUE,
-        text=[f"{v:.1f}%" for v in saa_chart["percent_weight"]],
-        textposition="outside",
-        cliponaxis=False,            # the longest bar's label ran off a phone's chart
+# Actionable vs observed framing (Item D)
+if scope == "total":
+    pct_self = summary["self_aum"] / summary["total_aum"] * 100 if summary["total_aum"] else 0
+    pct_ext  = summary["external_aum"] / summary["total_aum"] * 100 if summary["total_aum"] else 0
+    _note.caption(escape_md(
+        f"Drift is computed against the full household aggregate. "
+        f"Of the ${summary['total_aum']:,.0f} household, "
+        f"${summary['self_aum']:,.0f} ({pct_self:.1f}%) is self-directed and actionable; "
+        f"${summary['external_aum']:,.0f} ({pct_ext:.1f}%) is externally-managed and observed. "
+        "Aligning to SAA targets primarily requires manager coordination, not unilateral trades."
     ))
-    fig_saa.add_trace(go.Bar(
-        name="Target",
-        y=saa_chart["sleeve"],
-        x=(saa_chart["target_weight"] * 100).round(1),
-        orientation="h",
-        marker_color=_BLUE_LT,
-        marker_line=dict(color=_BLUE, width=1),
-        text=[f"{v:.1f}%" for v in saa_chart["target_weight"] * 100],
-        textposition="outside",
-        cliponaxis=False,
-        textfont=dict(color=_GRAY_DK),
-    ))
-    fig_saa.update_layout(
-        barmode="group",
-        height=max(320, len(saa_chart) * 44),
-        paper_bgcolor="white",
-        plot_bgcolor="white",
-        showlegend=True,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
-        margin=dict(l=0, r=80, t=40, b=4),
-        xaxis=dict(
-            ticksuffix="%",
-            gridcolor="#EBEBEB",
-            showgrid=True,
-            zeroline=False,
-        ),
-        yaxis=dict(showgrid=False),
+elif scope == "self_only":
+    _note.caption(
+        "Showing self-directed account only. Drift here is directly actionable "
+        "via the Capital Deployment page."
     )
-    st.plotly_chart(fig_saa, width="stretch", height="stretch",    # as tall as its row
-                    config={"displayModeBar": False})
-
-    st.divider()
-
-# ── Drift Table ────────────────────────────────────────────────────────────────
-with _grid_household.container(key="endow-panel-household-drift"):
-    st.subheader("Drift Detail")
-
-    # Actionable vs observed framing (Item D)
-    if scope == "total":
-        pct_self = summary["self_aum"] / summary["total_aum"] * 100 if summary["total_aum"] else 0
-        pct_ext  = summary["external_aum"] / summary["total_aum"] * 100 if summary["total_aum"] else 0
-        st.info(escape_md(
-            f"Drift is computed against the full household aggregate. "
-            f"Of the ${summary['total_aum']:,.0f} household, "
-            f"${summary['self_aum']:,.0f} ({pct_self:.1f}%) is self-directed and actionable; "
-            f"${summary['external_aum']:,.0f} ({pct_ext:.1f}%) is externally-managed and observed. "
-            "Aligning to SAA targets primarily requires manager coordination, not unilateral trades."
-        ))
-    elif scope == "self_only":
-        st.info(
-            "Showing self-directed account only. Drift here is directly actionable "
-            "via the Capital Deployment page."
-        )
-    else:
-        st.info(
-            "Showing externally-managed accounts only. Drift is observed context, "
-            "not actionable without manager coordination."
-        )
-
-    saa_tbl, off_tbl = build_drift_table(alloc_df)
-
-    st.markdown("**SAA Sleeves** — drift vs. target")
-    st.dataframe(
-        saa_tbl.round({"Actual ($)": 0}),
-        height="content",
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
-            "Actual ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
-            "Target (%)": st.column_config.NumberColumn(format="%.1f"),
-            "Drift (pp)": st.column_config.NumberColumn(format="%.1f"),
-        },
+else:
+    _note.caption(
+        "Showing externally-managed accounts only. Drift is observed context, "
+        "not actionable without manager coordination."
     )
 
-    st.divider()
+with _figures:
+    _off = float(off_tbl["Actual (%)"].sum()) if not off_tbl.empty else 0.0
+    _far = saa_tbl.iloc[0] if not saa_tbl.empty else None      # the largest drift comes first
+    key_figures("household", [
+        ("Total AUM", _dollars(summary["total_aum"])),
+        ("Accounts", f"{summary['account_count']}", f"The advisor runs {len(_advisor_accts)}"),
+        ("Self-Directed", _dollars(summary["self_aum"]),
+         f"{summary['self_aum'] / summary['total_aum']:.1%} of the household"
+         if summary["total_aum"] else ""),
+        ("Externally Managed", _dollars(summary["external_aum"]),
+         f"{summary['external_aum'] / summary['total_aum']:.1%} of the household"
+         if summary["total_aum"] else ""),
+        ("Outside the SAA", f"{_off:.1f}%", "Held, with no target of its own"),
+        ("Furthest from target", "—" if _far is None else f"{signed(_far['Drift (pp)'], 1)} pp",
+         "" if _far is None else _far["Sleeve"]),
+    ])
+
+# ── Drift: the chart and its table, in one order ──────────────────────────────
+_chart, _table = panels("lead", "household-drift", "chart", "table")
+_by_drift = saa_tbl.set_index("Sleeve")
+with _chart:
+    show_legend({name: color for name, color in DRIFT_KEY.items() if name != "Tolerance band"},
+                into=panel_head("Actual vs. Target"))
+    show_chart(drift_bars(pd.DataFrame({"Actual Weight": _by_drift["Actual (%)"] / 100,
+                                        "Target Weight": _by_drift["Target (%)"] / 100})),
+               "household-drift", config={"displayModeBar": False})
+
+with _table:
+    panel_head("Drift Detail")
+    figures_table(pd.DataFrame({
+        "Actual": _by_drift["Actual (%)"].map("{:.1f}%".format),
+        "Target": _by_drift["Target (%)"].map("{:.1f}%".format),
+        "Drift, pp": _by_drift["Drift (pp)"].map(lambda v: signed(v, 1)),
+        "Held": _by_drift["Actual ($)"].map(_dollars),
+        "Status": _by_drift["Status"].str.capitalize(),
+    }), "household-drift", strong=("Drift, pp",), widths=(25, 12, 12, 13, 15, 23))
 
 # ── Off-SAA Exposure ───────────────────────────────────────────────────────────
-with _grid_household.container(key="endow-panel-household-off-saa"):
-    st.subheader("Off-SAA Exposure")
-    st.caption(
-        "Held exposure that maps to no SAA target — not counted as drift."
-    )
-    st.dataframe(
-        off_tbl.round({"Actual ($)": 0}),
-        height="content",
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "Actual (%)": st.column_config.NumberColumn(format="%.1f"),
-            "Actual ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
-        },
-    )
-    st.divider()
-
-# ── By-Account Breakdown ───────────────────────────────────────────────────────
-with _grid_household.container(key="endow-panel-household-accounts"):
-    st.subheader("By-Account Breakdown")
-    st.caption(f"Advisor-managed: {_advisor_count}.")
-
-    breakdown_df = build_account_breakdown(positions_df, accounts_df, securities_df)
-    breakdown_df = breakdown_df.assign(**{
-        "Managed By": [manager_label(m, t) for m, t in
-                       zip(breakdown_df["Managed By"], breakdown_df["Tax Treatment"])],
-        "Tax Treatment": breakdown_df["Tax Treatment"].replace(TAX_TREATMENT_LABEL)})
-
-    st.dataframe(
-        breakdown_df.round({"Total AUM ($)": 0}),
-        height="content",
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "Total AUM ($)": st.column_config.NumberColumn(**WHOLE_DOLLARS),
-        },
-    )
-
-    # Every figure on the ledger's own pages rests on its share counts, and the export is
-    # the broker's word on them.
-    _shares = check_ledger_against_export(positions_df, accounts_df, _as_of_date.isoformat())
-    if _shares.mismatches.empty:
-        st.caption(_shares.sentence)
-    else:
-        st.warning(_shares.sentence)
-        st.dataframe(
-            _shares.mismatches.rename(columns={
-                "ticker": "Ticker", "trade_shares": "Trade Ledger",
-                "position_qty": "Export", "diff": "Difference"}),
-            height="content",
-            width="stretch",
-            hide_index=True,
-            column_config={c: st.column_config.NumberColumn(format="%.3f")
-                           for c in ("Trade Ledger", "Export", "Difference")},
-        )
-    st.divider()
+panel_head("Off-SAA Exposure")
+if off_tbl.empty:
+    st.caption("Every holding maps to an SAA sleeve.")
+else:
+    # A long list of small figures, so it runs down three columns
+    _by_off = off_tbl.set_index("Sleeve")
+    _by_off = pd.DataFrame({
+        "Actual": _by_off["Actual (%)"].map("{:.1f}%".format),
+        "Held": _by_off["Actual ($)"].map(_dollars),
+        "Substitutes For": _by_off["Substitutes For"],
+    })
+    _deep = -(-len(_by_off) // 3)
+    for n, _part in enumerate(panels("thirds", "household-off-saa", "first", "second", "third")):
+        _some = _by_off.iloc[n * _deep:(n + 1) * _deep]
+        if not _some.empty:
+            with _part:
+                figures_table(_some, f"household-off-saa-{n}", left=("Substitutes For",),
+                              widths=(33, 13, 15, 39))
+    st.caption("Held exposure that maps to no SAA target — not counted as drift.")
 
 # ── Account Performance ────────────────────────────────────────────────────────
-with _grid_household.container(key="endow-panel-household-performance"):
-    st.subheader("Account Performance")
+_returns_panel, _benchmarks = panels("lead", "household-returns", "accounts", "benchmarks")
+with _returns_panel:
+    _returns_head = panel_head("Account Performance")
 
     def _returns(load, path):
         """(The file's returns, why they cannot be used or None.)"""
@@ -446,6 +308,7 @@ with _grid_household.container(key="endow-panel-household-performance"):
             return pd.DataFrame(), str(exc)
 
     _perf_df, _perf_problem = _returns(load_household_performance, _PERF_CSV)
+    _bench_df, _bench_problem = pd.DataFrame(), None
     if _perf_problem:
         st.warning(escape_md(_perf_problem))
     elif _perf_df.empty:
@@ -456,81 +319,160 @@ with _grid_household.container(key="endow-panel-household-performance"):
             "Performance tab."
         )
     else:
-        _return_type_label = st.radio(
-            "Return type",
-            ["Time-Weighted (TWR)", "Money-Weighted (MWR)"],
-            horizontal=True,
-        )
+        with _returns_head:
+            _return_type_label = st.radio(
+                "Return type",
+                ["Time-Weighted (TWR)", "Money-Weighted (MWR)"],
+                horizontal=True,
+                label_visibility="collapsed",
+            )
         _return_type = "TWR" if "TWR" in _return_type_label else "MWR"
-        st.caption(
-            "Time-weighted strips out the effect of deposit/withdrawal timing "
-            "(the standard for comparing managers); money-weighted reflects the "
-            "actual dollar experience including cash-flow timing."
-        )
         _perf_tbl = build_performance_table(_perf_df, _present_accts, return_type=_return_type)
-        st.dataframe(_perf_tbl, height="content", width="stretch", hide_index=True,
-                     column_config=figures_right(_perf_tbl))
+        figures_table(_perf_tbl.set_index("Account"), "household-returns", left=("Managed By",),
+                      strong=[c for c in ("1Y",) if c in _perf_tbl],
+                      widths=(27, 10) + (9,) * (len(_perf_tbl.columns) - 2))
         _no_returns = accounts_without_returns(_perf_tbl)
         st.caption(
             "Returns as Fidelity reported them, typed in by hand and not computed here."
             + (f" None on file for {and_list(_no_returns)}." if _no_returns else "")
         )
 
+        st.caption(
+            "Time-weighted strips out the effect of deposit/withdrawal timing "
+            "(the standard for comparing managers); money-weighted reflects the "
+            "actual dollar experience including cash-flow timing."
+        )
+
         _bench_df, _bench_problem = _returns(load_household_benchmarks, _BENCH_CSV)
+
+# Read only where there are returns to set beside it
+if _bench_problem or not _bench_df.empty:
+    with _benchmarks:
+        panel_head("Household vs. Benchmarks")
         if _bench_problem:
             st.warning(escape_md(_bench_problem))
-        elif not _bench_df.empty:
+        else:
             _spans = " and ".join(_bench_df["as_of_range"].dropna().astype(str).unique())
-            st.markdown(f"**Household vs. benchmarks, one year ({_spans})**")
-            _bench_tbl = build_benchmark_table(_bench_df)
-            st.dataframe(_bench_tbl, height="content", width="stretch", hide_index=True,
-                         column_config=figures_right(_bench_tbl))
+            figures_table(build_benchmark_table(_bench_df).set_index("Benchmark"),
+                          "household-benchmarks")
+            st.caption(f"One year ({_spans}).")
             # Every figure, and which side of each index the household landed on, is read
             # from the file: no return is typed in a tracked one.
             _bench_read = household_benchmark_sentence(
                 dict(zip(_bench_df["benchmark_name"], _bench_df["return_pct"])))
             if _bench_read:
                 st.markdown(_bench_read)
-    st.divider()
+
+# ── By-Account Breakdown ───────────────────────────────────────────────────────
+_accounts, _concentration = panels("lead", "household-accounts", "accounts", "concentration")
+with _accounts:
+    panel_head("By-Account Breakdown")
+
+    breakdown_df = build_account_breakdown(positions_df, accounts_df, securities_df)
+    breakdown_df = breakdown_df.assign(**{
+        "Managed By": [manager_label(m, t) for m, t in
+                       zip(breakdown_df["Managed By"], breakdown_df["Tax Treatment"])],
+        "Tax Treatment": breakdown_df["Tax Treatment"].replace(TAX_TREATMENT_LABEL)})
+
+    _by_account = breakdown_df.set_index("Account")
+    figures_table(pd.DataFrame({
+        "Managed By": _by_account["Managed By"],
+        "Tax Treatment": _by_account["Tax Treatment"],
+        "Dominant Sleeve": _by_account["Dominant Sleeve"],
+        "Total AUM": _by_account["Total AUM ($)"].map(_dollars),
+        "Of the household": (_by_account["Total AUM ($)"] / summary["total_aum"]
+                             ).map("{:.1%}".format),
+    }), "household-accounts", strong=("Total AUM",),
+        left=("Managed By", "Tax Treatment", "Dominant Sleeve"), widths=(28, 14, 17, 21, 10, 10))
+    st.caption(f"Advisor-managed: {_advisor_count}.")
+
+    # Every figure on the ledger's own pages rests on its share counts, and the export is
+    # the broker's word on them.
+    _shares = check_ledger_against_export(positions_df, accounts_df, _as_of_date.isoformat())
+    if _shares.mismatches.empty:
+        st.caption(_shares.sentence)
+    else:
+        st.warning(_shares.sentence)
+        _apart = _shares.mismatches.set_index("ticker").rename_axis("Ticker")
+        figures_table(pd.DataFrame({
+            name: _apart[column].map("{:,.3f}".format) for name, column in (
+                ("Trade Ledger", "trade_shares"), ("Export", "position_qty"),
+                ("Difference", "diff"))}), "household-shares", strong=("Difference",))
 
 # ── Concentration ──────────────────────────────────────────────────────────────
-with _grid_household.container(key="endow-panel-household-concentration"):
-    st.subheader("Concentration")
-
-    st.markdown("**Top 5 Holdings by Value**")
+with _concentration:
+    panel_head("Concentration")
     top5_df = build_top_holdings(positions_df, accounts_df, securities_df, n=5)
-    st.dataframe(
-        top5_df.round({"$ Value": 0}),
-        height="content",
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "$ Value":         st.column_config.NumberColumn(**WHOLE_DOLLARS),
-            "% of Household":  st.column_config.NumberColumn(format="%.1f"),
-        },
-    )
+    _top = top5_df.set_index("Holding").rename_axis("Top 5 Holdings by Value")
+    figures_table(pd.DataFrame({
+        "Symbol": _top["Symbol"],
+        "Value": _top["$ Value"].map(_dollars),
+        "Share": _top["% of Household"].map("{:.1f}%".format),
+    }), "household-top", left=("Symbol",), widths=(56, 16, 15, 13), wrap=True)
 
-    st.markdown("**Top 3 Issuers**")
     issuers_df = build_issuer_concentration(positions_df, n=3)
-    st.dataframe(
-        issuers_df.round({"$ Total": 0}),
-        height="content",
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "$ Total":         st.column_config.NumberColumn(**WHOLE_DOLLARS),
-            "% of Household":  st.column_config.NumberColumn(format="%.1f"),
-        },
-    )
+    _issuers = issuers_df.set_index("Issuer").rename_axis("Top 3 Issuers")
+    figures_table(pd.DataFrame({
+        "Value": _issuers["$ Total"].map(_dollars),
+        "Share": _issuers["% of Household"].map("{:.1f}%".format),
+    }), "household-issuers", widths=(72, 15, 13))
 
-    st.markdown("**Single-Stock Exposure**")
-    st.markdown(build_single_stock_summary(positions_df, securities_df))
-    st.divider()
+    st.caption(build_single_stock_summary(positions_df, securities_df))
+
+# ── Strategic Comparison ───────────────────────────────────────────────────────
+col = st.container()
+with col:
+    panel_head("Strategic Comparison — SAA vs Advisor Book")
+
+    # The fixed-income book's tickers are read from the book (#706): a typed list named
+    # funds the manager had since swapped out.
+    _fi = advisor_fixed_income_tickers(positions_df, accounts_df, securities_df)
+    _fi_list = (" (" + ", ".join(_fi) + ")") if _fi else ""
+    _advisor_book, _framework, _dimensions = panels(
+        "thirds", "household-strategy", "advisor", "framework", "dimensions")
+    with _advisor_book:
+        show_legend({"The advisor's book": None})
+        st.markdown(
+            "The advisor-managed portion of the household reads as a risk-aware, "
+            "income-focused, diversified portfolio with an explicit downside-protection "
+            "philosophy and a credit-tilted fixed income book. The structure is "
+            "recognizable: a broad-market equity core (ITOT, VONE, IXUS, VXUS, IEFA, "
+            "IJH, IJR) overlaid with active hedged-equity strategies (JHEQX, JEPI, "
+            "JEPQ, HELO) that participate in upside while explicitly pricing left-tail "
+            f"risk; a multi-sector fixed income book{_fi_list} built around yield "
+            "generation through credit and "
+            "floating-rate exposure rather than duration ballast; "
+            + "; ".join(_synthesis_tail[:-1]) + "; and " + _synthesis_tail[-1] + "."
+        )
+    with _framework:
+        show_legend({"The two philosophies": None})
+        st.markdown(
+            "This is a thoughtful diversifier, the kind of book a careful manager builds "
+            "when optimizing for 'won't blow up, won't underperform by much, generates "
+            "income, sleeps well at night.' The SAA framework is a different philosophy: "
+            "factor tilts (Quality, Value, Small Value) rather than market-cap broad "
+            "exposure; Treasury and TIPS for duration ballast rather than credit risk for "
+            "yield; commodities and REITs at a strategic 10% rather than token positions; "
+            "no active hedging overlay; no thematic satellites. Neither approach is wrong; "
+            "they are different philosophies for different reasons. Understanding the "
+            "gap is more useful than trying to eliminate it."
+        )
+
+    with _dimensions:
+        show_legend({"By dimension": None})
+        figures_table(build_strategic_comparison().set_index("Dimension"), "household-dimensions",
+                      left=("SAA Framework", "Advisor Book"), widths=(26, 37, 37), wrap=True)
+        st.caption(
+            "Side-by-side framing of the SAA framework against the positioning of the "
+            f"advisor-managed accounts ({_advisor_count}, \\${_advisor_aum:,.0f}). "
+            "The advisor book runs a coherent strategy of its own. This comparison is editorial; "
+            "the computed drift and exposures are above."
+        )
 
 # ── Methodology Note ───────────────────────────────────────────────────────────
 col = st.container()
 with col:
-    with st.expander("Methodology note — household asset location", expanded=False):
+    with _how.expander("Methodology note — household asset location", expanded=False):
         # Resolve the note's figures from the live CSV (never hardcoded). off-SAA is
         # the household-wide look-through total, independent of the page's toggles.
         _note_alloc = compute_household_allocation(
