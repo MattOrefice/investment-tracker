@@ -119,8 +119,8 @@ def interpret_value_spread(current_value: float, percentile_fraction: float) -> 
         return (
             f"The value spread is in the {pct_label} percentile of its history: value "
             "is cheap relative to growth by historical standards. This is a valuation "
-            "tailwind for the SAA's value tilt, distinct from the trailing-return read "
-            "above: value can be winning on performance and still carry an unusually "
+            "tailwind for the SAA's value tilt, distinct from the trailing-return read: "
+            "value can be winning on performance and still carry an unusually "
             "wide cheapness gap."
         )
     if percentile_fraction > _PCT_LOW:
@@ -143,5 +143,5 @@ def interpret_value_spread(current_value: float, percentile_fraction: float) -> 
         "richly priced relative to growth by historical standards; the cheapness "
         "tailwind behind the SAA's value tilt is largely absent. A factor can keep "
         "performing while expensive, but a narrow spread offers little mean-reversion "
-        "support, independent of the trailing-return read above."
+        "support, independent of the trailing-return read."
     )

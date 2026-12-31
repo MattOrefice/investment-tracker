@@ -560,7 +560,7 @@ with col:
                         else pd.Series(dtype=float))
             key_figures("macro", [
                 ("Current regime", _verdict.label or "No verdict",
-                 "By rule, from the three beside it"),
+                 "By rule, from the next three"),
                 ("NBER Recession (USREC)",
                  "—" if _cur_usrec is None else ("Active" if _cur_usrec >= 0.5 else "No"), "",
                  "1 = NBER-declared recession; 0 = expansion; — = unavailable"),
@@ -2494,7 +2494,7 @@ with col:
                     st.caption(
                         "Beyond performance: the *value spread* measures how cheap value is relative "
                         "to growth on book-to-market, a mean-reversion-relevant signal distinct from "
-                        "the trailing-return charts above. It is the log ratio of book-to-market at the "
+                        "the trailing-return charts of size and style. It is the log ratio of book-to-market at the "
                         "70th vs 30th NYSE percentiles (the same breakpoints that define HML's value and "
                         "growth portfolios); wider = value unusually cheap relative to growth. Source: "
                         "Ken French BE/ME breakpoints, formed annually each June."
@@ -2504,13 +2504,13 @@ with col:
                         f"({vspread.index.min():%Y}–{vspread.index.max():%Y}); "
                         "higher = value cheaper relative to growth. Percentile is measured "
                         "against the full available history (fixed denominator), the same method "
-                        "as CAPE and the performance percentiles above."
+                        "as CAPE and the two performance percentiles."
                     )
                     st.caption(factor_valuation.interpret_value_spread(_vs_cur, _vs_pct / 100.0))
                     st.caption(
                         "Annual cadence: breakpoints are formed each June from prior-fiscal-year "
                         "book equity (~1-year formation lag), so this series updates yearly, "
-                        f"unlike the daily performance charts above. Latest formation: {_vs_dt:%Y}."
+                        f"unlike the two daily performance charts. Latest formation: {_vs_dt:%Y}."
                     )
                     st.caption(
                         "**Size valuation is intentionally omitted.** No clean academic series "
@@ -2564,7 +2564,7 @@ with col:
             "selector rescales only the displayed date range; the percentile "
             "denominator is fixed to the full history and does not move with it. The "
             "percentile here measures *performance* (how strong the trailing-12M factor "
-            "return is versus its own past), distinct from the *valuation* read below."
+            "return is versus its own past), distinct from the *valuation* read in Factor Valuation."
         )
         st.caption(
             "**Factor Valuation: value spread.** The valuation sub-block shows how cheap "
@@ -2576,7 +2576,7 @@ with col:
             "the performance percentiles and CAPE. A wide spread (high percentile) means "
             "value is historically cheap relative to growth, a mean-reversion tailwind "
             "that can persist even when value has performed well recently. Size valuation "
-            "is deliberately omitted, for the reasons stated beside the value-spread chart."
+            "is deliberately omitted, for the reasons stated under the value-spread chart."
         )
 
     # The table at the top, from the panels that read. One that could not says so there.

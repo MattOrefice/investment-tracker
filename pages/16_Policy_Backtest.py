@@ -424,7 +424,7 @@ with col:
         two_funds = any(len(s.mix) > 1 for s in bt.sleeves)
         st.caption(
             f"Each sleeve's hypothetical monthly returns as the backtest held it, {WINDOW}: its "
-            "fund, with the series the table beside this one names standing in before it"
+            "fund, with the series named in Sleeves, Funds, and Proxies standing in before it"
             + (", and a sleeve of two funds as they drifted between rebalances" if two_funds
                else "")
             + f". Return and volatility are annualized. Correlation is with the {pb.SP500}'s "
