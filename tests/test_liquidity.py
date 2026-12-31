@@ -44,9 +44,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 TRACKER_DB = ROOT / "data" / "tracker.db"
 
 
-_ROTH_FREE = "Roth IRA — contribution basis (free)"
-_ROTH_EARN_LOCKED = "Roth IRA — earnings (locked until 59½)"
-_ROTH_EARN_QUAL = "Roth IRA — earnings (qualified, tax-free)"
+# The Roth's two rows, named to fit the Symbol column: the tier and the note say whether
+# the earnings are locked (December 2026).
+_ROTH_FREE = "Roth basis"
+_ROTH_EARN = "Roth earnings"
 
 
 def _fixture():
@@ -80,7 +81,7 @@ def test_liquidity_tiers_and_costs():
     # Tiers: taxable loss/small/cash -> 1, taxable meaningful gain -> 2, sheltered -> 3
     assert lad.loc["LOSS", "tier"] == 1 and lad.loc["SMALL", "tier"] == 1 and lad.loc["SPAXX", "tier"] == 1
     assert lad.loc["BIG", "tier"] == 2
-    assert lad.loc[_ROTH_EARN_LOCKED, "tier"] == 3 and lad.loc["TDX", "tier"] == 3
+    assert lad.loc[_ROTH_EARN, "tier"] == 3 and lad.loc["TDX", "tier"] == 3
     # Roth per-holding lots never appear — the Roth is fungible tranches, not tickers.
     assert "RGROW" not in lad.index and "RCASH" not in lad.index
 
@@ -91,8 +92,8 @@ def test_liquidity_tiers_and_costs():
     assert lad.loc["SPAXX", "cost_to_cash"] == 0.0
     assert lad.loc["BIG", "cost_to_cash"] == pytest.approx(500.0 * ltcg, abs=0.01)
     assert lad.loc["TDX", "cost_to_cash"] == pytest.approx(1000.0 * penord, abs=0.01)
-    assert lad.loc[_ROTH_EARN_LOCKED, "value"] == pytest.approx(2500.0, abs=0.01)
-    assert lad.loc[_ROTH_EARN_LOCKED, "cost_to_cash"] == pytest.approx(2500.0 * penord, abs=0.01)
+    assert lad.loc[_ROTH_EARN, "value"] == pytest.approx(2500.0, abs=0.01)
+    assert lad.loc[_ROTH_EARN, "cost_to_cash"] == pytest.approx(2500.0 * penord, abs=0.01)
     # every Tier-3 row (locked Roth earnings + pre-tax) uses value × (penalty + ordinary), > $0
     t3 = lad[lad["tier"] == 3]
     assert (t3["cost_to_cash"] > 0).all(), "no Tier-3 row may show $0 cost"
@@ -142,7 +143,7 @@ def test_each_rungs_net_is_its_value_less_its_cost_to_the_cent():
     lad = build_liquidity_ladder(positions, accounts, SYNTHETIC_TAX_PROFILE).set_index("symbol")
     got = {s: (r["value"], r["cost_to_cash"], r["net_cash"]) for s, r in lad.iterrows()}
     assert got == {"TDX": (1.10, 0.39, 0.71), "HFUND": (0.50, 0.23, 0.27),
-                   _ROTH_EARN_LOCKED: (1.70, 0.59, 1.11)}
+                   _ROTH_EARN: (1.70, 0.59, 1.11)}
     nets = [round(n * 100) for n in lad["net_cash"]]
     assert [round(c * 100) for c in lad["cumulative_net_cash"]] == [
         sum(nets[:i + 1]) for i in range(len(nets))], "the running total of the nets"
@@ -159,9 +160,9 @@ def test_liquidity_roth_basis_tranches():
 
     lad = build_liquidity_ladder(pos, acct, SYNTHETIC_TAX_PROFILE,
                                  roth_contribution_basis=1500.0, roth_is_qualified_age=False).set_index("symbol")
-    assert _ROTH_FREE in lad.index and _ROTH_EARN_LOCKED in lad.index
+    assert _ROTH_FREE in lad.index and _ROTH_EARN in lad.index
     assert "RGROW" not in lad.index and "RCASH" not in lad.index, "no per-holding Roth split (not pro-rata)"
-    free, earn = lad.loc[_ROTH_FREE], lad.loc[_ROTH_EARN_LOCKED]
+    free, earn = lad.loc[_ROTH_FREE], lad.loc[_ROTH_EARN]
     assert free["tier"] == 1 and free["cost_to_cash"] == 0.0 and free["net_cash"] == free["value"] == 1500.0
     assert earn["tier"] == 3 and earn["value"] == pytest.approx(1000.0, abs=0.01)
     assert earn["cost_to_cash"] == pytest.approx(1000.0 * penord, abs=0.01)
@@ -170,12 +171,31 @@ def test_liquidity_roth_basis_tranches():
     # 59½+ → the earnings tranche is free too (whole Roth Tier 1).
     lad_q = build_liquidity_ladder(pos, acct, SYNTHETIC_TAX_PROFILE,
                                    roth_contribution_basis=1500.0, roth_is_qualified_age=True).set_index("symbol")
-    assert lad_q.loc[_ROTH_EARN_QUAL, "tier"] == 1 and lad_q.loc[_ROTH_EARN_QUAL, "cost_to_cash"] == 0.0
+    assert lad_q.loc[_ROTH_EARN, "tier"] == 1 and lad_q.loc[_ROTH_EARN, "cost_to_cash"] == 0.0
 
     # A basis covering the whole Roth → one free tranche, no earnings row (underwater-safe cap).
     lad_full = build_liquidity_ladder(pos, acct, SYNTHETIC_TAX_PROFILE, roth_contribution_basis=99_999.0).set_index("symbol")
-    assert _ROTH_EARN_LOCKED not in lad_full.index and _ROTH_EARN_QUAL not in lad_full.index
+    assert _ROTH_EARN not in lad_full.index
     assert lad_full.loc[_ROTH_FREE, "value"] == pytest.approx(2500.0, abs=0.01) and lad_full.loc[_ROTH_FREE, "tier"] == 1
+
+
+def test_the_roth_rows_are_named_to_fit_the_symbol_column():
+    """The Symbol column is a ticker's width. "Roth IRA — earnings (locked until 59½)" was
+    cut off at 1,440 and at 3,408, and the Account and Why columns already say the rest:
+    which Roth, and whether its earnings are locked (December 2026)."""
+    pos, acct = _fixture()
+    for qualified, tier, why in ((False, 3, "Roth earnings — locked: "),
+                                 (True, 1, "Roth earnings — tax-free: ")):
+        lad = build_liquidity_ladder(pos, acct, SYNTHETIC_TAX_PROFILE,
+                                     roth_contribution_basis=1500.0,
+                                     roth_is_qualified_age=qualified)
+        roth = lad[lad["tax_treatment"] == "roth_ira"].set_index("symbol")
+        assert sorted(roth.index) == ["Roth basis", "Roth earnings"], list(roth.index)
+        assert set(roth["account"]) == {"Roth IRA"}
+        assert roth.loc["Roth basis", "tier"] == 1
+        assert roth.loc["Roth basis", "note"].startswith("Roth contributions come out first")
+        assert roth.loc["Roth earnings", "tier"] == tier, qualified
+        assert roth.loc["Roth earnings", "note"].startswith(why), roth.loc["Roth earnings", "note"]
 
 
 def test_liquidity_sorted_cheapest_first_and_cumulative():
@@ -262,7 +282,7 @@ def test_liquidity_is_the_inverse_of_shelter_priority():
     even though it's the most valuable to shelter — liquidity inverts asset location."""
     pos, acct = _fixture()
     lad = build_liquidity_ladder(pos, acct, SYNTHETIC_TAX_PROFILE).set_index("symbol")
-    assert lad.loc[_ROTH_EARN_LOCKED, "tier"] == 3 and lad.loc["TDX", "tier"] == 3
+    assert lad.loc[_ROTH_EARN, "tier"] == 3 and lad.loc["TDX", "tier"] == 3
     assert lad.loc["LOSS", "tier"] == 1
     # a taxable loss converts to cash more cheaply than a sheltered dollar
     assert lad.loc["LOSS", "cost_to_cash"] < lad.loc["TDX", "cost_to_cash"]
@@ -360,10 +380,10 @@ def test_liquidity_page_renders_live(monkeypatch):
     assert set(t["Tier"]) <= set(tier_labels(_live).values())
     # Roth is two synthetic tranche rows: basis (free) in Tier 1, earnings (locked) in Tier 3.
     _syms = set(t["Symbol"])
-    assert "Roth IRA — contribution basis (free)" in _syms, "Roth basis tranche missing"
-    assert "Roth IRA — earnings (locked until 59½)" in _syms, "Roth earnings tranche missing"
-    _free = t[t["Symbol"] == "Roth IRA — contribution basis (free)"].iloc[0]
-    _earn = t[t["Symbol"] == "Roth IRA — earnings (locked until 59½)"].iloc[0]
+    assert _ROTH_FREE in _syms, "Roth basis tranche missing"
+    assert _ROTH_EARN in _syms, "Roth earnings tranche missing"
+    _free = t[t["Symbol"] == _ROTH_FREE].iloc[0]
+    _earn = t[t["Symbol"] == _ROTH_EARN].iloc[0]
     assert "Tier 1" in _free["Tier"] and float(_free["Cost to cash ($)"]) == 0.0, "basis tranche must be Tier-1, free"
     assert float(_free["Value ($)"]) == pytest.approx(20_000.0, abs=1.0), "basis tranche == entered basis"
     assert "locked" in _earn["Tier"] and float(_earn["Cost to cash ($)"]) > 0, "earnings tranche must be locked"
