@@ -815,13 +815,6 @@ def source_lines(bt: Backtest, spec: dict) -> "list[str]":
     return out
 
 
-def year_span(year: int, bt: Backtest) -> str:
-    """The months the backtest holds in ``year``: 'March to December', or 'March'."""
-    months = [pd.Period(m, "M").strftime("%B") for m in bt.returns.index
-              if m.startswith(f"{year}-")]
-    return months[0] if len(months) == 1 else f"{months[0]} to {months[-1]}"
-
-
 def year_label(year: int, bt: Backtest) -> str:
     """'2008', or for a year the backtest holds fewer than twelve months of, the months
     it holds, as Performance's Calendar Years table names them: '2006 (from March)' when
@@ -1083,7 +1076,7 @@ def calendar_read(bt: Backtest) -> str:
         out.append(f"The policy's best of those years was {best}, at "
                    f"{_ret(st.calendar_years[best], signed=True)}, and its worst {worst}, at "
                    f"{_ret(st.calendar_years[worst], signed=True)}.")
-    partial = [f"{y} ({year_span(y, bt)})" for y in st.partial_years]
+    partial = [year_label(y, bt) for y in st.partial_years]
     if partial:
         out.append(f"{and_list(partial)} "
                    f"{'is a partial year' if len(partial) == 1 else 'are partial years'}, "

@@ -610,6 +610,20 @@ def test_the_calendar_table_is_full_height_with_both_differences(page):
     assert width == round(9 * max(map(len, labels))) + 32
 
 
+def test_the_calendar_sentence_names_each_partial_year_as_the_table_does(page):
+    """The sentence under the table named a partial year by the months held, "2006 (March
+    to December)", where the table reads "2006 (from March)" (December 2026)."""
+    from src.prose_helpers import and_list
+    partial = [y for y in _table(page.at, "Year").index if " (" in y]
+    assert partial, "premise: a partial year"
+    said = [str(n.value) for n in _elements(page.at)
+            if n.type == "markdown" and "not counted here" in str(n.value)]
+    assert len(said) == 1, said
+    assert said[0].endswith(
+        f" {and_list(partial)} {'is a partial year' if len(partial) == 1 else 'are partial years'}"
+        ", not counted here."), (partial, said[0])
+
+
 # ── Weights, rebalances and the sleeves ──────────────────────────────────────
 
 def test_the_weights_chart_stacks_the_sleeves_in_the_policy_s_order_by_family(page):
