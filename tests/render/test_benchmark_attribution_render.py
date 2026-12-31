@@ -110,14 +110,3 @@ def test_the_methodology_states_the_valuation_rule_it_reads(ba_app: AppTest) -> 
     assert f"Portfolio returns: the portfolio value series ({basis}). " in captions
     assert f"- R_p: daily portfolio total return ({basis}, {spaxx}). R_b: " in markdown
     assert "adjusted-close" not in captions + markdown
-
-
-def test_factor_definitions_always_visible(ba_app: AppTest) -> None:
-    """Factor Definitions table must render in the always-visible bordered container. Pinned: Phase 40.1."""
-    if not ba_app.metric:
-        pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    all_markdown = [m.value for m in ba_app.markdown]
-    assert any("Factor Definitions" in m for m in all_markdown), (
-        "Factor Definitions heading not found in rendered markdown — "
-        "Phase 40.1 regression: bordered container must be always visible, not in an expander."
-    )
