@@ -8,6 +8,8 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import tables
+
 
 @pytest.fixture(scope="module")
 def tax_lots_app() -> AppTest:
@@ -32,17 +34,10 @@ def test_tax_lots_runs_without_exception(tax_lots_app: AppTest) -> None:
     )
 
 
-def test_subtitle_present(tax_lots_app: AppTest) -> None:
-    """One-line subtitle must appear directly under the H1.
-    Pinned: Phase 49 Item A1."""
-    all_captions = " ".join(
-        c.value for c in tax_lots_app.caption
-        if hasattr(c, "value") and c.value
-    )
-    assert "Per-lot cost basis and unrealized gains" in all_captions, (
-        "Subtitle not found — Phase 49 Item A1 regression: "
-        "'Per-lot cost basis and unrealized gains' must appear as a caption under the title."
-    )
+def test_the_page_says_what_it_is_under_its_name(tax_lots_app: AppTest) -> None:
+    """One line directly under the title. Pinned: Phase 49 Item A1, as a caption."""
+    lede = next(m.value for m in tax_lots_app.markdown if 'class="fs-lede"' in m.value)
+    assert "What each lot cost, what it is worth" in lede, lede
 
 
 def test_how_to_read_expander_present(tax_lots_app: AppTest) -> None:
@@ -164,9 +159,14 @@ def test_the_estimate_is_priced_at_the_federal_profiles_rates(monkeypatch) -> No
     assert calls == [{"st_tax_rate": want["st_rate"], "lt_tax_rate": want["lt_rate"]}]
 
 
-def _gain_tables(app: AppTest) -> list:
-    """The page's tables that carry an unrealized gain and its percentage."""
-    return [d for d in app.dataframe if "Unrealized G/L %" in d.value.columns]
+def _lot_detail(app: AppTest):
+    """The scrolling table of every lot."""
+    return next(d for d in app.dataframe if "Unrealized G/L %" in d.value.columns)
+
+
+def _number(printed: str) -> float:
+    """An amount in dollars or a percentage, as it is printed, as a number."""
+    return float(printed.replace("$", "").replace(",", "").rstrip("%"))
 
 
 def test_unrealized_gain_percentages_are_percentages(tax_lots_app: AppTest) -> None:
@@ -174,13 +174,14 @@ def test_unrealized_gain_percentages_are_percentages(tax_lots_app: AppTest) -> N
     0.3%, beside a tile that said +21.5% (December 2026)."""
     if not _has_lot_data(tax_lots_app):
         pytest.skip("no lots in this book")
-    tables = _gain_tables(tax_lots_app)
-    assert len(tables) == 2, "Lot Detail and Sleeve Summary"
-    for t in tables:
-        df = t.value
-        shown = df["Unrealized G/L %"].astype(float)
-        want = df["Unrealized G/L"].astype(float) / df["Cost Basis"].astype(float) * 100
-        assert (shown - want).abs().max() < 1e-6, df[["Unrealized G/L", "Cost Basis", "Unrealized G/L %"]]
+    df = _lot_detail(tax_lots_app).value
+    shown = df["Unrealized G/L %"].astype(float)
+    want = df["Unrealized G/L"].astype(float) / df["Cost Basis"].astype(float) * 100
+    assert (shown - want).abs().max() < 1e-6, df[["Unrealized G/L", "Cost Basis", "Unrealized G/L %"]]
+    for sleeve, row in tables(tax_lots_app)["taxlots-sleeves"].iterrows():
+        gain, cost = _number(row["Unrealized G/L"]), _number(row["Cost Basis"])
+        # Each is printed to the cent, so the ratio of the two is that close and no closer.
+        assert abs(_number(row["On cost"]) - gain / cost * 100) <= 0.05 + 1 / cost, sleeve
 
 
 def test_dollar_columns_put_the_minus_sign_first(tax_lots_app: AppTest) -> None:
@@ -189,7 +190,8 @@ def test_dollar_columns_put_the_minus_sign_first(tax_lots_app: AppTest) -> None:
         pytest.skip("no lots in this book")
     import json
 
-    for t in _gain_tables(tax_lots_app):
-        config = json.loads(t.proto.columns)
-        for name in ("Cost Basis", "Market Value", "Unrealized G/L"):
-            assert config[name]["type_config"]["format"] == "dollar", (name, config[name])
+    config = json.loads(_lot_detail(tax_lots_app).proto.columns)
+    for name in ("Cost Basis", "Market Value", "Unrealized G/L"):
+        assert config[name]["type_config"]["format"] == "dollar", (name, config[name])
+    cells = tables(tax_lots_app)["taxlots-sleeves"].to_numpy().ravel()
+    assert not [cell for cell in cells if "$-" in str(cell) or "$+" in str(cell)]

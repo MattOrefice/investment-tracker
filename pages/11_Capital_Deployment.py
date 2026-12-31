@@ -7,6 +7,7 @@ import logging
 
 import pandas as pd
 from src.asof import as_of_banner, format_long_date, today_et
+from src.charts import DRIFT_KEY, drift_bars
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
 from src.holdings import (get_holdings_on_date, get_portfolio_account, get_portfolio_account_id,
@@ -14,7 +15,7 @@ from src.holdings import (get_holdings_on_date, get_portfolio_account, get_portf
 from src.coverage import (unresolved_marker, empty_book_note, empty_book_state, EMPTY_UNPRICED,
                           cash_at_nav, unresolved_in_weights)
 from src.prices import get_prices
-from src.prose_helpers import escape_md
+from src.prose_helpers import dollars, escape_md, signed
 from src.rebalance import (
     compute_drift,
     interpret_rebalance_status,
@@ -26,12 +27,12 @@ from src.rebalance import (
     SUM_INVARIANT_TOLERANCE,
 )
 from src.trade_writer import build_thesis_lookup, write_trades_batch
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            require_portfolio_account, wide_page)
+from src.ui_helpers import (ask, demo_portfolio_phrase, figures_table, key_figures, page_head,
+                            page_notes, panel_asks, panel_head, panels, render_footer,
+                            render_page_header, require_portfolio_account, show_chart,
+                            show_legend)
 render_page_header()
-wide_page()
 require_portfolio_account("Capital Deployment")
-
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -134,39 +135,37 @@ def _load_data(as_of: str) -> dict:
 
 # ── Page ─────────────────────────────────────────────────────────────────────
 
-if IS_DEMO:
-    st.info(get_demo_banner_text())
-
-st.title("Capital Deployment")
-st.caption(
-    "How to split new cash across the sleeves so the book moves toward its SAA targets, and "
-    "which sleeves have drifted outside their bands. Trades are placed at the broker."
-)
-st.caption(
+# The drift below is priced like every other page's figures, so it names the same price
+# date. A slot, filled once the coverage record is known (as on the SAA page).
+_asof_slot = page_head(
+    "Capital Deployment",
+    "How to split new cash so the book moves toward its SAA targets, and which sleeves have "
+    "drifted outside their bands.")
+_asof_slot.caption(as_of_banner())
+_figures = st.container()
+_how = page_notes(
+    "deployment",
+    *([get_demo_banner_text()] if IS_DEMO else []),
     # Scope, not existence (#268): this renders before the data load, so it cannot
     # know whether figures follow. "Are the X book" read as a promise that the
     # empty-book states below then withdrew.
-    f"Allocation and drift figures on this page, when shown, are for the "
-    f"{demo_portfolio_phrase()}."
-    if IS_DEMO else
-    f"Allocation and drift figures on this page, when shown, are for the "
-    f"**{get_portfolio_account()['display_name']}** self-directed taxable book. The "
-    "account each deployment is *logged to* is chosen in the Deploy section below and "
-    "may differ."
-)
-# The drift below is priced like every other page's figures, so it names the same
-# price date. A slot, filled once the coverage record is known (as on the SAA page).
-_asof_slot = st.empty()
-_asof_slot.caption(as_of_banner())
+    (f"Allocation and drift figures on this page, when shown, are for the "
+     f"{demo_portfolio_phrase()}."
+     if IS_DEMO else
+     f"Allocation and drift figures on this page, when shown, are for the "
+     f"**{get_portfolio_account()['display_name']}** self-directed taxable book. The "
+     "account each deployment is *logged to* is chosen in the Deploy section below and "
+     "may differ.")
+    + " Trades are placed at the broker.")
 
-with st.expander("How to read this page", expanded=False):
+with _how.expander("How to read this page", expanded=False):
     st.markdown(
         "- **Deploy New Cash**: enter a contribution and see how to split it across "
         "sleeves: close drift first, then distribute the remainder by SAA target weight. "
         "The Suggested \\$ column is editable, so amounts can match actual broker fills; "
-        "the share counts follow it.\n"
+        "the share counts and the weights beside it follow.\n"
         "- **Rebalancing Check**: detects when any sleeve has drifted outside its "
-        "tolerance band (the Methodology below lists each sleeve's) and suggests the "
+        "tolerance band (the Methodology lists each sleeve's) and suggests the "
         "buys that would correct it. The table is read-only; trades are placed at the "
         "broker.\n"
         "- **Rationale tags**: 'close drift' means the sleeve is below target and the "
@@ -221,6 +220,9 @@ invested_value   = data["invested_value"]
 spaxx_value      = data["spaxx_value"]
 prices           = data["prices"]
 pos_theses       = data["pos_theses"]
+# The sleeves with a target, the largest first
+_by_target       = sorted((s for s, w in saa_targets.items() if w > 0),
+                          key=lambda s: -saa_targets[s])
 
 # Ticker → thesis_id (for writing) and ticker → (pos_title, inv_title) (for display)
 _thesis_id_lookup: dict[str, int | None] = build_thesis_lookup(pos_theses)
@@ -309,319 +311,268 @@ def _execute_confirm_dialog(
 # SECTION 1 — Deploy New Cash
 # ══════════════════════════════════════════════════════════════════════════════
 
-# From 2,200px Deploy New Cash, the suggested shares and the Rebalancing Check sit two
-# to a row, each ending in its divider (app.py's stylesheet). With an amount entered
-# the shares sit beside the amounts and the check takes both columns; with none, the
-# check sits beside the cash. Below 2,200px they stack in the page's order.
-_grid = st.container(key="endow-grid-deployment")
-with _grid.container(key="endow-panel-deployment-cash"):
-    st.subheader("Deploy New Cash")
-    st.caption(
-        "The split closes any drift below target first, then spreads the rest by target weight."
-        + (" The amount below is an example; any amount works." if IS_DEMO else "")
+_deploy_head = panel_head("Deploy New Cash")
+if msg := st.session_state.pop("exec_success", None):
+    st.success(msg)
+if msg := st.session_state.pop("exec_error", None):
+    st.error(msg)
+
+_asks = panel_asks(_deploy_head, "deployment")
+contrib_cash = ask(
+    _asks, "New cash to deploy ($)",
+    help="New money being added to the portfolio. Does not include existing SPAXX balance."
+         + (" The amount here is an example; any amount works." if IS_DEMO else "")
+).number_input(
+    "New cash to deploy ($)",
+    min_value=0.0,
+    # The demo opens on an example, so a visitor sees the split and not an empty form.
+    value=100.0 if IS_DEMO else 0.0,
+    step=100.0,
+    key="contrib_cash",
+    label_visibility="collapsed",
+)
+
+# Which account these deployment trades are logged to. write_trades_batch no
+# longer guesses — the account is chosen here (visibly), defaulting to the book
+# that currently holds the trades so the common taxable-rebalance flow is one
+# click, but shown and changeable so a deployment is never silently mis-filed.
+# Labelled by display_name, as every other page labels an account (the demo's
+# reads "Paper-trade portfolio"); trades are written by account_id, never by label.
+with get_connection() as _conn:
+    _dep_accounts = [dict(r) for r in _conn.execute(
+        "SELECT account_id, COALESCE(display_name, name) AS name FROM accounts "
+        "WHERE is_active=1 ORDER BY name"
+    ).fetchall()]
+    _trades_acct_row = _conn.execute(
+        "SELECT account_id FROM trades GROUP BY account_id ORDER BY COUNT(*) DESC LIMIT 1"
+    ).fetchone()
+_default_acct_id = _trades_acct_row["account_id"] if _trades_acct_row else (
+    _dep_accounts[0]["account_id"] if _dep_accounts else None
+)
+_default_idx = next(
+    (i for i, a in enumerate(_dep_accounts) if a["account_id"] == _default_acct_id), 0
+)
+_dep_acct_name = ask(
+    _asks, "Deploy into account",
+    help="The account these trades are logged to. Defaults to the book that holds your existing "
+         "trades; change it to deploy into a different account."
+).selectbox(
+    "Deploy into account",
+    [a["name"] for a in _dep_accounts],
+    index=_default_idx,
+    key="deploy_account",
+    label_visibility="collapsed",
+) if _dep_accounts else None
+_dep_acct = next((a for a in _dep_accounts if a["name"] == _dep_acct_name), None)
+
+# A sleeve carrying an SAA target but no priced-held ticker in the self-directed
+# book would have its cash allocation skipped by suggest_contributions, and the
+# function's Suggested-$ invariant would fire. Detect that HERE, before
+# calling it, and name what to buy — the invariant stays armed exactly
+# as-is; we simply stop handing it an impossible input. Mirrors the sleeve_df.empty
+# guard above. Sleeve names and carrier tickers are both derived from the DB, so
+# neither can go stale. What the warning says reads the coverage record (#662): a
+# held holding with no price is named as unpriced, never as "no holdings yet".
+_unfunded = unfunded_target_sleeves(saa_targets, ticker_to_sleeve, prices)
+
+st.caption("The split closes any drift below target first, then spreads the rest by target weight.")
+if contrib_cash > 0 and not _unfunded and not _gap_note:
+    orig_suggestions = suggest_contributions(
+        portfolio_value=invested_value,
+        cash_to_deploy=float(contrib_cash),
+        sleeve_weights=sleeve_weights,
+        saa_targets=saa_targets,
+        ticker_to_sleeve=ticker_to_sleeve,
+        prices=prices,
+        coverage=_coverage,
     )
 
-    if msg := st.session_state.pop("exec_success", None):
-        st.success(msg)
-    if msg := st.session_state.pop("exec_error", None):
-        st.error(msg)
-
-    contrib_cash = st.number_input(
-        "New cash to deploy ($)",
-        min_value=0.0,
-        # The demo opens on an example, so a visitor sees the split and not an empty form.
-        value=100.0 if IS_DEMO else 0.0,
-        step=100.0,
-        key="contrib_cash",
-        help="New money being added to the portfolio. Does not include existing SPAXX balance.",
-    )
-
-    # Which account these deployment trades are logged to. write_trades_batch no
-    # longer guesses — the account is chosen here (visibly), defaulting to the book
-    # that currently holds the trades so the common taxable-rebalance flow is one
-    # click, but shown and changeable so a deployment is never silently mis-filed.
-    # Labelled by display_name, as every other page labels an account (the demo's
-    # reads "Paper-trade portfolio"); trades are written by account_id, never by label.
-    with get_connection() as _conn:
-        _dep_accounts = [dict(r) for r in _conn.execute(
-            "SELECT account_id, COALESCE(display_name, name) AS name FROM accounts "
-            "WHERE is_active=1 ORDER BY name"
-        ).fetchall()]
-        _trades_acct_row = _conn.execute(
-            "SELECT account_id FROM trades GROUP BY account_id ORDER BY COUNT(*) DESC LIMIT 1"
-        ).fetchone()
-    _default_acct_id = _trades_acct_row["account_id"] if _trades_acct_row else (
-        _dep_accounts[0]["account_id"] if _dep_accounts else None
-    )
-    _default_idx = next(
-        (i for i, a in enumerate(_dep_accounts) if a["account_id"] == _default_acct_id), 0
-    )
-    _dep_acct_name = st.selectbox(
-        "Deploy into account",
-        [a["name"] for a in _dep_accounts],
-        index=_default_idx,
-        key="deploy_account",
-        help="The account these trades are logged to. Defaults to the book that holds "
-             "your existing trades; change it to deploy into a different account.",
-    ) if _dep_accounts else None
-    _dep_acct = next((a for a in _dep_accounts if a["name"] == _dep_acct_name), None)
-
-    # A sleeve carrying an SAA target but no priced-held ticker in the self-directed
-    # book would have its cash allocation skipped by suggest_contributions, and the
-    # function's Suggested-$ invariant would fire. Detect that HERE, before
-    # calling it, and name what to buy — the invariant stays armed exactly
-    # as-is; we simply stop handing it an impossible input. Mirrors the sleeve_df.empty
-    # guard above. Sleeve names and carrier tickers are both derived from the DB, so
-    # neither can go stale. What the warning says reads the coverage record (#662): a
-    # held holding with no price is named as unpriced, never as "no holdings yet".
-    _unfunded = unfunded_target_sleeves(saa_targets, ticker_to_sleeve, prices)
-
-    if contrib_cash > 0 and not _unfunded and not _gap_note:
-        orig_suggestions = suggest_contributions(
-            portfolio_value=invested_value,
-            cash_to_deploy=float(contrib_cash),
-            sleeve_weights=sleeve_weights,
-            saa_targets=saa_targets,
-            ticker_to_sleeve=ticker_to_sleeve,
-            prices=prices,
-            coverage=_coverage,
+    if orig_suggestions.empty:
+        st.info("No investable sleeves with known prices. Check the securities table.")
+    else:
+        _amounts, _shares_panel, _after = panels(
+            "thirds", "deployment-split", "amounts", "shares", "after")
+        # Editable table: user adjusts Suggested $ per ticker
+        # The amount second: a phone shows two or three columns before it scrolls.
+        editor_cols = ["Ticker", "Suggested $", "Sleeve", "Rationale"]
+        show_legend({"What to buy, by amount: type over any of them": None}, into=_amounts)
+        edited_df = _amounts.data_editor(
+            orig_suggestions[editor_cols],
+            column_config={
+                "Ticker":    st.column_config.TextColumn(disabled=True),
+                "Sleeve":    st.column_config.TextColumn(disabled=True),
+                "Rationale": st.column_config.TextColumn(disabled=True),
+                "Suggested $": st.column_config.NumberColumn(
+                    "Suggested $",
+                    format="dollar",
+                    min_value=0.0,
+                    step=0.01,
+                ),
+            },
+            height="content",
+            width="stretch",
+            hide_index=True,
+            key="contrib_editor",
         )
 
-        if orig_suggestions.empty:
-            st.info("No investable sleeves with known prices. Check the securities table.")
-        else:
-            # Editable table: user adjusts Suggested $ per ticker
-            # The amount second: a phone shows two or three columns before it scrolls.
-            editor_cols = ["Ticker", "Suggested $", "Sleeve", "Rationale"]
-            edited_df = st.data_editor(
-                orig_suggestions[editor_cols],
-                column_config={
-                    "Ticker":    st.column_config.TextColumn(disabled=True),
-                    "Sleeve":    st.column_config.TextColumn(disabled=True),
-                    "Rationale": st.column_config.TextColumn(disabled=True),
-                    "Suggested $": st.column_config.NumberColumn(
-                        "Suggested $",
-                        format="dollar",
-                        min_value=0.0,
-                        step=0.01,
-                    ),
-                },
-                height="content",
-                width="stretch",
-                hide_index=True,
-                key="contrib_editor",
-            )
+        # Recompute shares from edited $ using original prices
+        ticker_prices = dict(zip(orig_suggestions["Ticker"], orig_suggestions["Price"]))
+        edited_df = edited_df.copy()
+        edited_df["Price"] = edited_df["Ticker"].map(ticker_prices)
+        edited_df["Suggested Shares"] = (
+            edited_df["Suggested $"] / edited_df["Price"].replace(0, float("nan"))
+        ).round(4)
 
-            # Recompute shares from edited $ using original prices
-            ticker_prices = dict(zip(orig_suggestions["Ticker"], orig_suggestions["Price"]))
-            edited_df = edited_df.copy()
-            edited_df["Price"] = edited_df["Ticker"].map(ticker_prices)
-            edited_df["Suggested Shares"] = (
-                edited_df["Suggested $"] / edited_df["Price"].replace(0, float("nan"))
-            ).round(4)
+        # ── Reconciliation panel ─────────────────────────────────────────────
+        total_alloc = float(edited_df["Suggested $"].sum())
+        diff = total_alloc - float(contrib_cash)
 
-            # ── Reconciliation panel ─────────────────────────────────────────────
-            total_alloc = float(edited_df["Suggested $"].sum())
-            diff = total_alloc - float(contrib_cash)
+        with _amounts:
+            figures_table(pd.DataFrame({"Amount": {
+                "Total allocated": f"${total_alloc:,.2f}",
+                "Cash to deploy": f"${contrib_cash:,.2f}",
+                "Difference": ("$0.00" if abs(diff) < 0.01 else
+                               f"${diff:,.2f} overallocated" if diff > 0 else
+                               f"${abs(diff):,.2f} unallocated"),
+            }}).rename_axis("Reconciliation"), "deployment-reconciliation",
+                rule_above=("Difference",))
 
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Total allocated",  f"${total_alloc:,.2f}")
-            c2.metric("Cash to deploy",   f"${contrib_cash:,.2f}")
-
-            if abs(diff) < 0.01:
-                c3.metric("Difference", "$0.00")
-            elif diff > 0:
-                c3.metric("Difference", f"${diff:,.2f} overallocated",
-                          delta=f"+${diff:,.2f}", delta_color="inverse")
-            else:
-                c3.metric("Difference", f"${abs(diff):,.2f} unallocated",
-                          delta=f"-${abs(diff):,.2f}", delta_color="off")
-
-            # ── Execute and Log ──────────────────────────────────────────────────
-            if not is_write_enabled():
-                st.info(
-                    "Public demo: Execute and Log is illustrative only; "
-                    "trades are not written to the store."
-                )
-
-            shares_valid = bool((edited_df["Suggested Shares"].fillna(0) > 0).all())
-            btn_disabled = (abs(diff) > SUM_INVARIANT_TOLERANCE) or not shares_valid
-            if btn_disabled:
-                if abs(diff) > SUM_INVARIANT_TOLERANCE:
-                    _btn_help = (
-                        f"{'Overallocated' if diff > 0 else 'Underallocated'} by "
-                        f"${abs(diff):,.2f}: the reconciliation difference exceeds ${SUM_INVARIANT_TOLERANCE:.2f}. "
-                        "Adjust amounts above to match cash to deploy."
-                    )
-                else:
-                    _btn_help = "One or more rows have zero or negative shares."
-            else:
+        # ── Execute and Log ──────────────────────────────────────────────────
+        shares_valid = bool((edited_df["Suggested Shares"].fillna(0) > 0).all())
+        btn_disabled = (abs(diff) > SUM_INVARIANT_TOLERANCE) or not shares_valid
+        if btn_disabled:
+            if abs(diff) > SUM_INVARIANT_TOLERANCE:
                 _btn_help = (
-                    "Writes these trades to the Trade Log dated today. "
-                    "Edit amounts above to match your actual broker fills first."
+                    f"{'Overallocated' if diff > 0 else 'Underallocated'} by "
+                    f"${abs(diff):,.2f}: the reconciliation difference exceeds ${SUM_INVARIANT_TOLERANCE:.2f}. "
+                    "Adjust amounts above to match cash to deploy."
                 )
-
-            st.caption(
-                "Edit the Suggested \\$ column to match actual broker fills before logging: "
-                "the share counts recompute automatically from the edited amounts. "
-                "Trades are dated today."
+            else:
+                _btn_help = "One or more rows have zero or negative shares."
+        else:
+            _btn_help = (
+                "Writes these trades to the Trade Log dated today. "
+                "Edit amounts above to match your actual broker fills first."
             )
 
-            if st.button(
-                "Execute and Log",
-                disabled=btn_disabled,
-                help=_btn_help,
-                type="primary",
-            ):
-                _today = today_et()
-                _trades_for_confirm = []
-                for _, _row in edited_df.iterrows():
-                    _ticker = _row["Ticker"]
-                    _dollars = float(_row["Suggested $"])
-                    _shares  = float(_row["Suggested Shares"]) if float(_row["Suggested Shares"]) > 0 else 0.0
-                    _price   = (_dollars / _shares) if _shares > 0 else 0.0
-                    _trades_for_confirm.append({
-                        "ticker":      _ticker,
-                        "trade_date":  _today.isoformat(),
-                        "action":      "Buy",
-                        "shares":      _shares,
-                        "price":       round(_price, 4),
-                        "total_value": _dollars,
-                        "thesis_id":   _thesis_id_lookup.get(_ticker),
-                        "lot_source":  "Manual",
-                    })
-                if _dep_acct is None:
-                    st.warning("No active account available to log trades into.")
-                else:
-                    _execute_confirm_dialog(
-                        _trades_for_confirm,
-                        float(contrib_cash),
-                        format_long_date(_today),
-                        int(_dep_acct["account_id"]),
-                        _dep_acct["name"],
-                    )
+        _amounts.caption(
+            "Edit the Suggested \\$ column to match actual broker fills before logging: "
+            "the share counts recompute automatically from the edited amounts. "
+            "Trades are dated today."
+            + ("" if is_write_enabled() else " Public demo: Execute and Log is illustrative "
+               "only; trades are not written to the store.")
+        )
 
-            # From 2,200px the shares and the drift preview sit beside the amounts, in a
-            # panel of the grid made here (app.py's stylesheet).
-            with _grid.container(key="endow-panel-deployment-shares"):
-                # ── Updated shares display ───────────────────────────────────────────
-                with st.expander("Suggested Shares (recomputed from edited amounts)", expanded=True):
-                    shares_display = edited_df[["Ticker", "Suggested Shares", "Price", "Suggested $", "Sleeve"]].copy()
-                    st.dataframe(
-                        shares_display,
-                        height="content",
-                        width="stretch",
-                        hide_index=True,
-                        column_config={
-                            "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="dollar"),
-                            "Price":            st.column_config.NumberColumn("Price",            format="dollar"),
-                            "Suggested Shares": st.column_config.NumberColumn("Suggested Shares", format="%.4f"),
-                        },
-                    )
-
-                # ── Post-deployment drift preview ────────────────────────────────────
-                # Open, as the shares are. At 3,408 it fills the room under the shares,
-                # beside the taller amounts (#809); below 2,200px the page is longer by it.
-                with st.expander("Post-deployment drift preview", expanded=True):
-                    # Map edited ticker allocations back to sleeve level
-                    sleeve_alloc_edited: dict[str, float] = {}
-                    for _, row in edited_df.iterrows():
-                        sleeve = ticker_to_sleeve.get(row["Ticker"], "")
-                        sleeve_alloc_edited[sleeve] = sleeve_alloc_edited.get(sleeve, 0.0) + float(row["Suggested $"])
-
-                    new_total = invested_value + total_alloc
-                    proj_rows = []
-                    for sleeve in sorted(saa_targets):
-                        if saa_targets.get(sleeve, 0.0) == 0:
-                            continue
-                        current_mv = invested_value * sleeve_weights.get(sleeve, 0.0)
-                        added = sleeve_alloc_edited.get(sleeve, 0.0)
-                        projected_weight = (current_mv + added) / new_total if new_total > 0 else 0.0
-                        target = saa_targets[sleeve]
-                        proj_rows.append({
-                            "Sleeve":    sleeve,
-                            "Current":   sleeve_weights.get(sleeve, 0.0) * 100,
-                            "Projected": projected_weight * 100,
-                            "Target":    target * 100,
-                            "Change":    (projected_weight - sleeve_weights.get(sleeve, 0.0)) * 100,
-                        })
-                    st.dataframe(
-                        pd.DataFrame(proj_rows),
-                        height="content",
-                        width="stretch",
-                        hide_index=True,
-                        column_config={
-                            "Current":   st.column_config.NumberColumn("Current",   format="%.1f%%"),
-                            "Projected": st.column_config.NumberColumn("Projected", format="%.1f%%"),
-                            "Target":    st.column_config.NumberColumn("Target",    format="%.1f%%"),
-                            "Change":    st.column_config.NumberColumn("Change (pp)", format="%+.1f"),
-                        },
-                    )
-
-                st.caption(
-                    "To overweight a sleeve persistently, revise SAA targets on the SAA page. "
-                    "Per-contribution overrides are appropriate for one-off tactical views; "
-                    "document rationale in the Trade Log."
+        if _amounts.button(
+            "Execute and Log",
+            disabled=btn_disabled,
+            help=_btn_help,
+            type="primary",
+        ):
+            _today = today_et()
+            _trades_for_confirm = []
+            for _, _row in edited_df.iterrows():
+                _ticker = _row["Ticker"]
+                _dollars = float(_row["Suggested $"])
+                _shares  = float(_row["Suggested Shares"]) if float(_row["Suggested Shares"]) > 0 else 0.0
+                _price   = (_dollars / _shares) if _shares > 0 else 0.0
+                _trades_for_confirm.append({
+                    "ticker":      _ticker,
+                    "trade_date":  _today.isoformat(),
+                    "action":      "Buy",
+                    "shares":      _shares,
+                    "price":       round(_price, 4),
+                    "total_value": _dollars,
+                    "thesis_id":   _thesis_id_lookup.get(_ticker),
+                    "lot_source":  "Manual",
+                })
+            if _dep_acct is None:
+                _amounts.warning("No active account available to log trades into.")
+            else:
+                _execute_confirm_dialog(
+                    _trades_for_confirm,
+                    float(contrib_cash),
+                    format_long_date(_today),
+                    int(_dep_acct["account_id"]),
+                    _dep_acct["name"],
                 )
-                st.divider()
-    elif contrib_cash > 0:
-        st.warning(unfunded_warning(_unfunded, ticker_to_sleeve, carrier_by_sleeve, _coverage,
-                                    weights_gap=unresolved_in_weights(_coverage)))
-    else:
-        st.info("Enter a cash amount above to see contribution suggestions.")
 
-    st.divider()
+        with _shares_panel:
+            show_legend({"In shares, at the latest close": None})
+            figures_table(pd.DataFrame({
+                "Shares": edited_df["Suggested Shares"].map(
+                    lambda v: "—" if pd.isna(v) else f"{v:,.4f}").to_numpy(),
+                "Price": edited_df["Price"].map(lambda v: dollars(v, 2)).to_numpy(),
+                "Amount": edited_df["Suggested $"].map(lambda v: dollars(v, 2)).to_numpy(),
+            }, index=pd.Index(edited_df["Ticker"], name="Ticker")), "deployment-shares",
+                strong=("Shares",), widths=(25, 25, 25, 25))
+            st.caption("Recomputed from the amounts as they are edited.")
+
+        with _after:
+            # Map edited ticker allocations back to sleeve level
+            sleeve_alloc_edited: dict[str, float] = {}
+            for _, row in edited_df.iterrows():
+                sleeve = ticker_to_sleeve.get(row["Ticker"], "")
+                sleeve_alloc_edited[sleeve] = sleeve_alloc_edited.get(sleeve, 0.0) + float(row["Suggested $"])
+
+            new_total = invested_value + total_alloc
+            projected = {}
+            for sleeve in _by_target:
+                now = sleeve_weights.get(sleeve, 0.0)
+                after = ((invested_value * now + sleeve_alloc_edited.get(sleeve, 0.0)) / new_total
+                         if new_total > 0 else 0.0)
+                projected[sleeve] = {
+                    "Now": f"{now * 100:.1f}%",
+                    "After": f"{after * 100:.1f}%",
+                    "Target": f"{saa_targets[sleeve] * 100:.1f}%",
+                    "Change, pp": signed((after - now) * 100, 1),
+                }
+            show_legend({"Each sleeve's weight, before and after": None})
+            figures_table(pd.DataFrame(projected).T.rename_axis("Sleeve"), "deployment-after",
+                          strong=("After",))
+            st.caption(
+                "To overweight a sleeve persistently, revise SAA targets on the SAA page. "
+                "Per-contribution overrides are appropriate for one-off tactical views; "
+                "document rationale in the Trade Log."
+            )
+elif contrib_cash > 0:
+    st.warning(unfunded_warning(_unfunded, ticker_to_sleeve, carrier_by_sleeve, _coverage,
+                                weights_gap=unresolved_in_weights(_coverage)))
+else:
+    st.info("Enter a cash amount above to see contribution suggestions.")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # SECTION 2 — Rebalancing Check (band-breach correction)
 # ══════════════════════════════════════════════════════════════════════════════
 
-with _grid.container(key="endow-panel-deployment-check"):
-    st.subheader("Rebalancing Check")
-    st.caption(
-        "Each sleeve's weight against its target and its band. A sleeve outside its band is "
-        "corrected with new cash."
-    )
+drift_df = compute_drift(sleeve_weights, saa_targets, saa_bands)
+# The sleeves held, the largest target first; one held with no target closes the list. A sleeve
+# with a target and nothing in it is the notice above, not a drift.
+_held = [s for s in _by_target if s in drift_df.index]
+_held += [s for s in drift_df.index if s not in _held]
 
-    with st.expander("Why this rebalancer is buy-only (tax-aware)", expanded=False):
-        st.markdown(
-            "In a taxable account, selling an overweight sleeve realizes its gains: a certain "
-            "tax bill now, to correct a drift that may close by itself. So this page suggests "
-            "only buys. New cash and dividends go to the underweight sleeves, which closes an "
-            "overweight over time. Trimming is better done inside an IRA or a 401(k), where a "
-            "sale is not taxed."
-        )
+_verdict, _bands, _bars = panels("thirds", "deployment-check", "verdict", "table", "bars")
+with _bars:
+    show_legend(DRIFT_KEY, into=panel_head("Each Sleeve in Its Band"))
+    show_chart(drift_bars(drift_df.loc[_held]), "deployment-drift")
 
-    drift_df = compute_drift(sleeve_weights, saa_targets, saa_bands)
+# ── Drift table, in the chart's order ─────────────────────────────────────────
+with _bands:
+    panel_head("Weights and Bands")
+    figures_table(pd.DataFrame({
+        sleeve: {
+            "Actual": f"{row['Actual Weight'] * 100:.1f}%",
+            "Target": f"{row['Target Weight'] * 100:.1f}%",
+            "Band": f"±{row['Band'] * 100:g}%",
+            "Drift, pp": signed(row['Drift'] * 100, 1),
+            "Status": ("✓ In band" if row["In Band"] else
+                       "▼ Under" if row["Drift"] < 0 else "▲ Over"),
+        } for sleeve, row in drift_df.loc[_held].iterrows()}).T.rename_axis("Sleeve"),
+        "deployment-bands", strong=("Drift, pp",))
 
-    # ── Drift table ──────────────────────────────────────────────────────────────
-
-    def _status(row: pd.Series) -> str:
-        if row["In Band"]:
-            return "✓ In band"
-        return "▼ Under" if row["Drift"] < 0 else "▲ Over"
-
-    display = drift_df.reset_index().copy()
-    display["Status"]        = drift_df.reset_index().apply(_status, axis=1)
-    display["Band"]          = display["Band"].map("±{:.0%}".format)
-    display["Actual Weight"] = display["Actual Weight"] * 100
-    display["Target Weight"] = display["Target Weight"] * 100
-    display["Drift"]         = display["Drift"] * 100
-    display = display[["Sleeve", "Actual Weight", "Target Weight", "Band", "Drift", "Status"]]
-
-    st.dataframe(
-        display,
-        height="content",
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "Actual Weight": st.column_config.NumberColumn("Actual Weight", format="%.1f%%"),
-            "Target Weight": st.column_config.NumberColumn("Target Weight", format="%.1f%%"),
-            "Drift":         st.column_config.NumberColumn("Drift (pp)",    format="%+.1f"),
-        },
-    )
-
+with _verdict:
+    panel_head("Rebalancing Check")
     n_outside    = int((~drift_df["In Band"]).sum())
     _status_line = interpret_rebalance_status(drift_df)
 
@@ -648,6 +599,7 @@ with _grid.container(key="endow-panel-deployment-check"):
         # Per-sleeve tax-aware corrective action for each out-of-band sleeve.
         for _sleeve, _row in drift_df[~drift_df["In Band"]].iterrows():
             st.caption(f"**{_sleeve}** · {rebalance_action_text(_row)}")
+    st.caption("A sleeve outside its band is corrected with new cash.")
     if _cash_nav:
         st.caption(f"The SPAXX balance, the funding float (${spaxx_value:,.2f}), is {_cash_nav}. "
                    "The sleeve weights and bands exclude cash.")
@@ -689,22 +641,19 @@ with _grid.container(key="endow-panel-deployment-check"):
                 total_suggested = float(buy_df["Suggested $"].sum())
                 leftover        = float(rebal_cash) - total_suggested
 
-                st.dataframe(
-                    buy_df,
-                    height="content",
-                    width="stretch",
-                    hide_index=True,
-                    column_config={
-                        "Price":            st.column_config.NumberColumn("Price",            format="dollar"),
-                        "Suggested $":      st.column_config.NumberColumn("Suggested $",      format="dollar"),
-                        "Suggested Shares": st.column_config.NumberColumn("Suggested Shares", format="%.4f"),
-                    },
-                )
-
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Total suggested", f"${total_suggested:,.2f}")
-                c2.metric("Cash input",       f"${rebal_cash:,.2f}")
-                c3.metric("Undeployed",       f"${leftover:,.2f}")
+                figures_table(
+                    buy_df.assign(**{
+                        "Price": buy_df["Price"].map(lambda v: dollars(v, 2)),
+                        "Suggested $": buy_df["Suggested $"].map(lambda v: dollars(v, 2)),
+                        "Suggested Shares": buy_df["Suggested Shares"].map("{:,.4f}".format),
+                    }).set_index("Ticker"), "deployment-corrective",
+                    left=[c for c in ("Sleeve", "Rationale") if c in buy_df])
+                figures_table(pd.DataFrame({"Amount": {
+                    "Total suggested": f"${total_suggested:,.2f}",
+                    "Cash input": f"${rebal_cash:,.2f}",
+                    "Undeployed": f"${leftover:,.2f}",
+                }}).rename_axis("Corrective buys"), "deployment-corrective-total",
+                    rule_above=("Undeployed",))
 
                 # What suggest_buys reports decides the sentence, never the amount left over:
                 # a caption read off the amount said "all band-breach shortfalls fully filled"
@@ -732,9 +681,17 @@ with _grid.container(key="endow-panel-deployment-check"):
                 )
         else:
             st.info("Enter a cash amount above to see band-breach buy suggestions.")
-    st.divider()
 
-with st.expander("Methodology", expanded=False):
+    with st.expander("Why this rebalancer is buy-only (tax-aware)", expanded=False):
+        st.markdown(
+            "In a taxable account, selling an overweight sleeve realizes its gains: a certain "
+            "tax bill now, to correct a drift that may close by itself. So this page suggests "
+            "only buys. New cash and dividends go to the underweight sleeves, which closes an "
+            "overweight over time. Trimming is better done inside an IRA or a 401(k), where a "
+            "sale is not taxed."
+        )
+
+with _how.expander("Methodology", expanded=False):
     # Bands are RENDERED from asset_classes rather than described in prose. A
     # hand-written rule ("±3% at or above 10%") was false for Real Assets and
     # Income, which sit at 10.2% with a deliberate ±2% band, and any restatement
@@ -747,27 +704,9 @@ with st.expander("Methodology", expanded=False):
         "smaller sleeves prevent small absolute drift from compounding into meaningful "
         "tracking error against the SAA."
     )
-    _band_tbl = pd.DataFrame(
-        [
-            {
-                "Sleeve":         _s,
-                "SAA target":     saa_targets[_s] * 100,
-                "Tolerance band": saa_bands[_s] * 100,
-            }
-            for _s in sorted(saa_targets, key=lambda n: -saa_targets[n])
-            if saa_targets.get(_s, 0.0) > 0 and _s in saa_bands
-        ]
-    )
-    st.dataframe(
-        _band_tbl,
-        hide_index=True,
-        height="content",
-        width="stretch",
-        column_config={
-            "SAA target":     st.column_config.NumberColumn(format="%.2f%%"),
-            "Tolerance band": st.column_config.NumberColumn(format="±%.0f%%"),
-        },
-    )
+    figures_table(pd.DataFrame({
+        _s: {"SAA target": f"{saa_targets[_s]:.2%}", "Tolerance band": f"±{saa_bands[_s] * 100:g}%"}
+        for _s in _by_target if _s in saa_bands}).T.rename_axis("Sleeve"), "deployment-tiers")
     st.markdown(
         "**Contribution priority**: cash first fills each sleeve's shortfall to its SAA "
         "target, in proportion to the shortfalls when the cash does not cover them all. "
@@ -784,5 +723,21 @@ with st.expander("Methodology", expanded=False):
         "manual entries, kept apart there from reinvested dividends and the opening "
         "positions."
     )
+
+# ── The page's figures, from the drift table ─────────────────────────────────
+with _figures:
+    _drift = drift_df.loc[_held]
+    _room = _drift["Band"] - _drift["Drift"].abs()
+    _low, _high, _tight = _drift["Drift"].idxmin(), _drift["Drift"].idxmax(), _room.idxmin()
+    # With part of the book unpriced the weights are not the book's, and nor are these.
+    key_figures("deployment", [
+        ("Sleeves in band", "—" if _gap_note else f"{len(_drift) - n_outside} of {len(_drift)}"),
+        ("Room before the next breach" if not n_outside else "Past its band",
+         "—" if _gap_note else f"{abs(_room[_tight]) * 100:.1f} pp", _tight),
+        ("Furthest below target", "—" if _gap_note else f"{signed(_drift['Drift'][_low] * 100, 1)} pp", _low),
+        ("Furthest above target", "—" if _gap_note else f"{signed(_drift['Drift'][_high] * 100, 1)} pp", _high),
+        ("Invested", f"${invested_value:,.2f}", "Excluding cash"),
+        ("Cash on hand", f"${spaxx_value:,.2f}", "In SPAXX"),
+    ])
 
 render_footer()

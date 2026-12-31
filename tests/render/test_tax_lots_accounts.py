@@ -18,6 +18,8 @@ import sqlite3
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import heading, rendered, tables
+
 SECOND = "Second Taxable"      # a taxable account WITH ledger trades
 TOD = "Individual Taxable (TOD)"
 IRA = "Traditional IRA"
@@ -146,9 +148,10 @@ def test_the_page_shows_taxable_accounts_and_discloses_the_one_without_lots(pyte
     assert TOD in scope and IRA not in scope, scope
 
     # Harvest covers every account shown: the second account's 8 VEA at $100 are a loss.
-    cands = next((d.value for d in at.dataframe if "Est. Tax Benefit" in d.value.columns), None)
-    assert cands is not None, "no harvest candidate table rendered"
-    assert SECOND in set(cands["Account"]), cands
+    assert "taxlots-harvest-0" in tables(at), "no harvest candidate rendered"
+    cards = [heading(e) for e, inside in rendered(at)
+             if "fs-panel-taxlots-summary-harvest" in inside and e.type == "markdown" and heading(e)]
+    assert any("VEA" in card for card in cards), cards
 
 
 def _account_1_sells_everything(book) -> None:
