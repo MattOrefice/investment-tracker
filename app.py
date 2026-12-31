@@ -15,9 +15,13 @@ st.set_page_config(
 from src.asof import as_of_banner, format_long_date
 from src.config import IS_DEMO
 from src.db import initialize_db
+from src.prose_helpers import signed
 from src.ui_helpers import (
-    mark_routed, render_footer, render_sidebar_footer, set_home_page, show_page_failure,
+    figures_table, mark_routed, page_head, panel_head, panels, render_footer,
+    render_sidebar_footer, show_chart, show_legend, show_page_failure,
 )
+
+_ASSETS = pathlib.Path(__file__).parent / "assets"
 
 # Defined for BOTH branches: the render guard below reads it, and relying on `not
 # IS_DEMO` short-circuiting before an undefined name is a NameError waiting for anyone
@@ -58,145 +62,10 @@ else:
 
 
 def _inject_global_styles():
-    """Inject one site-wide stylesheet, ONCE, at the router (runs before every page via
-    app.py's top-to-bottom rerun).
-
-    The first block is the page frame. Every page drew its own by putting its content in
-    the middle of three columns, inside Streamlit's wide padding: on a laptop the header
-    and the demo banner ran 110px past the content on each side, and the content had a
-    little over half the window. One centered column holds all three now, and running text
-    stops at a readable measure inside it while charts and tables take the whole width.
-
-    The second block is the phone. Selectors are STABLE (data-testid attributes,
-    .block-container, and the landing .endow-* classes) — never st-emotion-cache-*
-    hashes, which change every Streamlit release.
-    """
-    st.markdown(
-        """
-        <style>
-        /* 68rem on a laptop. A big monitor gives it 92% of the main area, up to 132rem:
-           at 100rem a 3,408px window left 40% of the page empty */
-        [data-testid="stMain"] .block-container {
-            max-width: min(132rem, max(68rem, 92%));
-            margin: 0 auto;
-            padding: 3.75rem 2.5rem 4rem;
-        }
-        /* a page of wide tables asks for more (ui_helpers.wide_page) */
-        [data-testid="stMain"] .block-container:has(.st-key-endow-wide-page) {
-            max-width: min(132rem, max(90rem, 92%));
-        }
-        /* and the type grows with it, about 16px at 2,200px to 22px at 3,408px and 24px
-           from about 3,830px. The open sidebar grows by the same factor, or "Policy
-           Backtest (hypothetical)" is cut off */
-        @media (min-width: 2200px) {
-            html { font-size: clamp(16px, 5.9px + 0.472vw, 24px) !important; }
-            [data-testid="stSidebar"][aria-expanded="true"] { min-width: 18.75rem; }
-        }
-        /* Sections two to a row. A page puts each section that sits beside another in a
-           panel of its own (endow-panel-*), and the panels of a row in a grid (endow-grid-*).
-           The odd panel out, a grid's only one or its last of three or five, takes both
-           columns, so no row is left half empty. The two panels of a row are as tall as
-           each other and end in a divider at the same height, and a panel with both
-           columns keeps its text to a readable line. Expanders in a list sit two to a row
-           (endow-list-*), each as tall as itself, and long text runs in two columns
-           (endow-columns-*) */
-        @media (min-width: 2200px) {
-            [class*="st-key-endow-grid-"] {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                column-gap: 3.5rem;
-                align-items: stretch;
-            }
-            [class*="st-key-endow-grid-"] > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-            [class*="st-key-endow-panel-"] > :last-child:has(hr) { margin-top: auto; }
-            [class*="st-key-endow-grid-"] > :last-child:nth-child(odd) :is([data-testid="stMarkdown"], [data-testid="stCaptionContainer"]) p {
-                max-width: 62rem;
-            }
-            [class*="st-key-endow-list-"] {
-                display: grid;
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-                column-gap: 3.5rem;
-                align-items: start;
-            }
-            [class*="st-key-endow-columns-"] {
-                display: block;
-                columns: 2;
-                column-gap: 3.5rem;
-            }
-            [class*="st-key-endow-columns-"] > * + * { margin-top: 1rem; }
-            /* Policy Backtest's history two by two: growth beside the rolling returns, the
-               drawdowns beside the calendar years. The page writes growth, drawdowns,
-               rolling returns, calendar years, the order they keep below 2,200px */
-            .st-key-endow-grid-backtest-history > :has(> .st-key-endow-panel-backtest-drawdowns),
-            .st-key-endow-grid-backtest-history > :has(> .st-key-endow-panel-backtest-calendar) {
-                order: 1;
-            }
-        }
-        /* neither that mark nor a stylesheet's own element takes a line */
-        [data-testid="stLayoutWrapper"]:has(> .st-key-endow-wide-page),
-        [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style:only-child) {
-            display: none;
-        }
-        [data-testid="stMain"] [data-testid="stMarkdownContainer"] > :is(p, ul, ol) {
-            max-width: 100ch;
-        }
-        [data-testid="stMain"] [data-testid="stAlert"] [data-testid="stMarkdownContainer"] > * {
-            max-width: none;
-        }
-        [data-testid="stMain"] h1 { font-size: 2.25rem; }
-        [data-testid="stMain"] hr { margin: 1.25rem 0; }
-        /* captions carry much of what these pages say. Streamlit prints them at 60%, a
-           contrast of 3.7 to 1 on white where small text needs 4.5; this is 6.7 */
-        [data-testid="stCaptionContainer"] { opacity: 0.8; }
-        /* a caption under a figure belongs to it */
-        [data-testid="stElementContainer"]:has([data-testid="stMetric"])
-            + [data-testid="stElementContainer"]:has([data-testid="stCaptionContainer"]) {
-            margin-top: -0.75rem;
-        }
-
-        @media (max-width: 640px) {
-            /* viewport breathing room — wide-layout padding eats a 390px screen */
-            .block-container {
-                padding-left: 1rem !important;
-                padding-right: 1rem !important;
-                padding-top: 3.5rem !important;
-            }
-            /* type scale — st.title h1 ~2.75rem is huge on a phone */
-            h1 { font-size: 1.65rem !important; }
-            h2 { font-size: 1.35rem !important; }
-            h3 { font-size: 1.15rem !important; }
-            h4 { font-size: 1.02rem !important; }
-            /* a row of figures: two to a line, where each took a line of its own */
-            [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]):not(:has([data-testid="stPlotlyChart"], [data-testid="stDataFrame"])) > [data-testid="stColumn"] {
-                min-width: calc(50% - 0.5rem) !important;
-                flex: 1 1 calc(50% - 0.5rem) !important;
-            }
-            /* a table's toolbar shows on hover; a touch screen shows it always, on top of
-               the text above the table */
-            [data-testid="stElementToolbar"] { display: none !important; }
-            [data-testid="stMetricValue"] { font-size: 1.4rem !important; }
-            [data-testid="stMetricLabel"] { font-size: 0.8rem !important; }
-            /* a long label takes a second line, where it was cut off */
-            [data-testid="stMetricLabel"] :is(div, p) {
-                white-space: normal !important;
-                overflow: visible !important;
-            }
-            /* and so does a sector's name, the figure in Macro's best and worst sector */
-            .st-key-endow-sector-extremes [data-testid="stMetricValue"] :is(div, p) {
-                white-space: normal !important;
-                overflow: visible !important;
-            }
-            /* dataframes: slightly denser so more columns fit before scroll */
-            [data-testid="stDataFrame"] { font-size: 0.85rem; }
-            /* Plotly modebar: hover-only on desktop, but persistently visible on
-               touch viewports — hide on mobile (charts remain fully rendered;
-               zoom/pan chrome is unusable on a phone anyway) */
-            .modebar, .modebar-container { display: none !important; }
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
+    """Put the site's one stylesheet, assets/site.css, on the page: once, at the router, whose
+    script runs before every page's."""
+    st.markdown(f"<style>{(_ASSETS / 'site.css').read_text(encoding='utf-8')}</style>",
+                unsafe_allow_html=True)
 
 
 def _sleeve_phrase() -> str:
@@ -276,224 +145,104 @@ def _headline(today: str):
     return since_inception(today)
 
 
-def _render_headline(tiles) -> None:
-    """Fill the four tiles, or clear them when the figures cannot be computed: the landing
-    page is the way in, and shows whatever happens to a price feed."""
+def _figures(slot, figures: "list[tuple[str, str]]") -> None:
+    """The key figures, each over its label, in one row."""
+    with slot.container():
+        for column, (label, value) in zip(st.columns(len(figures)), figures):
+            column.metric(label, value)
+
+
+def _render_headline(figures, note, growth, policy) -> None:
+    """Fill the figures, the chart and the policy, or clear them when they cannot be
+    computed: the landing page is the way in, and shows whatever happens to a price feed."""
     from src.asof import today_et
+    from src.charts import growth_chart, growth_key
+    from src.simulated_history import POLICY_SET, years_or_reason
     try:
         h = _headline(today_et().isoformat())
     except Exception:
         logging.exception("the landing page's headline figures failed")
         h = None
     if h is None:
-        tiles.empty()
+        for slot in (figures, note, growth, policy):
+            slot.empty()
         return
 
     annual = h.joins is not None
     first = date.fromisoformat(h.since)
+    a_year = ", a year" if annual else ""
 
     def bps(v: float) -> str:
         return f"{round(v * 10_000) + 0:+,d} bps"
 
-    # Each label fits its column on a laptop, where a longer one was cut off.
-    a_year = ", a year" if annual else ""
-    with tiles.container():
-        columns = st.columns(4)
-        columns[0].metric(f"Annualized since {first.strftime('%B %Y')}" if annual else
-                          f"Return since {format_long_date(first)}",
-                          f"{h.total_return * 100:+.1f}%")
-        columns[1].metric(f"vs. blended benchmark{a_year}", bps(h.vs_blended))
-        columns[2].metric(f"vs. S&P 500{a_year}", bps(h.vs_sp500))
-        columns[3].metric("Sleeves within band", f"{h.in_band} of {h.sleeves}")
-        if annual:
-            from src.simulated_history import POLICY_SET
-            st.caption(
-                f"The return of today's policy, simulated to {format_long_date(h.joins)}, and of "
-                "the paper-trade portfolio after it: time-weighted, through "
-                f"{format_long_date(h.through)}. The policy "
-                f"took its present form in {POLICY_SET.strftime('%B %Y')}, so returns before "
-                "that have the benefit of hindsight. Performance shows how each figure is built.")
-        else:
-            st.caption(("A simulated paper-trade portfolio" if IS_DEMO else
-                        "The self-directed book")
-                       + f", time-weighted, through {format_long_date(h.through)}. Performance "
-                       "shows how each figure is built.")
+    _figures(figures, [
+        (f"Annualized since {first.strftime('%B %Y')}" if annual else
+         f"Return since {format_long_date(first)}", f"{signed(h.total_return * 100, 1)}%"),
+        (f"vs. blended benchmark{a_year}", bps(h.vs_blended)),
+        (f"vs. S&P 500{a_year}", bps(h.vs_sp500)),
+        (f"{h.through[:4]} to date", f"{signed(h.ytd * 100, 1)}%"),
+        ("Maximum drawdown", f"{h.drawdown * 100:.1f}%"),
+        ("Sleeves within band", f"{h.in_band} of {h.sleeves}"),
+    ])
+    if annual:
+        note.caption(
+            f"The return of today's policy, simulated to {format_long_date(h.joins)}, and of "
+            "the paper-trade portfolio after it: time-weighted, through "
+            f"{format_long_date(h.through)}. The policy "
+            f"took its present form in {POLICY_SET.strftime('%B %Y')}, so returns before "
+            "that have the benefit of hindsight. Performance shows how each figure is built.")
+    else:
+        note.caption(("A simulated paper-trade portfolio" if IS_DEMO else "The self-directed book")
+                     + f", time-weighted, through {format_long_date(h.through)}. Performance "
+                     "shows how each figure is built.")
+    with growth.container():
+        since = first.strftime("%B %Y") if annual else format_long_date(first)
+        show_legend(growth_key(h.growth), into=panel_head(f"Cumulative Return Since {since}"))
+        show_chart(growth_chart(h.growth, years_or_reason(h.joins or h.since)[0], POLICY_SET),
+                   "home-growth")
+    with policy.container():
+        panel_head("Policy and Positions")
+        figures_table(h.policy.apply(lambda c: c.map(
+            (lambda v: f"{signed(v * 10_000)} bps") if c.name == "Drift" else
+            (lambda v: f"{v * 100:.1f}%"))).rename_axis("Sleeve"), "home-policy")
 
 
 def _landing_page_render():
-    st.markdown(
-        """
-        <style>
-        @import url('https://fonts.googleapis.com/css2?family=EB+Garamond:wght@400;600&display=swap');
+    status = page_head(
+        "Investment Analytics Tracker",
+        "Multi-asset portfolio analytics: performance attribution, factor regression, and macro "
+        "regime monitoring. Built by Matt Orefice, CFA.")
+    status.caption(as_of_banner())
 
-        .endow-title {
-            font-family: 'EB Garamond', Georgia, 'Times New Roman', serif !important;
-            font-weight: 600;
-            font-size: 2.75rem !important;
-            color: #1e3a5f !important;
-            margin-bottom: 0.5rem;
-            line-height: 1.15;
-        }
-        .endow-tagline {
-            font-weight: 600;
-            color: #1f2937;
-            margin-bottom: 0.75rem;
-        }
-        .endow-byline {
-            color: #1e3a5f;
-            font-weight: 600;
-        }
-        .endow-recency {
-            color: #6b7280;
-            font-size: 0.875rem;
-        }
-        .endow-intro {
-            color: #1f2937;
-            line-height: 1.7;
-        }
-        .endow-section {
-            font-family: 'EB Garamond', Georgia, 'Times New Roman', serif !important;
-            font-weight: 600;
-            font-size: 1.5rem !important;
-            color: #1e3a5f !important;
-            padding: 0.5rem 0 0;
-        }
+    # The slots, in reading order. The figures are filled last, so the pages' list is up
+    # while a freshly started server prices the book.
+    strip = st.container(key="fs-figures-home")
+    figures, note = strip.empty(), st.empty()
+    _figures(figures, [(label, "…") for label in (
+        "Annualized" if IS_DEMO else "Return since inception", "vs. blended benchmark",
+        "vs. S&P 500", "This year to date", "Maximum drawdown", "Sleeves within band")])
+    note.caption("Pricing the portfolio.")
+    growth, policy = (panel.empty() for panel in panels("lead", "home", "growth", "policy"))
 
-        /* A card is a link: its name is the anchor, stretched over the whole card. */
-        .endow-card, [class*="st-key-endow-card-"] {
-            position: relative;
-            gap: 0.35rem;
-            height: 100%;
-            padding: 0.9rem 1rem 1rem;
-            background-color: #f8fafb;
-            border-left: 3px solid #1e3a5f;
-            transition: background-color 0.15s;
-        }
-        [class*="st-key-endow-card-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
-        [class*="st-key-endow-card-"]:hover { background-color: #eaf0f6; }
-        [class*="st-key-endow-card-"]:focus-within { outline: 2px solid #1e3a5f; }
-        [class*="st-key-endow-card-"] :is([data-testid="stElementContainer"], [data-testid="stPageLink"], a) {
-            position: static;
-        }
-        [class*="st-key-endow-card-"] a[data-testid="stPageLink-NavLink"] {
-            padding: 0;
-            background: none;
-        }
-        [class*="st-key-endow-card-"] a[data-testid="stPageLink-NavLink"]::after {
-            content: "";
-            position: absolute;
-            inset: 0;
-        }
-        .endow-card-header, [class*="st-key-endow-card-"] a[data-testid="stPageLink-NavLink"] p {
-            font-family: 'EB Garamond', Georgia, 'Times New Roman', serif !important;
-            font-weight: 600;
-            font-size: 1.2rem;
-            line-height: 1.25;
-            color: #1e3a5f;
-            white-space: normal;
-        }
-        .endow-card-body {
-            color: #374151;
-            font-size: 0.875rem;
-            line-height: 1.5;
-            margin: 0;
-        }
-        /* From 1,800px the figures stand beside the name and the text, two to a row */
-        @media (min-width: 1800px) {
-            .st-key-endow-hero {
-                display: grid;
-                grid-template-columns: minmax(0, 13fr) minmax(0, 10fr);
-                column-gap: 4rem;
-                row-gap: 1rem;
-                align-items: start;
-            }
-            .st-key-endow-hero > :has(.endow-title) { grid-area: 1 / 1; }
-            .st-key-endow-hero > :has(.endow-intro) { grid-area: 2 / 1; }
-            .st-key-endow-hero > :has([data-testid="stMetric"]) {
-                grid-area: 1 / 2 / span 2;
-                background-color: #f8fafb;
-                border-top: 3px solid #1e3a5f;
-                padding: 1.4rem 1.6rem 0.4rem;
-            }
-            /* the text runs to the figures beside it, where 100ch stopped it short */
-            .st-key-endow-hero [data-testid="stMarkdownContainer"] > p { max-width: none; }
-            .st-key-endow-hero [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
-            .st-key-endow-hero [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-                min-width: calc(50% - 0.5rem) !important;
-                flex: 1 1 calc(50% - 0.5rem) !important;
-            }
-        }
-        @media (max-width: 640px) {
-            .endow-title { font-size: 1.9rem !important; }
-            .endow-section { font-size: 1.3rem !important; }
-            .endow-intro { font-size: 0.95rem; }
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    # The name, the figures and the text: one block above 1,800px, where the stylesheet
-    # sets the figures beside the other two.
-    with st.container(key="endow-hero"):
-        st.markdown(
-            f"""
-            <h1 class="endow-title">Investment Analytics Tracker</h1>
-            <p class="endow-tagline">Multi-asset portfolio analytics: performance attribution, factor regression, and macro regime monitoring.</p>
-            <p><span class="endow-byline">Built by Matt Orefice, CFA</span></p>
-            <p class="endow-recency">{as_of_banner()}</p>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        # Filled last, so the cards are up while a freshly started server prices the book.
-        tiles = st.empty()
-        with tiles.container():
-            for column, label in zip(st.columns(4), (
-                    "Annualized" if IS_DEMO else "Return since inception",
-                    "vs. blended benchmark", "vs. S&P 500", "Sleeves within band")):
-                column.metric(label, "…")
-            st.caption("Pricing the portfolio.")
-
-        _sleeves = _sleeve_phrase()
-        from src.simulated_history import start_month
-        _month = start_month()                    # the demo's; the personal book has none
-        _since = f" since {_month}" if _month else ""
-        st.markdown(
-            f"""
-            <p class="endow-intro">A {_sleeves} strategic asset allocation is the policy; the site
-            measures drift, attribution, and factor exposure against it. Returns are time-weighted and
-            measured against a blended benchmark at the SAA targets. Per-sleeve Fama-French
-            five-factor regressions with Newey-West HAC standard errors split excess return into
-            factor exposure and a residual. A macro regime dashboard gives context on growth,
-            inflation, monetary policy, credit, valuation, and cross-asset returns; positions follow
-            the SAA.</p>
-            <p class="endow-intro">Start with Strategic Asset Allocation for the policy, then
-            Performance for how it has done.</p>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    for group, cards in _CARDS.items():
-        st.markdown(f'<h2 class="endow-section">{html.escape(group)}</h2>',
-                    unsafe_allow_html=True)
-        per_row = 4 if len(cards) == 4 else 3
-        for start in range(0, len(cards), per_row):
-            columns = st.columns(per_row)
-            for column, (script, name, text) in zip(columns, cards[start:start + per_row]):
-                with column.container(key=f"endow-card-{pathlib.PurePath(script).stem}",
-                                      height="stretch"):
+    sleeves = _sleeve_phrase()
+    from src.simulated_history import start_month
+    month = start_month()                    # the demo's; the personal book has none
+    since = f" since {month}" if month else ""
+    columns = panels("thirds", "home-pages", "portfolio", "markets", "operations")
+    for n, (group, cards) in enumerate(_CARDS.items()):
+        with columns[min(n, 2)]:             # Household, a personal page's group, under Operations
+            panel_head(group)
+            for script, name, text in cards:
+                with st.container(key=f"fs-entry-{pathlib.PurePath(script).stem}"):
                     st.page_link(script, label=name)
-                    st.markdown('<p class="endow-card-body">'
-                                f'{html.escape(text.format(sleeves=_sleeves, since=_since))}</p>',
+                    st.markdown(f'<p>{html.escape(text.format(sleeves=sleeves, since=since))}</p>',
                                 unsafe_allow_html=True)
 
-    _render_headline(tiles)
+    _render_headline(figures, note, growth, policy)
     render_footer()
 
 
 _home = st.Page(_landing_page_render, title="Home", default=True, url_path="", visibility="hidden")
-set_home_page(_home)         # every inner page's header links back to it
 
 _page_groups = {
     "Portfolio": [
@@ -531,6 +280,10 @@ if not IS_DEMO:
 
 _inject_global_styles()
 
+# The site's name, at the top of the sidebar and, when that is closed, of the page. It is a
+# link to Home on every page.
+st.logo(str(_ASSETS / "name-sidebar.svg"), icon_image=str(_ASSETS / "name-page.svg"), size="large")
+
 # Rendered HERE — after the styles, before nav.run() — so it appears above the selected
 # page's own content on EVERY page, not only the landing page. A reader who navigates
 # straight to Asset Location meets it before that page raises (#217). WARNS, never
@@ -540,6 +293,7 @@ if not IS_DEMO and _unmapped_notice:
     st.warning(_unmapped_notice, icon="⚠️")
 
 nav = st.navigation(_page_groups, expanded=True)
+render_sidebar_footer()      # before the page: one that ends in st.stop() has it too
 mark_routed()
 
 try:
@@ -556,4 +310,3 @@ finally:
     if not IS_DEMO:
         from src.price_gaps import reask_after_refresh
         reask_after_refresh()
-render_sidebar_footer()

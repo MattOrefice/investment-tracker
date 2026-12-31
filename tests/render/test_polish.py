@@ -18,10 +18,13 @@ import pytest
 
 import src.db as db
 import src.prices as prices
+from tests.page_layout import frames, tables
+from tests.page_layout import rendered as all_rendered
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-PAGES = ["2_Performance.py", "4_Factor_Profile.py", "5_Asset_Evaluation.py",
-         "6_Benchmark_Attribution.py", "7_Risk.py", "9_Correlations.py", "12_Tax_Lots.py"]
+PAGES = ["1_SAA.py", "2_Performance.py", "4_Factor_Profile.py", "5_Asset_Evaluation.py",
+         "6_Benchmark_Attribution.py", "7_Risk.py", "9_Correlations.py", "10_Trade_Log.py",
+         "11_Capital_Deployment.py", "12_Tax_Lots.py", "16_Policy_Backtest.py"]
 
 
 @pytest.fixture(scope="module")
@@ -44,8 +47,7 @@ def rendered(tmp_path_factory):
         at = AppTest.from_file(str(ROOT / "pages" / page), default_timeout=600).run()
         assert not at.exception, (page, [str(e.value) for e in at.exception])
         texts = [str(e.value) for e in list(at.caption) + list(at.markdown) + list(at.info)]
-        for d in at.dataframe:
-            texts.append(d.value.to_string())
+        texts += [table.to_string() for table in frames(at)]
         out[page] = (at, texts)
     st.cache_data.clear()
     yield out
@@ -110,12 +112,12 @@ def test_the_benchmarks_are_drawn_in_distinct_colours(rendered):
     colours = {}
     for chart in at.get("plotly_chart"):
         for tr in json.loads(chart.proto.spec)["data"]:
-            if tr.get("name") in ("S&P 500 (SPY)", "Custom Blended") and "line" in tr:
+            if tr.get("name") in ("S&P 500", "Custom Blended") and "line" in tr:
                 colours[tr["name"]] = tr["line"]["color"]
-    assert set(colours) == {"S&P 500 (SPY)", "Custom Blended"}, colours
-    rgb = [int(colours["S&P 500 (SPY)"][i:i + 2], 16) for i in (1, 3, 5)]
+    assert set(colours) == {"S&P 500", "Custom Blended"}, colours
+    rgb = [int(colours["S&P 500"][i:i + 2], 16) for i in (1, 3, 5)]
     assert max(rgb) - min(rgb) > 40, f"the S&P line is a grey again: {colours}"
-    assert colours["S&P 500 (SPY)"] != colours["Custom Blended"]
+    assert colours["S&P 500"] != colours["Custom Blended"]
 
 
 def test_tax_lots_states_its_banner_on_one_line(rendered):
@@ -142,18 +144,41 @@ def test_the_stage2_check_never_reads_negative_zero():
     assert "vs. Stage 2: +0.00 bps, not comparable" in line, line
 
 
-def test_a_column_of_figures_sits_at_the_right(rendered):
-    """A figure formatted before it reaches its table is text to Streamlit, which set it at
-    the left: "+0.747" over "21.58" over "-7.4 pp" lined up by their first character. The
-    column that names each row of the Bitcoin drawdown table stays at the left."""
-    from src.ui_helpers import figures_right
-    aligned, left = 0, []
+FIGURE = re.compile(r"(?!\d{4}-\d\d-\d\d)[<+\-±]?\$?\d")          # and not a date
+
+
+def test_a_column_of_figures_sits_at_the_right_and_one_of_words_at_the_left(rendered):
+    """A figure formatted before it reached its table was text to Streamlit, which set it at
+    the left: "+0.747" over "21.58" over "-7.4 pp" lined up by their first character. A table
+    of figures sets every column at the right but the names' and the ones it is told hold
+    words, and a scrolling table is told which of its text columns are figures."""
+    figures, words, wrong = 0, 0, []
+
+    def check(page, column, cells, at_the_left):
+        nonlocal figures, words
+        cells = [str(v) for v in cells if str(v) not in ("", "—", "nan", "None")]
+        if not cells:
+            return
+        if all(FIGURE.match(v) for v in cells):
+            figures += 1
+            wrong.extend([(page, column)] if at_the_left else [])
+        elif max(map(len, cells)) > 16 and not any(re.search(r"\d", v) for v in cells):
+            # A word or two, as a status, may end the row, and dates line up with figures.
+            words += 1
+            wrong.extend([] if at_the_left else [(page, column)])
+
     for page, (at, _texts) in rendered.items():
+        for key, table in tables(at).items():
+            style = next(e.value for e, inside in all_rendered(at) if e.type == "markdown"
+                         and inside and inside[-1].endswith(key) and "<style>" in e.value)
+            left = {int(n) - 2 for n in re.findall(
+                r"tr > :nth-child\((\d+)\) \{ text-align: left", style)}
+            for i, column in enumerate(table.columns):
+                check(page, column, table.iloc[:, i], i in left)
         for d in at.dataframe:
             config = json.loads(d.proto.columns or "{}")
-            for column in set(figures_right(d.value)) - {"BTC Alloc"}:
-                if config.get(column, {}).get("alignment") == "right":
-                    aligned += 1
-                else:
-                    left.append((page, column))
-    assert not left and aligned > 40, (left, aligned)
+            for column in d.value.columns:
+                if d.value[column].map(lambda v: isinstance(v, str)).all():
+                    check(page, column, d.value[column],
+                          config.get(column, {}).get("alignment") != "right")
+    assert not wrong and figures > 40 and words, (wrong, figures, words)

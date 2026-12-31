@@ -143,7 +143,12 @@ def test_the_first_read_gives_the_return_every_later_read_gives(behind, monkeypa
                                 [("QUAL", SPLIT_EX, 4.0)])
     second = headline.since_inception(TODAY.isoformat())
     assert first is not None and first.through == "2026-08-07"
-    assert first == second, "the first read after the gap must give the later reads' figures"
+    # The figures, then each line of the chart, then the policy table.
+    assert first[:-2] == second[:-2], "the first read after the gap must give the later reads' figures"
+    assert list(first.growth) == list(second.growth) and first.growth
+    for name, line in first.growth.items():
+        pd.testing.assert_series_equal(line, second.growth[name])
+    pd.testing.assert_frame_equal(first.policy, second.policy)
 
 
 def test_the_value_does_not_fall_on_the_ex_date_in_the_first_read(behind, monkeypatch):

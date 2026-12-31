@@ -21,7 +21,11 @@ class Headline(NamedTuple):
     vs_sp500: float         # total_return less the S&P 500's
     sleeves: int
     in_band: int            # of them, within their SAA tolerance bands
-    joins: Optional[str] = None     # ISO, where the simulated years end, if there are any
+    joins: Optional[str]    # ISO, where the simulated years end, if there are any
+    ytd: float              # time-weighted, this calendar year
+    drawdown: float         # the deepest fall from a high, as Performance's risk table has it
+    growth: dict            # each line of the cumulative return chart, by name
+    policy: pd.DataFrame    # by sleeve: Target, Actual and Drift, as weights
 
 
 def since_inception(today: str) -> Optional[Headline]:
@@ -36,7 +40,7 @@ def since_inception(today: str) -> Optional[Headline]:
                               last_settled_price_date, portfolio_value_series_with_coverage,
                               sleeve_weights_with_coverage)
     from src.rebalance import compute_drift
-    from src.returns import annualize, period_return
+    from src.returns import annualize, period_return, twr_index
     from src.simulated_history import years_or_reason
 
     try:
@@ -60,8 +64,12 @@ def since_inception(today: str) -> Optional[Headline]:
     if years is not None:
         values, flows = years.in_front_of(values, flows)
     returns = [period_return("daily", values, flows, "SI")]
-    for series in (get_custom_blended_series(start, through), get_sp500_series(start, through)):
-        series = series[series.index <= pd.Timestamp(through)]
+    ytd = period_return("daily", values, flows, "YTD")
+    growth = {"Portfolio": twr_index(values, flows)}
+    drawdown = float((growth["Portfolio"] / growth["Portfolio"].cummax() - 1).min())
+    for name, series in (("Custom Blended", get_custom_blended_series(start, through)),
+                         ("S&P 500", get_sp500_series(start, through))):
+        growth[name] = series = series[series.index <= pd.Timestamp(through)]
         returns.append(float(series.iloc[-1] / series.iloc[0] - 1))
     if any(math.isnan(r) for r in returns):
         return None
@@ -81,4 +89,6 @@ def since_inception(today: str) -> Optional[Headline]:
                           {r["name"]: r["tolerance_band"] for r in policy})
     first, joins = (since, None) if years is None else (years.first_day, years.joins)
     return Headline(first, through, total, total - blended, total - sp500,
-                    len(drift), int(drift["In Band"].sum()), joins)
+                    len(drift), int(drift["In Band"].sum()), joins, ytd, drawdown, growth,
+                    drift.rename(columns={"Target Weight": "Target", "Actual Weight": "Actual"})
+                    [["Target", "Actual", "Drift"]].sort_values("Target", ascending=False))

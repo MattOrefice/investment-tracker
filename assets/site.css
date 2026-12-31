@@ -1,0 +1,397 @@
+/* The site's one stylesheet: app.py puts it on every page.
+
+   A page is a head, a strip of key figures, a row of notes, then sections, all on one grid:
+   three columns on a big monitor, two on a wide window, one on a laptop or a phone. The keys
+   it works by (fs-head, fs-figures-*, fs-row-*, fs-panel-*, fs-chart-*, fs-table-*, ...) are
+   the ones src/ui_helpers.py gives its containers, so a page asks for a layout by calling a
+   helper and never by writing a rule.
+
+   Selectors are ones Streamlit keeps between releases: a data-testid, a role, or the key a
+   container was given. Never an st-emotion-cache-* class, which every release renames. */
+
+:root {
+    --navy: #1e3a5f; --ink: #1f2937; --slate: #56647a;
+    --rule: #cdd6e0; --hair: #e3e8ee; --wash: #f4f7fa;
+    --serif: 'EB Garamond', Georgia, 'Times New Roman', serif;
+    --col-gap: 3rem;
+    /* two of three columns, ending where the second one does */
+    --two-cols: calc((100% - 2 * var(--col-gap)) / 3 * 2 + var(--col-gap));
+}
+/* The page fills the window beside the sidebar. A bigger window gets more columns
+   first and slightly bigger type second: 16px to 1,920px, 19.7px at 3,408px */
+@media (min-width: 1920px) {
+    html { font-size: clamp(16px, 11.2px + 0.25vw, 20px) !important; }
+}
+[data-testid="stMain"] .block-container {
+    max-width: 156rem;
+    margin: 0;
+    padding: 3.25rem 3rem 4rem;
+}
+/* Every section opens on a navy rule with its name under it, so the sections of a row
+   line up by construction, and a divider between two sections is not drawn */
+[data-testid="stMain"] h1 {
+    color: var(--navy); padding: 0; line-height: 1.1; font-size: 2.6rem;
+}
+[data-testid="stMain"] :is(h2, h3) {
+    color: var(--navy);
+    border-top: 2px solid var(--navy);
+    padding: 0.6rem 0 0.1rem;
+    line-height: 1.2;
+}
+[data-testid="stMain"] :is([data-testid="stExpander"], [data-testid="stVerticalBlockBorderWrapper"]) :is(h2, h3) {
+    border-top: 0; padding-top: 0;
+}
+[data-testid="stMain"] [data-testid="stElementContainer"]:has([data-testid="stHeading"] :is(h2, h3)),
+[data-testid="stMain"] [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > :is(h2, h3):first-child) {
+    margin-top: 1.5rem;
+}
+[data-testid="stMain"] [data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > hr:only-child) { display: none; }
+[data-testid="stMain"] [data-testid="stHeadingWithActionElements"] { margin: 0; }
+[data-testid="stMain"] h4 { color: var(--navy); padding: 0 0 0.35rem; line-height: 1.2; }
+
+/* Text: one measure, one gray for everything that is not the point */
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] > :is(p, ul, ol) { max-width: 84ch; }
+[data-testid="stCaptionContainer"] { opacity: 1; color: var(--slate); }
+[data-testid="stCaptionContainer"] p { font-size: 0.875rem; line-height: 1.5; }
+[data-testid="stMain"] [data-testid="stAlert"] [data-testid="stMarkdownContainer"] > * { max-width: none; }
+
+/* Figures in the serif, lining numerals, over a small label */
+[data-testid="stMetricLabel"] p { font-size: 0.875rem; color: var(--slate); }
+[data-testid="stMetricLabel"] :is(div, p) { white-space: normal; overflow: visible; }
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] * {
+    font-family: var(--serif); font-weight: 500; color: var(--navy);
+    font-feature-settings: "lnum" 1, "tnum" 1;
+}
+[data-testid="stMetricValue"] { font-size: 2.1rem; line-height: 1.15; }
+[data-testid="stElementContainer"]:has([data-testid="stMetric"])
+    + [data-testid="stElementContainer"]:has([data-testid="stCaptionContainer"]) { margin-top: -0.9rem; }
+
+/* A notice is a tinted band in the page's own ink; amber where something needs care */
+[data-testid="stMain"] [data-testid="stAlertContainer"] { border-radius: 0; padding: 0.7rem 0.9rem; color: var(--ink); background: var(--wash); }
+[data-testid="stMain"] [data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { background: #fbf3e4; }
+[data-testid="stMain"] [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) { background: #fbeae8; }
+
+/* A choice of a few is words on a line, the chosen one underlined */
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] { gap: 0.1rem 1.1rem; }
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] > label { padding: 0; margin: 0; min-height: 0; }
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] > label > div:first-child { display: none; }
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] > label > div:last-child { padding: 0; }
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] p { font-size: 0.875rem; color: var(--slate); border-bottom: 2px solid transparent; line-height: 1.5; }
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] > label:hover p { color: var(--navy); }
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] > label:has(input:checked) p { color: var(--navy); font-weight: 600; border-bottom-color: var(--navy); }
+[data-testid="stMain"] [data-testid="stRadio"] [role="radiogroup"] > label:has(input:focus-visible) { outline: 2px solid var(--navy); outline-offset: 2px; }
+
+/* An expander is a line that opens, not a box; two in a row share the line between them */
+[data-testid="stMain"] [data-testid="stExpander"] details {
+    border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none;
+}
+[data-testid="stMain"] [data-testid="stExpander"] summary { padding: 0.6rem 0; min-height: 0; }
+[data-testid="stMain"] [data-testid="stExpanderDetails"] { padding: 0.25rem 0 1rem; }
+[data-testid="stMain"] [data-testid="stLayoutWrapper"]:has(> [data-testid="stExpander"]) + [data-testid="stLayoutWrapper"]:has(> [data-testid="stExpander"]) { margin-top: -1rem; }
+[class*="st-key-fs-note-"] > [data-testid="stLayoutWrapper"]:first-child [data-testid="stExpander"] summary { padding-top: 0; }
+
+/* Page head: the name and what the page is on the left, how current it is on the right,
+   both ending on the same line */
+.st-key-fs-head { gap: 0.4rem; }
+.st-key-fs-head [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+[data-testid="stMain"] .st-key-fs-head [data-testid="stMarkdownContainer"] > .fs-lede { font-size: 1.0625rem; line-height: 1.45; color: var(--ink); margin: 0; max-width: none; }
+@media (min-width: 1300px) {
+    .st-key-fs-head {
+        display: grid; grid-template-columns: var(--two-cols) minmax(0, 1fr);
+        column-gap: var(--col-gap); align-items: end;
+    }
+    .st-key-fs-head > :nth-child(1) { grid-area: 1 / 1; }
+    .st-key-fs-head > :nth-child(2) { grid-area: 2 / 1; }
+    .st-key-fs-head > :nth-child(3) { grid-area: 1 / 2 / span 2; }
+    .st-key-fs-head > :nth-child(3) [data-testid="stCaptionContainer"] { margin-bottom: 0; }
+    .st-key-fs-head > :nth-child(3) p:last-child { margin-bottom: 0; }
+}
+
+/* with no key figures under it, the head closes on the notes' own rule */
+[data-testid="stLayoutWrapper"]:has(> .st-key-fs-head) + [data-testid="stLayoutWrapper"] [class*="st-key-fs-row-thirds-"][class*="-notes"] {
+    border-top: 2px solid var(--navy); padding-top: 1rem; margin-top: 0.5rem;
+}
+
+/* Key figures: one ruled strip across the page. The figure stands over its label, so
+   the figures line up however many lines a label takes */
+[class*="st-key-fs-figures"] {
+    border-top: 2px solid var(--navy); border-bottom: 1px solid var(--rule);
+    padding: 1.1rem 0 1rem; margin-top: 0.5rem;
+}
+[class*="st-key-fs-figures"] [data-testid="stHorizontalBlock"] { gap: 1.25rem 1rem; }
+[class*="st-key-fs-figure"] [data-testid="stMetric"] > div { display: flex; flex-direction: column; }
+[class*="st-key-fs-figure"] [data-testid="stMetricLabel"] { order: 2; margin: 0.35rem 0 0; min-height: 0; }
+[class*="st-key-fs-figure"] [data-testid="stMetricLabel"] p { color: var(--ink); font-weight: 600; }
+[class*="st-key-fs-figure"] [data-testid="stMetricValue"] { font-size: 2.6rem; line-height: 1; padding: 0; }
+[class*="st-key-fs-figure"] [data-testid="stMetricValue"] :is(div, p) { overflow: visible; }
+/* Macro's best and worst sectors: the figure is a name, up to "Communication Services" */
+.st-key-fs-figure-sector-extremes [data-testid="stMetricValue"] { font-size: 2.15rem; }
+@media (min-width: 1300px) {
+    [class*="st-key-fs-figures"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+    [class*="st-key-fs-figures"] [data-testid="stColumn"] { min-width: 0; flex: 1 1 0; }
+}
+@media (min-width: 1300px) and (max-width: 1699px) {
+    [class*="st-key-fs-figures"] [data-testid="stMetricValue"] { font-size: 2.15rem; }
+}
+@media (min-width: 1700px) {
+    [class*="st-key-fs-figures"] [data-testid="stHorizontalBlock"] { gap: var(--col-gap); }
+}
+@media (min-width: 641px) and (max-width: 1299px) {
+    [class*="st-key-fs-figures"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+    [class*="st-key-fs-figures"] [data-testid="stColumn"] { min-width: calc((100% - 2rem) / 3); flex: 0 0 calc((100% - 2rem) / 3); }
+}
+
+/* One reading inside a section: its name, and the reading over the end of its line */
+[class*="st-key-fs-reading-"] { flex-wrap: nowrap; min-height: 2.6rem; margin-top: 0.4rem; }
+[class*="st-key-fs-reading-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+[class*="st-key-fs-reading-"] h4 { padding: 0; line-height: 1.2; color: var(--navy); }
+[class*="st-key-fs-reading-"] > [data-testid="stElementContainer"]:has([data-testid="stMetric"]) { flex: 0 0 auto; width: auto; }
+[class*="st-key-fs-reading-"] [data-testid="stMetricValue"] { font-size: 1.75rem; line-height: 1; padding: 0; }
+[class*="st-key-fs-reading-"] [data-testid="stMetricValue"] :is(div, p) { overflow: visible; }
+[class*="st-key-fs-reading-"] [data-testid="stMetricLabel"] {
+    position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+/* the choices under it: no names, and a second set at the right */
+[class*="st-key-fs-panel-macro-"] [data-testid="stRadio"] > [data-testid="stWidgetLabel"] {
+    position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; overflow: hidden; clip-path: inset(50%);
+}
+@media (min-width: 641px) { [class*="st-key-fs-panel-macro-"] [data-testid="stHorizontalBlock"]:has([data-testid="stRadio"]) { flex-wrap: nowrap; } }
+[class*="st-key-fs-panel-macro-"] [data-testid="stColumn"]:last-child:has([data-testid="stRadio"]) { flex: 0 0 auto; width: auto; min-width: 0; }
+
+[data-testid="stMarkdownContainer"]:has(> .fs-span) { margin-bottom: 0; }
+[data-testid="stMain"] .fs-span { height: 2.5rem; display: flex; align-items: center; margin: 0; font-size: 0.875rem; color: var(--slate); }
+
+/* A chart's box: the plot fills it. Its text is the page's small size: plotly counts
+   type in pixels, which do not grow with the page's */
+[class*="st-key-fs-chart-"] { height: 27rem; }
+[class*="st-key-fs-chart-short-"] { height: 17rem; }
+[data-testid="stPlotlyChart"] .main-svg text:not(.gtitle, .heatmap-label text), #js-plotly-tester text { font-size: 0.875rem !important; }
+@media (max-width: 640px) {
+    [class*="st-key-fs-chart-"] { height: 22rem; }
+    [data-testid="stPlotlyChart"] .main-svg text:not(.gtitle, .heatmap-label text), #js-plotly-tester text { font-size: 0.75rem !important; }
+}
+/* the matrix's columns are its rows' sleeves in the same order: too narrow for their
+   names, they go without */
+@media (max-width: 1399px) {
+    .st-key-fs-chart-correlations-heatmap .xtick { display: none; }
+    .st-key-fs-chart-correlations-heatmap { margin-bottom: -3.25rem; }
+}
+@media (max-width: 640px) { .st-key-fs-chart-correlations-heatmap .heatmap-label { display: none; } }
+
+/* One grid under every page: three columns on a big monitor, two on a wide one, one on
+   a laptop. A row's sections start on the same line. fs-row-thirds is three alike,
+   fs-row-lead a wide one and a narrow one, fs-row-tail a narrow one and a wide one,
+   fs-row-span one that itself holds two columns (an fs-row-even) and a third */
+@media (min-width: 1700px) {
+    :is([class*="st-key-fs-row-thirds"], [class*="st-key-fs-row-even"], [class*="st-key-fs-row-lead"]) {
+        display: grid; column-gap: var(--col-gap); align-items: start;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    [class*="st-key-fs-row-lead"] { grid-template-columns: var(--two-cols) minmax(0, 1fr); }
+    [class*="st-key-fs-row-thirds"] > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+    /* a column is a readable line already */
+    [data-testid="stMain"] [class*="st-key-fs-row-"] [data-testid="stMarkdownContainer"] > :is(p, ul, ol) { max-width: none; }
+    /* where a chart stands beside a table, it is as tall as the table */
+    :is([class*="st-key-fs-row-even"], [class*="st-key-fs-row-lead"]) { align-items: stretch; }
+    :is([class*="st-key-fs-row-even"], [class*="st-key-fs-row-lead"]) [data-testid="stLayoutWrapper"]:has([class*="st-key-fs-chart-"]) {
+        display: flex; flex-direction: column; flex: 1 1 auto;
+    }
+    :is([class*="st-key-fs-row-even"], [class*="st-key-fs-row-lead"]) [data-testid="stVerticalBlock"]:has([class*="st-key-fs-chart-"]) { flex: 1 1 auto; }
+    :is([class*="st-key-fs-row-even"], [class*="st-key-fs-row-lead"]) [class*="st-key-fs-chart-"] { flex: 1 1 auto; height: auto; min-height: 27rem; }
+    :is([class*="st-key-fs-row-even"], [class*="st-key-fs-row-lead"]) [class*="st-key-fs-chart-short-"] { min-height: 17rem; }
+}
+@media (min-width: 2300px) {
+    [class*="st-key-fs-row-tail"] {
+        display: grid; column-gap: var(--col-gap); align-items: start;
+        grid-template-columns: minmax(0, 1fr) var(--two-cols);
+    }
+    [class*="st-key-fs-row-thirds"]:has(> :nth-child(3)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    [class*="st-key-fs-row-thirds"] > :last-child:nth-child(odd) { grid-column: auto; }
+    /* what opens is in the third column however many notes stand before it, and a
+       decision with no case against it keeps its place for one */
+    :is([class*="st-key-fs-row-thirds"][class*="-notes"], [class*="st-key-fs-decision-"] [class*="st-key-fs-row-thirds"]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    [class*="st-key-fs-row-thirds"][class*="-notes"] > :has(> [class*="st-key-fs-note-"][class*="-more"]) { grid-column: 3; }
+    [class*="st-key-fs-row-thirds"][class*="-notes"] > :first-child:is(:only-child, :nth-last-child(2)):has(> [class*="st-key-fs-note-"]):not(:has(> [class*="-more"])) { grid-column: 1 / span 2; }
+    [class*="st-key-fs-row-span"] {
+        display: grid; column-gap: var(--col-gap); align-items: start;
+        grid-template-columns: var(--two-cols) minmax(0, 1fr);
+    }
+}
+
+/* A list of things that open: as many columns as the page has, each item as tall as itself */
+[class*="st-key-fs-list-"] { gap: 0; }
+[class*="st-key-fs-list-"] > [data-testid="stLayoutWrapper"] { margin-top: 0 !important; }
+@media (min-width: 1700px) {
+    [class*="st-key-fs-list-"] {
+        display: grid; column-gap: var(--col-gap); align-items: start;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (min-width: 2300px) { [class*="st-key-fs-list-"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* where a line that opens ends in a rating, the ratings line up at its end */
+[class*="st-key-fs-list-tradelog"] summary :is(span:has(> [data-testid="stMarkdownContainer"]), [data-testid="stMarkdownContainer"]) { flex: 1 1 auto; width: 100%; }
+[data-testid="stMain"] [class*="st-key-fs-list-tradelog"] summary [data-testid="stMarkdownContainer"] > p { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; max-width: none; }
+
+/* A section: its navy rule, its name, its controls on the same line, then its content */
+[class*="st-key-fs-panel-head-"] {
+    border-top: 2px solid var(--navy); min-height: 3.1rem; padding-top: 0.5rem;
+    margin-top: 1.25rem; flex-wrap: wrap; row-gap: 0.4rem;
+}
+/* the name never gives way: what does not fit beside it goes on a line under it */
+[class*="st-key-fs-panel-head-"] > [data-testid="stElementContainer"]:has([data-testid="stHeading"]) { flex: 0 0 auto; width: auto; max-width: 100%; }
+[class*="st-key-fs-panel-head-"] > [data-testid="stElementContainer"]:has(.fs-legend) { flex: 0 1 auto; width: auto; }
+[class*="st-key-fs-panel-head-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+[class*="st-key-fs-panel-head-"] :is(h2, h3) { border-top: 0 !important; padding: 0 !important; }
+[class*="st-key-fs-panel-head-"] > [data-testid="stElementContainer"] { margin-top: 0 !important; }
+[class*="st-key-fs-panel-head-"] > [data-testid="stElementContainer"]:has([data-testid="stCaptionContainer"]) { flex: 0 1 auto; width: auto; }
+[class*="st-key-fs-panel-head-"] [data-testid="stCaptionContainer"] p { margin: 0; }
+[class*="st-key-fs-panel-head-"] [data-testid="stSelectbox"] [data-baseweb="select"] > div {
+    min-height: 2.1rem; height: 2.1rem; background: #fff; border-color: var(--rule); font-size: 0.875rem;
+}
+[class*="st-key-fs-panel-head-"] [data-testid="stSelectbox"] [data-baseweb="select"] > div > div {
+    padding-top: 0; padding-bottom: 0; align-items: center; height: 100%;
+}
+[class*="st-key-fs-panel-head-"] [data-testid="stSelectbox"] [data-baseweb="select"] > div > div:first-child > div {
+    display: flex; align-items: center; margin-top: 0; margin-bottom: 0;
+}
+/* A decision: what to do, the case for it and the case against it in a row, and a line under all three */
+[class*="st-key-fs-decision-"] { border-top: 1px solid var(--rule); padding-top: 0.75rem; }
+[data-testid="stLayoutWrapper"]:has(> [class*="st-key-fs-panel-head-"]) + [data-testid="stLayoutWrapper"] > [class*="st-key-fs-decision-"] { border-top: 0; padding-top: 0; }
+@media (max-width: 900px) { [data-testid="stLayoutWrapper"]:has(> [class*="st-key-fs-panel-head-"]) + [data-testid="stLayoutWrapper"] > [class*="st-key-fs-decision-"] { padding-top: 0.75rem; } }
+[class*="st-key-fs-decision-"] [data-testid="stExpander"] details { border-bottom: 0; }
+[class*="st-key-fs-decision-"] [class*="st-key-fs-reading-"] { min-height: 0; margin-top: 0; align-items: baseline; }
+
+/* what a section asks, on its heading's line: each question before its answer. The
+   widths grow with the page's type, which a widget's own do not */
+[class*="st-key-fs-panel-head-"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-fs-asks-"]) { flex: 0 1 auto; width: auto; }
+[class*="st-key-fs-asks-"] { flex-wrap: wrap; row-gap: 0.4rem; }
+[class*="st-key-fs-asks-"] [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; }
+[class*="st-key-fs-asks-"] [data-testid="stElementContainer"] { flex: 0 0 auto; max-width: 100%; }
+/* under the name, they start where it does */
+@media (max-width: 900px) {
+    [class*="st-key-fs-panel-head-"] [data-testid="stHorizontalBlock"],
+    [class*="st-key-fs-asks-"], [class*="st-key-fs-asks-"] [data-testid="stHorizontalBlock"] { justify-content: flex-start; align-items: flex-start; }
+}
+@media (max-width: 640px) {
+    [class*="st-key-fs-asks-"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
+    [data-testid="stMain"] [class*="st-key-fs-asks-"] p { white-space: normal; }
+}
+[class*="st-key-fs-asks-"] p { font-size: 0.875rem; color: var(--slate); white-space: nowrap; margin: 0; }
+[class*="st-key-fs-asks-"] [data-testid="stMarkdownContainer"] { margin: 0; }
+[class*="st-key-fs-asks-"] [data-testid="stElementContainer"]:has([data-testid="stSelectbox"]) { width: 12.2rem; }
+[class*="st-key-fs-asks-"] [data-testid="stElementContainer"]:has([data-testid="stMultiSelect"]) { width: 15rem; }
+[class*="st-key-fs-asks-"] [data-testid="stElementContainer"]:has([data-testid="stNumberInput"]) { width: 9rem; }
+[class*="st-key-fs-asks-"] [data-testid="stElementContainer"].st-key-deploy_account { width: 17rem; }
+:is([class*="st-key-fs-asks-"], [class*="st-key-fs-panel-head-"]) :is([data-testid="stNumberInputContainer"], [data-testid="stTextInputRootElement"], [data-baseweb="select"] > div) {
+    min-height: 2.1rem; background: #fff; border: 1px solid var(--rule); font-size: 0.875rem;
+}
+:is([class*="st-key-fs-asks-"], [class*="st-key-fs-panel-head-"]) :is([data-testid="stNumberInputContainer"], [data-testid="stTextInputRootElement"]) { height: 2.1rem; }
+:is([class*="st-key-fs-asks-"], [class*="st-key-fs-panel-head-"]) :is([data-testid="stNumberInputContainer"], [data-testid="stTextInputRootElement"]) :is(input, [data-baseweb]) { background: #fff; font-size: 0.875rem; padding-top: 0; padding-bottom: 0; }
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] > .fs-legend { max-width: none; }
+.fs-legend { display: flex; flex-wrap: wrap; gap: 0.2rem 1.75rem; margin: 0 0 0.35rem; font-size: 0.9375rem; color: var(--ink); }
+[class*="st-key-fs-panel-head-"] .fs-legend { margin: 0; }
+.fs-legend span { white-space: nowrap; }
+@media (max-width: 640px) { .fs-legend span { white-space: normal; } }
+.fs-legend i { display: inline-block; width: 1.5rem; height: 0.2rem; margin-right: 0.5rem; vertical-align: 0.28em; }
+
+/* A table of figures: names left, figures and their headings right, hairlines only.
+   The figure columns share what the names leave, so they are all as wide */
+[class*="st-key-fs-table-"] [data-testid="stTable"] { overflow-x: auto; }
+[class*="st-key-fs-table-"] table {
+    width: 100%; table-layout: fixed; border: 0; border-collapse: separate; border-spacing: 0;
+    font-size: 0.9375rem; line-height: 1.3; font-feature-settings: "tnum" 1, "lnum" 1;
+}
+[class*="st-key-fs-table-"] :is(th, td) {
+    text-align: right !important; vertical-align: bottom; border: 0; border-bottom: 1px solid var(--hair);
+    padding: 0.44rem 0 0.44rem 0.6rem !important; color: var(--ink);
+}
+[class*="st-key-fs-table-"] :is(th, td) :is([data-testid="stMarkdownContainer"], p) { font: inherit; color: inherit; max-width: none; }
+[class*="st-key-fs-table-"] :is(th, td):first-child { text-align: left !important; padding-left: 0 !important; }
+[class*="st-key-fs-table-"] thead th { color: var(--slate); font-size: 0.8125rem; border-bottom: 1px solid var(--slate); }
+[class*="st-key-fs-table-"] thead th:first-child { width: 31%; }
+[class*="st-key-fs-table-"] thead:not(:has(th:nth-child(5))) th:first-child { width: 42%; }
+[class*="st-key-fs-table-"] thead:has(th:nth-child(7)) th:first-child { width: 20%; }
+[class*="st-key-fs-table-"] thead:has(th:nth-child(8)) th:first-child { width: 23%; }
+@media (min-width: 1700px) and (max-width: 2299px) { [class*="st-key-fs-table-"] thead th { height: 3.05rem; } }
+/* In a narrow window a column is at least as wide as its figures, and a table wider than the
+   page scrolls under its names. Only a column of words wraps (figures_table). Rows are a
+   whole number of pixels tall there: a browser rounds a pinned cell's edge apart from the
+   rest of its row, and rows of 34.5px lost the rule under a name */
+@media (max-width: 1299px) {
+    [class*="st-key-fs-table-"] table { table-layout: auto; line-height: 1.25rem; }
+    [class*="st-key-fs-table-"] :is(th, td) { padding-block: 0.4375rem !important; }
+    [class*="st-key-fs-table-"] :is(th, td):first-child { position: sticky; left: 0; background: #fff; }
+    /* named twice, to outrank Streamlit's own rule for a cell */
+    [class*="st-key-fs-table-"][class*="st-key-fs-table-"] :is(td, td *, thead th) { white-space: nowrap; }
+}
+/* Five columns of words and figures: words that wrap at a phone's width would run to a column */
+@media (max-width: 900px) { [class*="st-key-fs-table-words-"] table:has(thead th:nth-child(5)) { min-width: 48rem; } }
+[class*="st-key-fs-table-"] tbody th { font-weight: 400; }
+[class*="st-key-fs-table-"] tbody tr:last-child :is(th, td) { border-bottom: 1px solid var(--rule); }
+
+/* Home's list of pages: a name, what it shows, and a hairline, the whole line a link */
+[class*="st-key-fs-entry-"] {
+    position: relative; display: grid; grid-template-columns: 13.5rem minmax(0, 1fr); gap: 0 1rem;
+    align-items: baseline; padding: 0.6rem 0; border-bottom: 1px solid var(--hair);
+}
+[class*="st-key-fs-panel-home-pages"] { gap: 0; }
+[class*="st-key-fs-entry-"]:hover { background: var(--wash); }
+[class*="st-key-fs-entry-"]:focus-within { outline: 2px solid var(--navy); }
+[class*="st-key-fs-entry-"] :is([data-testid="stElementContainer"], [data-testid="stPageLink"], [data-testid="stPageLink"] > div, a) { position: static; }
+[class*="st-key-fs-entry-"] a[data-testid="stPageLink-NavLink"] { padding: 0; background: none; }
+[class*="st-key-fs-entry-"] a[data-testid="stPageLink-NavLink"]::after { content: ""; position: absolute; inset: 0; }
+[class*="st-key-fs-entry-"] a[data-testid="stPageLink-NavLink"] p { color: var(--navy); font-weight: 600; font-size: 1rem; white-space: normal; }
+[class*="st-key-fs-entry-"] [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
+[class*="st-key-fs-entry-"] [data-testid="stMarkdown"] p { font-size: 0.9375rem; line-height: 1.45; color: var(--ink); margin: 0; }
+@media (max-width: 640px) { [class*="st-key-fs-entry-"] { grid-template-columns: minmax(0, 1fr); } }
+
+/* The sidebar is the book's spine: the site's name, which is the way home, then its parts */
+[data-testid="stSidebar"][aria-expanded="true"] { min-width: 18.75rem; }
+[data-testid="stSidebarHeader"] { height: auto; padding: 1.5rem 0 0.5rem 0; align-items: flex-start; }
+[data-testid="stSidebarHeader"] [data-testid="stSidebarLogo"] { height: 3.35rem; max-width: none; margin: 0; }
+[data-testid="stHeader"] [data-testid="stHeaderLogo"] { height: 1.35rem; }
+/* Home opens with the name itself */
+body:has(.st-key-fs-figures-home) [data-testid="stHeaderLogo"] { visibility: hidden; }
+[data-testid="stSidebar"] [data-testid="stNavSectionHeader"] { color: #a9bbd2; font-weight: 600; font-size: 0.8125rem; }
+[data-testid="stSidebarNavLink"] span { font-size: 0.9375rem; }
+[data-testid="stSidebarNavLink"][aria-current="page"] { background: #fff; }
+[data-testid="stSidebarNavLink"][aria-current="page"] span { color: var(--navy) !important; font-weight: 600; }
+[data-testid="stSidebar"] [data-testid="stSidebarNavSeparator"] { border-color: #3b577c; }
+/* a stylesheet's own element takes no line */
+[data-testid="stElementContainer"]:has([data-testid="stMarkdownContainer"] > style:only-child) { display: none; }
+
+@media (max-width: 640px) {
+    /* viewport breathing room — wide-layout padding eats a 390px screen */
+    .block-container {
+        padding-left: 1rem !important;
+        padding-right: 1rem !important;
+        padding-top: 3.5rem !important;
+    }
+    /* type scale — st.title h1 ~2.75rem is huge on a phone */
+    h1 { font-size: 1.65rem !important; }
+    h2 { font-size: 1.35rem !important; }
+    h3 { font-size: 1.15rem !important; }
+    h4 { font-size: 1.02rem !important; }
+    /* a row of figures: two to a line, where each took a line of its own */
+    [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]):not(:has([data-testid="stPlotlyChart"], [data-testid="stDataFrame"])) > [data-testid="stColumn"] {
+        min-width: calc(50% - 0.5rem) !important;
+        flex: 1 1 calc(50% - 0.5rem) !important;
+    }
+    /* a table's toolbar shows on hover; a touch screen shows it always, on top of
+       the text above the table */
+    [data-testid="stElementToolbar"] { display: none !important; }
+    [data-testid="stMetricValue"] { font-size: 1.4rem !important; }
+    [data-testid="stMetricLabel"] { font-size: 0.8rem !important; }
+    /* a long label takes a second line, where it was cut off */
+    [data-testid="stMetricLabel"] :is(div, p) {
+        white-space: normal !important;
+        overflow: visible !important;
+    }
+    /* dataframes: slightly denser so more columns fit before scroll */
+    [data-testid="stDataFrame"] { font-size: 0.85rem; }
+    /* Plotly modebar: hover-only on desktop, but persistently visible on
+       touch viewports — hide on mobile (charts remain fully rendered;
+       zoom/pan chrome is unusable on a phone anyway) */
+    .modebar, .modebar-container { display: none !important; }
+}

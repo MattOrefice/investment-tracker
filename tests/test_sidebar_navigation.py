@@ -5,8 +5,8 @@ Verifies:
 - Every page file on disk is registered in the navigation (derived from the
   pages/ directory, not a hardcoded list) and three section headers declared
 - render_page_header callable and called by every inner page
-- Landing page does not call render_page_header (would be self-referential)
-- The header links to Home with st.page_link, never a raw anchor
+- Landing page does not call render_page_header (it is the router itself)
+- The site's name, at the top of the sidebar, is the way Home, never a raw anchor
 - No page still references the removed render_sidebar_header helper
 - A direct link to an inner page on a fresh server runs app.py's router
 """
@@ -118,8 +118,8 @@ def test_all_pages_call_render_page_header():
 def test_landing_does_not_call_render_page_header():
     src = APP_PY.read_text(encoding="utf-8")
     assert "render_page_header" not in src, (
-        "render_page_header referenced in app.py — landing page should not "
-        "show the home link (self-referential)"
+        "render_page_header referenced in app.py — it hands a page over to the router, "
+        "which app.py is"
     )
 
 
@@ -136,64 +136,53 @@ def test_no_render_sidebar_header_imports():
     )
 
 
-# ── Test 10: the header links to Home inside the app ─────────────────────────
+# ── Test 10: the site's name is the way Home, inside the app ─────────────────
 #
-# The header was <a href="/" target="_self">. Streamlit Cloud serves the app in a frame,
-# so the click loaded the whole site again inside that frame: the address bar kept the
-# old page, a second badge appeared, and every click nested one frame deeper.
+# Each page's header was <a href="/" target="_self">. Streamlit Cloud serves the app in a
+# frame, so the click loaded the whole site again inside that frame: the address bar kept the
+# old page, a second badge appeared, and every click nested one frame deeper. It became a
+# st.page_link, and since December 2026 the site's name at the top of the sidebar is a
+# st.logo: with no link of its own, Streamlit makes it one to the app's default page.
 
-def _header_with_home():
-    import streamlit as st
-
-    from src.ui_helpers import render_page_header, set_home_page
-
-    def home():
-        st.title("Home")
-
-    set_home_page(st.Page(home, title="Home", default=True, url_path=""))
-    render_page_header()
+def _calls(name: str) -> list:
+    import ast
+    return [n for n in ast.walk(ast.parse(APP_PY.read_text(encoding="utf-8")))
+            if isinstance(n, ast.Call) and ast.unparse(n.func) == name]
 
 
-def _header_alone():
-    from src.ui_helpers import render_page_header
-    render_page_header()
+def test_the_sites_name_is_the_way_home():
+    [logo] = _calls("st.logo")
+    assert "link" not in {k.arg for k in logo.keywords}, "a link of its own opens the site again"
+    default = [c for c in _calls("st.Page") if any(
+        k.arg == "default" and getattr(k.value, "value", None) is True for k in c.keywords)]
+    assert len(default) == 1 and "_landing_page_render" in {getattr(a, "id", "") for a in default[0].args}
 
 
-def test_the_header_links_home_with_a_page_link():
+def test_the_name_is_drawn_for_the_sidebar_and_for_the_page():
+    """Two files: white on the sidebar's navy, and navy on the page when the sidebar is shut."""
+    for name, ink in (("name-sidebar.svg", "#ffffff"), ("name-page.svg", "#1e3a5f")):
+        svg = (REPO_ROOT / "assets" / name).read_text(encoding="utf-8")
+        assert 'aria-label="Investment Analytics Tracker"' in svg and f'fill="{ink}"' in svg
+        assert name in APP_PY.read_text(encoding="utf-8")
+
+
+def test_a_page_draws_no_header_of_its_own():
     from streamlit.testing.v1 import AppTest
 
-    at = AppTest.from_function(_header_with_home, default_timeout=60).run()
+    def _alone():
+        from src.ui_helpers import render_page_header
+        render_page_header()
+
+    at = AppTest.from_function(_alone, default_timeout=60).run()
     assert not at.exception, at.exception
-    links = at.get("page_link")
-    assert len(links) == 1, "the header renders one link, to Home"
-    assert links[0].proto.label == "← Investment Analytics Tracker"
-    assert links[0].proto.page == "" and links[0].proto.page_script_hash
-    assert not links[0].proto.external
-
-
-def test_a_page_run_on_its_own_shows_the_name_without_a_link():
-    from streamlit.testing.v1 import AppTest
-
-    at = AppTest.from_function(_header_alone, default_timeout=60).run()
-    assert not at.exception, at.exception
-    assert not at.get("page_link")
-    assert len(at.markdown) == 1
-    assert at.markdown[0].value.endswith(">Investment Analytics Tracker</div>")
-
-
-def test_app_hands_the_header_its_home_page():
-    assert "set_home_page(_home)" in APP_PY.read_text(encoding="utf-8")
+    assert not at.get("page_link") and not at.markdown
 
 
 def test_no_page_links_to_the_site_root_with_an_anchor():
     files = [APP_PY, *sorted(PAGES_DIR.glob("*.py")), *sorted((REPO_ROOT / "src").rglob("*.py"))]
     hits = [p.name for p in files if '<a href="/' in p.read_text(encoding="utf-8")
-            and p.name != "ui_helpers.py"]
+            or "<a href='/" in p.read_text(encoding="utf-8")]
     assert not hits, f"a raw link to the site root nests the app in its own frame: {hits}"
-    from src import ui_helpers
-    import inspect
-    body = inspect.getsource(ui_helpers.render_page_header).split('"""', 2)[2]
-    assert "href=" not in body
 
 
 # ── Test 11: a direct link on a fresh server goes through the router ─────────
@@ -208,7 +197,6 @@ def test_a_direct_link_on_a_fresh_server_runs_the_router():
     at.switch_page("pages/10_Trade_Log.py").run()
     assert not at.exception, at.exception
     assert [t.value for t in at.title] == ["Trade Log & Theses"], "it lands on the page asked for"
-    assert at.get("page_link"), "app.py ran: it is what gives the header its link to Home"
     contact = [m.value for m in at.sidebar.markdown if "linkedin.com" in m.value]
     assert len(contact) == 1, "app.py ran: it is what renders the contact footer"
 

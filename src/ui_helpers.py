@@ -1,4 +1,5 @@
 """Shared Streamlit UI helpers used across all pages."""
+import html
 import logging
 import os
 import pathlib
@@ -26,32 +27,6 @@ def to_cents(table, *columns):
     """``table`` with those dollar columns rounded to the cent, so a figure a fraction of a
     cent below zero prints $0.00 and not -$0.00."""
     return table.assign(**{c: table[c].round(2) + 0.0 for c in columns})
-
-
-_FIGURE = re.compile(r"(?!\d{4}-\d\d-\d\d)[<+\-−]?\$?\d")          # and not a date
-
-
-def figures_right(table, config: "dict | None" = None) -> dict:
-    """``config``, a st.dataframe's column_config, with every text column of figures set
-    flush right, as Streamlit sets a column of numbers. A figure formatted before it
-    reached the table ("+0.747", "-7.4 pp", "85.8%") is text to Streamlit, which set it at
-    the left, so its digits did not line up with those above and below. A column whose
-    figures carry significance stars stays at the left, where the stars trail them."""
-    out = dict(config or {})
-    data = getattr(table, "data", table)             # a Styler holds its frame there
-    for column in data.columns:
-        shown = [v for v in data[column].dropna() if v not in ("", "—")]
-        if (column not in out and shown
-                and all(isinstance(v, str) and _FIGURE.match(v) and "*" not in v
-                        for v in shown)):
-            out[column] = st.column_config.TextColumn(alignment="right")
-    return out
-
-
-def loading_column() -> dict:
-    """The width of a regression table's loadings, for figures_right: its first row holds
-    the alpha with its interval ("-262 bps/yr [-701, +177]"), which a phone cut off."""
-    return {"Loading (β)": st.column_config.TextColumn(width="medium", alignment="right")}
 
 
 # A dollar column with no cents: NumberColumn(**WHOLE_DOLLARS) over whole numbers, which
@@ -83,15 +58,6 @@ def show_page_failure(exc: Exception) -> None:
              "page from the menu.")
 
 
-# Where app.py leaves the Home page for the header to link to.
-_HOME_PAGE_KEY = "_home_page"
-
-
-def set_home_page(page) -> None:
-    """Hand the header the Home page. app.py calls this on every run, before a page renders."""
-    st.session_state[_HOME_PAGE_KEY] = page
-
-
 _APP_PY = pathlib.Path(__file__).resolve().parent.parent / "app.py"
 _ROUTED = "_app_py_ran"          # in a visitor's session: app.py has run in it
 
@@ -109,7 +75,7 @@ def _hand_over_to_the_router() -> None:
     the first visitor to a freshly started server who opened an inner page's address got
     that file alone: a menu naming every file in pages/, the personal-mode pages among
     them, and nothing app.py does first (the demo's runtime cache and daily price refresh,
-    the personal book's bootstrap, the site's styles, the contact footer).
+    the personal book's bootstrap, the site's stylesheet, the contact footer).
     st.navigation turns that off for the process. This does the same and starts the run
     again, which goes through app.py and lands on the same page.
 
@@ -129,53 +95,154 @@ def _hand_over_to_the_router() -> None:
 
 
 def render_page_header() -> None:
-    """Render the home-link header at the top of every inner page's main content area.
-
-    Call once near the top of each page script in pages/ (after imports, before
-    any st.* content calls). Do NOT call on the landing page — it would be self-referential.
-
-    The link is st.page_link, never an <a href="/">. Streamlit Cloud serves the app in a
-    frame, and a plain link to "/" loads the whole site again inside that frame: the
-    address bar keeps the old page and each click nests one frame deeper. A page run on
-    its own, as the render tests run them, has no Home to link to and shows the name only.
-    """
+    """Hand a page opened on its own to the router. The way home is the sidebar's."""
     _hand_over_to_the_router()
-    home = st.session_state.get(_HOME_PAGE_KEY)
-    name = "" if home else '<div class="endow-page-header">Investment Analytics Tracker</div>'
-    st.markdown(
-        """
-        <style>
-        .endow-page-header, .st-key-endow-page-header {
-            margin: 0 0 1.25rem 0;
-            padding-bottom: 0.5rem;
-            border-bottom: 1px solid #e5e7eb;
-        }
-        .endow-page-header, .st-key-endow-page-header p {
-            color: #1e3a5f;
-            font-weight: 600;
-            font-size: 0.95rem;
-        }
-        .st-key-endow-page-header a[data-testid="stPageLink-NavLink"] {
-            padding: 0;
-            background: none;
-        }
-        .st-key-endow-page-header a:hover p {
-            text-decoration: underline;
-        }
-        </style>
-        """ + name,
-        unsafe_allow_html=True,
-    )
-    if home:
-        with st.container(key="endow-page-header"):
-            st.page_link(home, label="← Investment Analytics Tracker")
 
 
-def wide_page() -> None:
-    """Widen this page's frame for its tables (app.py's stylesheet reads the mark). A page
-    of prose and charts keeps the frame every page has, whose lines stay readable."""
-    with st.container(key="endow-wide-page"):        # an empty container is not rendered
-        st.markdown("<span></span>", unsafe_allow_html=True)
+# ── The page's grid ──────────────────────────────────────────────────────────
+#
+# Every page is set on one grid: three columns on a big monitor, two on a wide window, one on
+# a laptop or a phone (assets/site.css, by these keys). A page opens with its head, then
+# its key figures if it has any, then its notes; each section after that is a panel, which
+# opens on a navy rule, and the panels of a row start on the same line.
+
+def page_head(title: str, lede: str):
+    """Open a page: its name, one line on what it shows, and a slot on the right for how
+    current it is. Returns the slot, which a page fills once it knows its prices' date."""
+    with st.container(key="fs-head"):
+        st.title(title)
+        st.markdown(f'<p class="fs-lede">{lede}</p>', unsafe_allow_html=True)
+        return st.empty()
+
+
+def key_figures(page: str, figures: "list[tuple]") -> None:
+    """The page's key figures in one ruled row: (label, value), then, where given, a line of
+    small text under it and its help. Six fill the three columns two to each."""
+    with st.container(key=f"fs-figures-{page}"):
+        for column, (label, value, *more) in zip(st.columns(len(figures)), figures):
+            note, help_text = (*more, None, None)[:2]
+            column.metric(label, value, help=help_text)
+            if note:
+                column.caption(note)
+
+
+def page_notes(page: str, *notes: str):
+    """The small print under a page's head or figures, a column to a note. Returns the column
+    after them, for what opens: how to read the page, a report to generate."""
+    row = st.container(key=f"fs-row-thirds-{page}-notes")
+    for n, note in enumerate(notes):
+        row.container(key=f"fs-note-{page}-{n}").caption(note)
+    return row.container(key=f"fs-note-{page}-more")
+
+
+def panels(kind: str, key: str, *names: str) -> list:
+    """A row of sections, as one container each: "thirds" (three alike), "even" (two alike),
+    "lead" (two columns and one, the wide one a chart or a table as tall as the other) or
+    "span" (two columns and one, the wide one itself an "even" row)."""
+    row = st.container(key=f"fs-row-{kind}-{key}")
+    return [row.container(key=f"fs-panel-{key}-{name}") for name in names]
+
+
+def panel_head(title: str):
+    """Open a section: a navy rule, its name, and, for the caller to write in a ``with``, the
+    controls that change what it shows, at the right on the same line."""
+    head = st.container(key=f"fs-panel-head-{heading_anchor(title)}", horizontal=True,
+                        horizontal_alignment="distribute", vertical_alignment="center", gap="small")
+    head.subheader(title)
+    return head
+
+
+def panel_asks(head, key: str):
+    """A place at the right of a section's heading line for what the section asks."""
+    return head.container(key=f"fs-asks-{key}", horizontal=True, gap="medium",
+                          horizontal_alignment="right", vertical_alignment="center")
+
+
+def ask(asks, label: str, help: "str | None" = None):
+    """One question on that line: its words, and beside them, for the page to add, the widget
+    that answers it (with its own label collapsed: it is there for a screen reader). The two
+    go onto a new line together."""
+    pair = asks.container(horizontal=True, gap="small", vertical_alignment="center",
+                          width="content")
+    pair.markdown(label, help=help)
+    return pair
+
+
+def reading_head(title: str):
+    """Open one reading's panel inside a section: its name at the left and, for the page to
+    write with ``.metric``, the reading at the right, over the end of its line. The metric's
+    label repeats the name, so it is there for a screen reader and not drawn."""
+    head = st.container(key=f"fs-reading-{heading_anchor(title)}", horizontal=True,
+                        horizontal_alignment="distribute", vertical_alignment="bottom", gap="small")
+    head.markdown(f"#### {title}")
+    return head
+
+
+def chart_legend(entries: "dict[str, str | None]") -> str:
+    """A chart's key, for the line above it: each name after a stroke of its color, and a name
+    with no color as words alone (what the chart measures). In the page's own type, which a
+    chart's own legend cannot take."""
+    return '<p class="fs-legend">' + "".join(
+        "<span>" + (f'<i style="background:{color}"></i>' if color else "")
+        + html.escape(name) + "</span>" for name, color in entries.items()) + "</p>"
+
+
+def show_legend(entries: "dict[str, str | None]", into=None) -> None:
+    """Write chart_legend's key: in a panel's head, given as ``into``, or where the page is."""
+    (into or st).markdown(chart_legend(entries), unsafe_allow_html=True)
+
+
+def show_chart(fig, key: str, *, short: bool = False, **kwargs):
+    """Draw a chart in a box of the grid's height, or of the row's where the row is a lead or
+    an even one, in place of a height of its own. ``short`` is for a few bars or one line of
+    context."""
+    fig.update_layout(height=None)
+    with st.container(key=f"fs-chart-{'short-' if short else ''}{key}"):
+        return st.plotly_chart(fig, width="stretch", height="stretch", **kwargs)
+
+
+# What Markdown would read as formatting. st.table takes every cell as Markdown, where three
+# stars alone are a rule across the cell and two dollar signs a formula between them.
+_MARKDOWN = re.compile(r"([\\`*_\[\]$~<>:#])")
+
+
+def _as_printed(value) -> str:
+    return _MARKDOWN.sub(r"\\\1", str(value))
+
+
+def figures_table(table, key: str, *, strong=(), left=(), rule_above=(), widths=(),
+                  wrap: bool = False) -> None:
+    """A small table in the page's own type: names at the left, figures and their headings at
+    the right, a hairline between rows. ``strong`` columns are the ones the table is for;
+    ``left`` ones hold words; a row in ``rule_above`` starts a second group; ``widths`` gives
+    the columns' shares in percent, the names' first, where equal ones do not fit; ``wrap``
+    lets a cell of words take a second line."""
+    # assets/site.css sets how every such table looks. What differs from one to the next is
+    # rules for that table alone: a Styler reaches neither the names' column nor the headings,
+    # and refuses a table whose names repeat.
+    key = f"fs-table-{'words-' if wrap else ''}{key}"
+    here, names, columns = f".st-key-{key}", list(table.index), list(table.columns)
+    rules = [f"{here} tbody td:nth-child({columns.index(column) + 2}) "
+             "{ font-weight: 600; color: var(--navy); }" for column in strong]
+    rules += [f"{here} tr > :nth-child({columns.index(column) + 2}) "
+              "{ text-align: left !important; padding-left: min(1.75rem, 2vw) !important; }" for column in left]
+    # In a narrow window a name takes a second line, where a figure or a date does not
+    longest = max((len(str(name)) for name in names), default=0)
+    rules.append(f"{here} tbody th {{ min-width: {min(7.5, 0.55 * longest):.1f}rem; }}")
+    rules += [f"{here}{here}{here} tbody td:nth-child({columns.index(column) + 2}) "
+              "{ min-width: 9rem; } "
+              f"{here}{here}{here} tbody td:nth-child({columns.index(column) + 2}) * "
+              "{ white-space: normal; }" for column in left
+              if table[column].astype(str).str.len().max() > 16]
+    rules += [f"{here} tbody tr:nth-child({names.index(row) + 1}) > * "
+              "{ border-top: 1px solid var(--slate); }" for row in rule_above]
+    rules += [f"{here} thead th:nth-child({n}) {{ width: {share}% !important; }}"
+              for n, share in enumerate(widths, 1)]
+    if wrap:
+        rules.append(f"{here} :is(th, td) {{ vertical-align: top; }}")
+    with st.container(key=key):
+        st.markdown("<style>" + "\n".join(rules) + "</style>", unsafe_allow_html=True)
+        st.table(table.style.format(_as_printed), border="horizontal")
 
 
 def heading_anchor(heading: str) -> str:
@@ -193,11 +260,7 @@ def jump_links(*headings: str) -> None:
 
 
 def render_sidebar_footer() -> None:
-    """Persistent contact footer at the bottom of the sidebar on every page.
-
-    Call once at the END of each page script so it renders below any
-    page-specific sidebar widgets.
-    """
+    """The contact lines at the foot of the sidebar, on every page."""
     with st.sidebar:
         st.markdown(
             "**Matt Orefice, CFA**  \n"

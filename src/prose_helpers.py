@@ -94,6 +94,19 @@ def escape_md(text: str) -> str:
     return str(text).replace("$", "\\$")
 
 
+def dollars(value: float, places: int = 0) -> str:
+    """An amount with a dollar sign: the minus before it, and none on nothing. A format of
+    "${:,.0f}" puts the minus after it."""
+    shown = round(value, places) + 0.0
+    return f"{'-' if shown < 0 else ''}${abs(shown):,.{places}f}"
+
+
+def signed(value: float, places: int = 0) -> str:
+    """A figure with its sign, and no minus on one that rounds to nothing: a drift of -0.04
+    to one place is "+0.0", where a format of "+.1f" prints "-0.0"."""
+    return f"{round(value, places) + 0.0:+,.{places}f}"
+
+
 def year_ranges(years: "list[int]") -> str:
     """[1999, 2000] -> "1999–2000"; [1929, 1999, 2000] -> "1929 and 1999–2000"."""
     spans: list[list[int]] = []

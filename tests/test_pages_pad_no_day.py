@@ -45,6 +45,7 @@ def test_no_page_formats_a_month_name_with_a_zero_padded_day():
     assert not found, found
 
 
-def test_the_performance_hovers_write_the_full_month_and_an_unpadded_day():
-    src = (ROOT / "pages" / "2_Performance.py").read_text(encoding="utf-8")
-    assert src.count("%{x|%B %-d, %Y}") == 3
+def test_the_cumulative_charts_hover_writes_the_full_month_and_an_unpadded_day():
+    """Home's and Performance's: one chart (charts.growth_chart)."""
+    src = (ROOT / "src" / "charts.py").read_text(encoding="utf-8")
+    assert src.count('hoverformat="%B %-d, %Y"') == 1
