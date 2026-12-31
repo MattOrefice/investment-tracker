@@ -554,7 +554,7 @@ with _grid.container(key="endow-panel-deployment-cash"):
                             "Current":   st.column_config.NumberColumn("Current",   format="%.1f%%"),
                             "Projected": st.column_config.NumberColumn("Projected", format="%.1f%%"),
                             "Target":    st.column_config.NumberColumn("Target",    format="%.1f%%"),
-                            "Change":    st.column_config.NumberColumn("Change",    format="%+.1f%%"),
+                            "Change":    st.column_config.NumberColumn("Change (pp)", format="%+.1f"),
                         },
                     )
 
@@ -618,7 +618,7 @@ with _grid.container(key="endow-panel-deployment-check"):
         column_config={
             "Actual Weight": st.column_config.NumberColumn("Actual Weight", format="%.1f%%"),
             "Target Weight": st.column_config.NumberColumn("Target Weight", format="%.1f%%"),
-            "Drift":         st.column_config.NumberColumn("Drift",         format="%+.1f%%"),
+            "Drift":         st.column_config.NumberColumn("Drift (pp)",    format="%+.1f"),
         },
     )
 
