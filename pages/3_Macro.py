@@ -11,7 +11,8 @@ st.set_page_config(page_title="Macro Dashboard", layout="wide")
 
 from src import factor_regime, factor_valuation, fomc, macro, shiller
 from src.asof import _when, as_of_banner, format_long_date, today_et
-from src.charts import GRAY, NAVY, OCHRE, SKY, SLATE, STEEL, house_style, labels_beside
+from src.charts import (GRAY, NAVY, OCHRE, SKY, SLATE, STEEL, clear_of_the_line, house_style,
+                        labels_beside)
 from src.config import IS_DEMO
 from src.macro import (
     format_ur_delta,
@@ -1273,7 +1274,7 @@ with col:
                     y=[v for _, v in _yc_pts],
                     mode="lines+markers+text",
                     text=[f"{v:.2f}%" for _, v in _yc_pts],
-                    textposition="top center", cliponaxis=False,
+                    textposition=clear_of_the_line([v for _, v in _yc_pts]), cliponaxis=False,
                     line=dict(color=_C["primary"], width=2),
                     marker=dict(size=8, color=_C["primary"]),
                     name="Treasury Yield (%)",

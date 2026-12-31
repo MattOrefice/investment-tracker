@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import json
 
-from src.charts import SLATE
+import pytest
+
+from src.charts import SLATE, clear_of_the_line
 from tests.page_layout import rendered
 from tests.render.test_macro_accuracy import macro_page  # noqa: F401  (fixture)
 
@@ -92,3 +94,22 @@ def test_a_sector_bars_figure_has_room_past_its_end(macro_page):
     assert min(printed) < 0 < max(printed), "premise: the fixture has a gain and a loss"
     for room in (high - max(printed), min(printed) - low):
         assert 230 * room / (high - low) > 42, (low, high, printed)
+
+
+@pytest.mark.parametrize("values, spots", [
+    ([4.45, 4.60, 4.85, 5.02], ["bottom right", "top left", "top left", "top left"]),
+    ([5.02, 4.85, 4.60], ["top right", "top right", "bottom left"]),
+    ([4.2, 4.0, 4.5], ["top right", "bottom center", "top left"]),
+    ([4.0, 4.5, 4.2], ["bottom right", "top center", "bottom left"]),
+], ids=["rising", "falling", "a low", "a high"])
+def test_a_points_label_goes_where_its_line_does_not(values, spots):
+    assert clear_of_the_line(values) == spots
+
+
+def test_the_yield_curves_labels_are_placed_clear_of_its_line(macro_page):
+    """Centered over its points, two of them had the rising curve drawn through them on a
+    monitor and three on a phone (December 2026)."""
+    at, _ = macro_page
+    curve = next(spec["data"][0] for key, spec in _charts(at).items() if "treasury-curve" in key)
+    yields = [float(text.rstrip("%")) for text in curve["text"]]
+    assert len(yields) == 8 and curve["textposition"] == clear_of_the_line(yields)

@@ -10,6 +10,7 @@ that had been looked at (December 2026). It reports:
     a page that scrolls sideways
     text printed over other text
     text cut off by its box, by its chart's edge or by the edge of the page
+    a line of a chart drawn through one of its labels
     a column with no width, whose figures are on the page and nowhere to be seen
     a table wider than its column, except in a narrow window, where it scrolls
 
@@ -105,6 +106,21 @@ FAULTS = r"""() => {
       if (b.width && (b.right > edge.right + 1.5 || b.left < edge.left - 1.5
                       || b.bottom > edge.bottom + 1.5 || b.top < edge.top - 1.5))
         say("past its chart's edge", label.textContent, b.left - edge.left, b.right - edge.right);
+    }
+  }
+  // A label with a series drawn through it. Each line is walked four pixels at a time.
+  for (const chart of main.querySelectorAll('.js-plotly-plot')) {
+    const labels = [...chart.querySelectorAll('.textpoint text, .annotation text')]
+      .map(t => [t.textContent, t.getBoundingClientRect()]).filter(([, b]) => b.width);
+    for (const line of labels.length ? chart.querySelectorAll('.scatterlayer path.js-line') : []) {
+      const place = line.getScreenCTM(), long = line.getTotalLength(), crossed = new Map();
+      for (let along = 0; along < long; along += 4) {
+        const p = line.getPointAtLength(along).matrixTransform(place);
+        for (const [said, b] of labels)
+          if (p.x > b.left + 1 && p.x < b.right - 1 && p.y > b.top + 3 && p.y < b.bottom - 3)
+            crossed.set(said, (crossed.get(said) || 0) + 1);
+      }
+      for (const [said, times] of crossed) if (times > 1) say('a line through a label', said);
     }
   }
   for (const table of main.querySelectorAll('[data-testid="stTable"]')) {

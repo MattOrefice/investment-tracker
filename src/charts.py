@@ -37,6 +37,29 @@ def correlation_bars(values: pd.Series, height: int = 320) -> go.Figure:
     return fig
 
 
+def clear_of_the_line(values: "list[float]") -> "list[str]":
+    """Where each point's own label goes (plotly's textposition, one to a point) so that the
+    line through the points does not run through it.
+
+    A label centered over a point of a rising line has the rest of the line through its right
+    half. It goes above and to the left there, above and to the right where the line falls,
+    and below at a low. The first and last labels stay on the plot's side of their points.
+    """
+    spots = []
+    for i, here in enumerate(values):
+        rises_to = values[i - 1] < here if i else None
+        rises_from = here < values[i + 1] if i + 1 < len(values) else None
+        if rises_to is None:
+            spots.append("bottom right" if rises_from else "top right")
+        elif rises_from is None:
+            spots.append("top left" if rises_to else "bottom left")
+        else:
+            spots.append({(True, True): "top left", (False, False): "top right",
+                          (True, False): "top center", (False, True): "bottom center"}
+                         [rises_to, rises_from])
+    return spots
+
+
 def labels_beside(fig: go.Figure) -> go.Figure:
     """Each label at the plot's right edge, as a tick of a right-hand axis.
 
