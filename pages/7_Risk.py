@@ -403,8 +403,8 @@ with col:
 
         with st.expander("How to read this section", expanded=False):
             st.markdown(
-                "Each scenario applies the **same factor betas** from the decomposition "
-                "above to a set of factor shocks: **estimated P&L = Σ (β × factor "
+                "Each scenario applies the **same factor betas** as the factor "
+                "decomposition to a set of factor shocks: **estimated P&L = Σ (β × factor "
                 "move)**. Yield and spread shocks are **translated to factor returns "
                 "through duration** before the beta is applied: a rate move becomes a "
                 "duration-implied price return, not a raw basis-point number. The "

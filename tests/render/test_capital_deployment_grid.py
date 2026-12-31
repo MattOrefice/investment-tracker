@@ -66,6 +66,25 @@ def unsplit(tmp_path, monkeypatch):
     return at
 
 
+@pytest.fixture
+def outside(tmp_path, monkeypatch):
+    """No amount entered, on a book whose bands are cut to a hundredth of a percent, so its
+    sleeves sit outside them and the check asks for corrective cash."""
+    import src.db
+    import src.prices
+    db = tmp_path / "book.db"
+    shutil.copyfile(FROZEN_BOOK, db)
+    os.chmod(db, 0o644)
+    with sqlite3.connect(db) as con:
+        assert con.execute("UPDATE asset_classes SET tolerance_band = 0.0001 "
+                           "WHERE parent_id IS NOT NULL").rowcount > 0
+    con.close()
+    monkeypatch.setattr(src.db, "DB_PATH", db)
+    monkeypatch.setattr(src.db, "_migrated_paths", set())
+    src.prices._reset_trailing_memo()
+    return _render(0.0)
+
+
 def _in(elements, panel):
     return [e for e, inside in elements if inside and inside[-1] == panel]
 
@@ -120,6 +139,17 @@ def test_the_rebalancing_check_ends_in_its_divider_and_methodology_keeps_the_ful
                   if e.type == "expander" and e.label == "Methodology"]
         assert len(method) == 1 and not elements[method[0]][1], name
         assert elements[method[0] - 1][0] is check[-1], "Methodology follows the check"
+
+
+def test_the_corrective_cash_help_names_deploy_new_cash_without_placing_it(outside):
+    """From 2,200px the check sits beside Deploy New Cash, not under it: the help on the
+    corrective cash names that section, without "above"."""
+    asked = [e for e in _in(rendered(outside), f"{P}check")
+             if e.type == "number_input" and e.key == "rebal_cash"]
+    assert len(asked) == 1, "premise: a sleeve outside its band asks for corrective cash"
+    assert asked[0].label == "Cash for corrective rebalancing ($)"
+    assert asked[0].help.endswith(". Routine contributions go in Deploy New Cash."), asked[0].help
+    assert "above" not in asked[0].help and "below" not in asked[0].help
 
 
 def test_the_caption_does_not_place_the_share_counts(amount):

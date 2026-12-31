@@ -667,7 +667,7 @@ with _grid.container(key="endow-panel-deployment-check"):
             help=(
                 f"Current SPAXX balance: ${spaxx_value:,.2f}"
                 f"{f', {_cash_nav}' if _cash_nav else ''}. "
-                "Routine contributions go in the section above."
+                "Routine contributions go in Deploy New Cash."
             ),
         )
 
