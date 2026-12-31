@@ -563,7 +563,7 @@ def scenario_insufficient_history_message(
     return (
         "Insufficient history: factor betas unavailable for stress testing "
         f"({n} trading day{'s' if n != 1 else ''} available, ~{min_obs} minimum). "
-        "Scenarios are suppressed until the factor decomposition above can be "
+        "Scenarios are suppressed until the factor decomposition can be "
         "estimated; this section populates together with it."
     )
 
@@ -573,7 +573,7 @@ def scenario_methodology_notes(durations: Optional[dict] = None) -> list[str]:
     durations = durations or _DEFAULT_DURATIONS
     return [
         "Mechanic: estimated P&L = Σ (factor beta × translated factor move), "
-        "reusing the same betas as the decomposition above; the scenario engine "
+        "reusing the factor decomposition's betas; the scenario engine "
         "does not re-estimate anything.",
 
         "Translation: equity shocks hit Mkt-RF directly. A yield move is "
