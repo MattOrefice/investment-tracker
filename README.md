@@ -8,7 +8,7 @@ Built by [Matt Orefice, CFA](https://www.linkedin.com/in/matthew-orefice-cfa-835
 
 ---
 
-![The Macro page: the business-cycle regime, with the recession, yield-curve, and unemployment readings behind it](docs/images/hero_macro.png)
+![The Macro page: the business-cycle regime and the readings behind it, over a table of every indicator, its latest value and where it ranks](docs/images/hero_macro.png)
 
 ---
 
