@@ -28,7 +28,8 @@ from src.market_snapshot import (
     SECTOR_ETFS, WINDOWS, missing_sectors_note, rank_sectors, trailing_returns,
 )
 from src.prices import get_prices
-from src.prose_helpers import and_list, cape_forty_sentence, cape_record_span, percentile_label
+from src.prose_helpers import (and_list, cape_forty_sentence, cape_record_span, percentile_label,
+                               signed)
 from src.prose_helpers import percentile_ordinal as _ordinal
 from src.ui_helpers import (figures_table, jump_links, key_figures, page_head, panel_head, panels,
                             reading_head, render_footer, render_page_header, show_chart,
@@ -564,8 +565,9 @@ with col:
                  "—" if _cur_usrec is None else ("Active" if _cur_usrec >= 0.5 else "No"), "",
                  "1 = NBER-declared recession; 0 = expansion; — = unavailable"),
                 ("Yield Curve (10Y–2Y)",
-                 f"{_cur_t10y2y:+.2f}%" if _cur_t10y2y is not None else "—", "",
-                 f"Negative = inverted; < {macro.REGIME_CURVE_TRIGGER:+.2f}% triggers Late-cycle"),
+                 f"{signed(_cur_t10y2y * 100)} bps" if _cur_t10y2y is not None else "—", "",
+                 f"Negative = inverted; under {signed(macro.REGIME_CURVE_TRIGGER * 100)} bps "
+                 "triggers Late-cycle"),
                 ("Unemployment Rate", f"{_cur_unrate:.1f}%" if _cur_unrate is not None else "—", "",
                  f"> {macro.REGIME_UNRATE_EARLY:.1f}% = Early-cycle; "
                  f"< {macro.REGIME_UNRATE_TIGHT:.1f}% = Late-cycle trigger"),
@@ -1207,7 +1209,6 @@ with col:
                               else "the full series")
                 _pctile_scope_note(_yc_pct, yc_window, t10y2y_bps)
                 yc_data     = t10y2y_bps.loc[yc_start:]
-                sign = "+" if current_spread_bps >= 0 else ""
                 fig_yc = go.Figure()
                 _add_recession_shading(fig_yc, rec_periods or [], yc_start)
                 fig_yc.add_trace(go.Scatter(
@@ -1222,8 +1223,8 @@ with col:
                 if _yr:
                     fig_yc.update_yaxes(range=_yr)
                 show_chart(labels_beside(fig_yc), "macro-curve-spread", short=True)
-                _head.metric("10Y − 2Y Spread", f"{sign}{current_spread_bps:.0f} bps")
-                _reading("10-year less 2-year yield", f"{sign}{current_spread_bps:.0f} bps",
+                _head.metric("10Y − 2Y Spread", f"{signed(current_spread_bps)} bps")
+                _reading("10-year less 2-year yield", f"{signed(current_spread_bps)} bps",
                          yc_pctile_w, yc_scope, t10y2y.dropna().index[-1], daily=True)
                 st.caption(
                     f"{curve_state} · "

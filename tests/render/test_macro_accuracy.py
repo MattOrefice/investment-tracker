@@ -69,13 +69,11 @@ def _series(series_id: str, start: str) -> pd.Series:
     return s[s.index >= pd.Timestamp(start)]
 
 
-@pytest.fixture(scope="module")
-def macro_page(tmp_path_factory):
+def _render(mp, tmp, series):
+    """Macro rendered offline on a copy of demo.db, FRED answered by ``series``."""
     import streamlit as st
     from streamlit.testing.v1 import AppTest
     import src.macro as macro
-    mp = pytest.MonkeyPatch()
-    tmp = tmp_path_factory.mktemp("macro")
     copy = tmp / "demo.db"
     shutil.copyfile(ROOT / "data" / "demo.db", copy)
     os.chmod(copy, 0o644)
@@ -83,13 +81,19 @@ def macro_page(tmp_path_factory):
     mp.setattr(db, "_migrated_paths", set())
     mp.setattr(db, "_RUNTIME_CACHE", None)
     mp.setattr(prices._SESSION, "get", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
-    mp.setattr(macro, "get_series", _series)
+    mp.setattr(macro, "get_series", series)
     mp.setattr(config, "IS_DEMO", True)
     st.cache_data.clear()
     at = AppTest.from_file(str(ROOT / "pages" / "3_Macro.py"), default_timeout=600).run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    texts = [str(e.value) for e in list(at.caption) + list(at.markdown) + list(at.info)]
-    yield at, texts
+    return at, [str(e.value) for e in list(at.caption) + list(at.markdown) + list(at.info)]
+
+
+@pytest.fixture(scope="module")
+def macro_page(tmp_path_factory):
+    import streamlit as st
+    mp = pytest.MonkeyPatch()
+    yield _render(mp, tmp_path_factory.mktemp("macro"), _series)
     st.cache_data.clear()
     mp.undo()
 
@@ -101,8 +105,8 @@ def _any(texts, needle):
 def test_the_regime_verdict_cites_what_fired(macro_page):
     at, texts = macro_page
     assert _any(texts, "**Current regime: Late-cycle.** Unemployment at 4.1% is below the 4.2% "
-                       "tight-labor threshold. Not triggered: the 2/10 curve at +0.31% is above "
-                       "the -0.25% inversion trigger.")
+                       "tight-labor threshold. Not triggered: the 2/10 curve at +31 bps is above "
+                       "the -25 bps inversion trigger.")
     assert not _any(texts, "The yield curve is inverted or labor markets are historically tight")
 
 
@@ -281,3 +285,57 @@ def test_the_anchor_is_the_one_streamlit_gives():
     assert heading_anchor("Cross-Asset Performance") == "cross-asset-performance"
     assert heading_anchor("6. Mean-Variance: Constrained Tangency (max 25%)") == (
         "6-mean-variance-constrained-tangency-max-25")
+
+
+# ── the 2/10 curve in one unit (December 2026) ────────────────────────────────
+
+def test_the_curve_is_in_basis_points_wherever_the_page_prints_it(macro_page):
+    """The key figure, its help and the regime's sentence printed the spread in percent
+    ("+0.31%", "< -0.25% triggers Late-cycle") above a table and a panel that print it in
+    basis points. The methodology keeps the series' own units (T10Y2Y < -0.25)."""
+    at, texts = macro_page
+    key = next(m for m in at.metric if m.label == "Yield Curve (10Y–2Y)")
+    panel = next(m for m in at.metric if m.label == "10Y − 2Y Spread")
+    row = _glance(at).loc["10-year less 2-year yield", "Latest"]
+    assert figures(at)["Yield Curve (10Y–2Y)"] == key.value == panel.value == row == "+31 bps"
+    assert key.help == "Negative = inverted; under -25 bps triggers Late-cycle", key.help
+    assert _any(texts, "the 2/10 curve at +31 bps is above the -25 bps inversion trigger")
+    assert _any(texts, "Late-cycle when T10Y2Y < -0.25 or UNRATE")
+
+
+def test_a_curve_that_rounds_to_nothing_reads_plus_zero(tmp_path, monkeypatch):
+    """-0.4 bps printed "-0 bps" in the panel and the table, beside a sentence calling the
+    curve flat at 0 bps."""
+    import streamlit as st
+
+    def flat(series_id, start):
+        s = _series(series_id, start)
+        if series_id == "T10Y2Y":
+            s.iloc[-1] = -0.004
+        return s
+
+    try:
+        at, texts = _render(monkeypatch, tmp_path, flat)
+    finally:
+        st.cache_data.clear()
+    panel = next(m for m in at.metric if m.label == "10Y − 2Y Spread")
+    row = _glance(at).loc["10-year less 2-year yield", "Latest"]
+    assert figures(at)["Yield Curve (10Y–2Y)"] == panel.value == row == "+0 bps", (
+        figures(at)["Yield Curve (10Y–2Y)"], panel.value, row)
+    assert _any(texts, "Not triggered: the 2/10 curve at +0 bps is above the -25 bps")
+    printed = texts + [m.value for m in at.metric] + list(_glance(at)["Latest"])
+    assert not [t for t in printed if re.search(r"(?<![\d.])-0(\.0+)? bps", t)]
+
+
+@pytest.mark.parametrize("label, curve, unrate, says", [
+    ("Late-cycle", -0.40, 4.5, "Late-cycle: the 2/10 curve at -40 bps is below the -25 bps "
+                               "inversion trigger."),
+    ("Early-cycle", 0.004, 6.0, "and the 2/10 curve at +0 bps is above the -25 bps inversion "
+                                "trigger."),
+    ("Mid-cycle", -0.004, 4.5, "neither late-cycle trigger fired. The 2/10 curve at +0 bps is "
+                               "above the -25 bps inversion trigger"),
+], ids=["fired", "early", "mid"])
+def test_each_regime_sentence_reads_the_curve_in_basis_points(label, curve, unrate, says):
+    from src import macro
+    text = macro.regime_explanation(label, curve, unrate)
+    assert says in text and not re.search(r"curve at \S*%|-0\.25%", text), text
