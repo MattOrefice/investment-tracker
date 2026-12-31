@@ -420,7 +420,7 @@ with col:
                 **_fall_rows(s.drawdown, LAST),
                 "Correlation": _ratio(s.correlation),
             } for name, s in bt.sleeve_statistics.items()}).T.rename_axis("Sleeve"),
-            "backtest-alone", widths=(22, 9, 11, 12, 19, 14, 13))
+            "backtest-alone", widths=(22, 9, 11, 11, 19, 15, 13))
         two_funds = any(len(s.mix) > 1 for s in bt.sleeves)
         st.caption(
             f"Each sleeve's hypothetical monthly returns as the backtest held it, {WINDOW}: its "
