@@ -31,6 +31,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from tests.page_layout import tables
+
 ROOT = Path(__file__).resolve().parents[1]
 NAN = float("nan")
 
@@ -532,7 +534,7 @@ def test_demo_mode_still_hides_the_page(monkeypatch):
     assert not at.exception
     assert [i.value for i in at.info] == [
         "The liquidity hierarchy is available in personal mode only."]
-    assert len(at.number_input) == 0 and len(at.dataframe) == 0 and len(at.metric) == 0
+    assert not (at.number_input or at.dataframe or at.table or at.metric)
 
 
 @pytest.fixture(scope="module")
@@ -622,12 +624,6 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
-def _frame(at, column):
-    found = [d.value for d in at.dataframe if column in list(d.value.columns)]
-    assert found, f"no table with a {column!r} column"
-    return found[0]
-
-
 def test_the_page_renders_the_plan_and_writes_nothing(monkeypatch, tmp_path, bootstrapped_book):
     at, book = _personal_page(monkeypatch, bootstrapped_book, tmp_path, SYNTHETIC_RESIDENCE)
     at.run()
@@ -649,24 +645,23 @@ def test_the_page_renders_the_plan_and_writes_nothing(monkeypatch, tmp_path, boo
     assert "**Rates.** Federal, tax year 2027: 20% ordinary" in said
     assert "(tax year 2027): 10% federal" in said
 
-    picks = _frame(at, "Est. realized gain/loss ($)")
+    picks = tables(at)["liquidity-picks"]
     assert list(picks["Ticker"]) == ["SPAXX", "VGIT", "JEPI"]
-    assert list(picks["Account"]) == ["Individual Taxable (Self-Directed)"] * 2 + [
+    assert list(picks.index) == ["Individual Taxable (Self-Directed)"] * 2 + [
         "Individual Taxable (TOD)"]
     assert list(picks["Why"]) == ["Cash and money market", "At a loss",
                                   "Lowest gain as a share of cost (part)"]
-    mets = {m.label: m.value for m in at.metric}
-    assert mets["Total raised"] == "$4,000.00"
-    assert mets["Est. realized gain/loss"] == "-$190.00"     # -200 + 1000/3000 * 30
+    # -200 + 1000/3000 * 30
+    assert "**Total raised:** \\$4,000.00. **Est. realized gain/loss:** -\\$190.00." in said
     assert f"Positions as of {PAGE_AS_OF} (Portfolio_Positions_Nov-02-2026.csv)" in said
 
-    skipped = _frame(at, "Also held in")
-    assert list(skipped["Ticker"]) == ["IEMG"] and list(skipped["Also held in"]) == ["Roth IRA"]
+    skipped = tables(at)["liquidity-wash-sales"]
+    assert list(skipped.index) == ["IEMG"] and list(skipped["Also held in"]) == ["Roth IRA"]
     assert "(IRS Publication 550 (2025), Wash Sales)" in said
     assert "Dividends Used To Buy More Stock" in said
 
-    alloc = _frame(at, "After the plan")
-    assert list(alloc["Class"]) == ["US stocks", "International stocks",
+    alloc = tables(at)["liquidity-allocation"]
+    assert list(alloc.index) == ["US stocks", "International stocks",
                                     "Themes and single stocks", "Hedged equity", "Bonds",
                                     "Real assets", "Alternatives", "Cash"]
     assert "Bank accounts outside the positions file are left out" in said
@@ -677,7 +672,7 @@ def test_the_page_renders_the_plan_and_writes_nothing(monkeypatch, tmp_path, boo
     assert ("Synthetica State 6% (Synthetica Revenue Dept., rate table T-1, 2026 edition); "
             "Synthetica City 4% ordinary and 3% on gains (Synthetica City Finance, rate "
             "table C-1: over \\$50,000, 2026 edition)") in said
-    ladder = _frame(at, "Cumulative net cash ($)")
+    [ladder] = [d.value for d in at.dataframe]
     notes = set(ladder["Why"])
     assert any("Synthetica State and Synthetica City" in n for n in notes), notes
     from tests.us_states import codes_in_text, states_named
@@ -703,8 +698,8 @@ def test_an_amount_beyond_the_taxable_holdings_says_how_short_it_falls(
     at.run()
     at.number_input[0].set_value(100_000).run()
     assert not at.exception, at.exception
-    picks = _frame(at, "Est. realized gain/loss ($)")
-    assert set(picks["Account"]) <= {"Individual Taxable (Self-Directed)",
+    picks = tables(at)["liquidity-picks"]
+    assert set(picks.index) <= {"Individual Taxable (Self-Directed)",
                                      "Individual Taxable (TOD)"}
     warned = " ".join(str(w.value) for w in at.warning)
     # Taxable sellable: SPAXX 1,000 + VGIT 2,000 + JEPI 3,000 + GAOSX 10,000 + QQQ 2,000.
@@ -726,4 +721,4 @@ def test_with_no_federal_rates_the_page_says_so_and_prices_nothing(
     errors = [e.value for e in at.error]
     assert len(errors) == 1 and "No federal tax rates" in errors[0], errors
     assert "has no federal_tax" in errors[0]
-    assert not at.number_input and not at.dataframe, "the page priced without rates"
+    assert not (at.number_input or at.dataframe or at.table), "the page priced without rates"

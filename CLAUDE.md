@@ -101,6 +101,22 @@
   it says none are on file. Their namesakes in data/seed/ are made up and
   only show the format.
 
+## Layout
+- Every page is set on one grid (decided by the owner on December 31, 2026).
+  `assets/site.css` is the site's one stylesheet, and `src/ui_helpers.py` holds the parts
+  a page is built from: `page_head`, `key_figures`, `page_notes`, `panels`, `panel_head`,
+  `reading_head`, `show_legend`, `show_chart` and `figures_table`. A page calls them and
+  writes no CSS of its own.
+- A page is its head, six key figures or none, a row of notes, then its sections. The
+  sections of a row open on one line, each with its name and its controls.
+- A chart's key is on its heading's line, and what a reference line means is in the
+  caption under the chart. Neither is printed over the series.
+- After a change to a page or to the stylesheet, run `python scripts/check_layout.py`
+  against the running app. It opens every page in a real browser at 3,408 by 1,640 (the
+  owner's monitor at 75% zoom) and four smaller sizes, and names what a glance at a picture
+  misses: text over text, text cut off, a page that scrolls sideways, a column with no
+  width. Then look at the pictures it saves.
+
 ## Simulated years (demo only)
 - The demo's history starts in October 2021 (decided by the owner on December 25,
   2026, changing the rule of October 18, 2026 on #667 that kept simulated history on the

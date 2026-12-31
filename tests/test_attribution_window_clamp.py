@@ -46,7 +46,7 @@ def test_page2_discloses_and_renders_a_clamped_window_live(monkeypatch):
     monkeypatch.setattr(src.db, "DB_PATH", tracker)
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=120).run()
-    [r for r in at.radio if r.key == "bf_period"][0].set_value("1Y").run()
+    [r for r in at.selectbox if r.key == "bf_period"][0].set_value("1Y").run()
     assert not at.exception, f"page raised: {at.exception}"
     infos = " ".join(str(i.value) for i in at.info)
     assert "Attribution from inception, June 9, 2026" in infos, infos

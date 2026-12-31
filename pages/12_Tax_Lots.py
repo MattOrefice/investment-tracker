@@ -32,10 +32,10 @@ from src.holdings import dividend_income, spaxx_modeled_income
 from src.prices import get_prices, total_return_series
 from src.prose_helpers import escape_md
 from src.config import get_demo_banner_text, IS_DEMO
-from src.ui_helpers import (demo_portfolio_phrase, render_footer, render_page_header,
-                            table_height, to_cents, wide_page)
+from src.ui_helpers import (ask, demo_portfolio_phrase, figures_table, key_figures, page_head,
+                            panel_asks, panel_head, panels, reading_head, render_footer,
+                            render_page_header, table_height, to_cents)
 render_page_header()
-wide_page()
 
 
 TODAY = today_et().isoformat()   # New York's date, as every rendered date is (#443)
@@ -75,30 +75,41 @@ def _fmt_pct(v: float) -> str:
 
 
 def _fmt_signed_dollar(v: float) -> str:
-    sign = "+" if v >= 0 else ""
-    return f"{sign}${v:,.2f}" if v >= 0 else f"-${abs(v):,.2f}"
+    """With its sign before the dollar's, and none on nothing."""
+    cents = round(v, 2)
+    return f"{'+' if cents > 0 else '-' if cents < 0 else ''}${abs(cents):,.2f}"
 
 
 def _fmt_signed_pct(v: float) -> str:
-    sign = "+" if v >= 0 else ""
-    return f"{sign}{v * 100:.1f}%"
+    return f"{v * 100:+.1f}%" if round(v * 100, 1) else "0.0%"
 
 
 # ── Page ──────────────────────────────────────────────────────────────────────
 
-if IS_DEMO:
-    st.info(get_demo_banner_text())
-
-st.title("Tax Lot Inventory")
-st.caption(
-    "Per-lot cost basis and unrealized gains, with tax-loss harvest "
-    "candidate detection and short-term vs long-term gain composition by sleeve."
+# Scope (#362): every taxable account. A lot in an IRA, a workplace plan or an HSA
+# carries no capital-gains consequence, so tax-advantaged accounts are not shown. A
+# taxable account whose lots are not in the ledger is DISCLOSED, before the empty
+# state, because an empty section would read as "no lots".
+_taxable = taxable_accounts()
+_account_names = {a["account_id"]: a["name"] for a in _taxable}
+_SCOPE = (
+    f"Scope: {demo_portfolio_phrase()}." if IS_DEMO else
+    "Scope: every taxable account"
+    + (f" ({', '.join(a['name'] for a in _taxable)})" if _taxable else "")
+    + ". IRAs, workplace plans, and HSAs are not shown: a lot there carries no "
+    "capital-gains consequence."
 )
-st.caption(as_of_banner())
 
-with st.expander("How to read this page", expanded=False):
+page_head("Tax Lot Inventory",
+          "What each lot cost, what it is worth, and what selling it would mean for tax."
+          ).caption(as_of_banner())
+_figures = st.container()
+_choice, _notes, _how = panels("thirds", "taxlots-notes", "choice", "notes", "more")
+for _note in ([get_demo_banner_text()] if IS_DEMO else []) + [_SCOPE]:
+    _notes.caption(_note)
+with _how.expander("How to read this page", expanded=False):
     st.markdown(
-        "- **Top metrics**: what the lots cost, what they are worth, and the unrealized "
+        "- **Figures**: what the lots cost, what they are worth, and the unrealized "
         "gain or loss, split into short-term (held a year or less, taxed at ordinary "
         "income rates) and long-term (held longer, taxed at the lower capital-gains "
         "rates).\n"
@@ -115,19 +126,6 @@ with st.expander("How to read this page", expanded=False):
         "unrealized gains, and so the most expensive sales, are."
     )
 
-# Scope (#362): every taxable account. A lot in an IRA, a workplace plan or an HSA
-# carries no capital-gains consequence, so tax-advantaged accounts are not shown. A
-# taxable account whose lots are not in the ledger is DISCLOSED, before the empty
-# state, because an empty section would read as "no lots".
-_taxable = taxable_accounts()
-_account_names = {a["account_id"]: a["name"] for a in _taxable}
-st.caption(
-    f"Scope: {demo_portfolio_phrase()}." if IS_DEMO else
-    "Scope: every taxable account"
-    + (f" ({', '.join(a['name'] for a in _taxable)})" if _taxable else "")
-    + ". IRAs, workplace plans, and HSAs are not shown: a lot there carries no "
-    "capital-gains consequence."
-)
 _unledgered = unledgered_taxable_notice([a["name"] for a in _taxable if not a["trades"]])
 if _unledgered:
     st.warning(_unledgered)
@@ -151,9 +149,9 @@ _DRIP_TOGGLE_HELP = (
 )
 
 # ── DRIP visibility toggle ────────────────────────────────────────────────────
-# Above the tiles, since it changes every figure on the page.
+# Under the figures, since it changes every one on the page.
 
-show_drip = st.toggle(
+show_drip = _choice.toggle(
     "Show DRIP reinvestments",
     value=True,
     key="tl_show_drip",
@@ -163,46 +161,29 @@ show_drip = st.toggle(
 # Single source of truth: all downstream computations use display_lots
 display_lots = lots if show_drip else lots[lots["lot_source"] != "drip"].copy()
 
-# ── Summary metric cards ──────────────────────────────────────────────────────
+# ── The page's figures ────────────────────────────────────────────────────────
 
 metrics = summary_metrics(display_lots)
 harvest_pool, harvest_n = compute_harvest_pool(display_lots)
 
-c1, c2, c3 = st.columns(3)
-c4, c5, c6 = st.columns(3)
-
-with c1:
-    st.metric("Total Cost Basis", _fmt_dollar(metrics["cost_basis_total"]))
-with c2:
-    st.metric("Total Market Value", _fmt_dollar(metrics["market_value_total"]))
-with c3:
-    gl = metrics["unrealized_gl_total"]
-    gl_pct = metrics["unrealized_gl_pct"]
-    st.metric(
-        "Total Unrealized G/L",
-        _fmt_signed_dollar(gl),
-        delta=_fmt_signed_pct(gl_pct),
-        delta_color="normal",
-    )
-# Net by character, so the two tiles sum to the total: they were gross gains, with
-# the losses nowhere on the tiles. LT is the total less ST in whole cents, so the
+# Net by character, so the two figures sum to the total: they were gross gains, with
+# the losses nowhere on the page's top line. LT is the total less ST in whole cents, so the
 # figures a reader adds up agree to the cent.
 _gl_cents = round(metrics["unrealized_gl_total"] * 100)
 _st_cents = round(metrics["unrealized_st_net"] * 100)
-with c4:
-    st.metric("Short-Term G/L", _fmt_signed_dollar(_st_cents / 100))
-with c5:
-    st.metric("Long-Term G/L", _fmt_signed_dollar((_gl_cents - _st_cents) / 100))
-with c6:
-    if harvest_n == 0:
-        st.metric("Harvest Candidate Pool", "$0.00")
-        st.caption(f"No lot with a loss above ${HARVEST_MATERIALITY_THRESHOLD:.0f}")
-    else:
-        st.metric("Harvest Candidate Pool", _fmt_dollar(abs(harvest_pool)))
-        st.caption(
-            f"{lot_count_label(harvest_n)} with a loss above "
-            f"${HARVEST_MATERIALITY_THRESHOLD:.0f}"
-        )
+with _figures:
+    key_figures("taxlots", [
+        ("Total Cost Basis", _fmt_dollar(metrics["cost_basis_total"]),
+         lot_count_label(len(display_lots))),
+        ("Total Market Value", _fmt_dollar(metrics["market_value_total"])),
+        ("Total Unrealized G/L", _fmt_signed_dollar(metrics["unrealized_gl_total"]),
+         f"{_fmt_signed_pct(metrics['unrealized_gl_pct'])} on cost"),
+        ("Short-Term G/L", _fmt_signed_dollar(_st_cents / 100), "Held a year or less"),
+        ("Long-Term G/L", _fmt_signed_dollar((_gl_cents - _st_cents) / 100), "Held longer"),
+        ("Harvest Candidate Pool", _fmt_dollar(abs(harvest_pool)) if harvest_n else "$0.00",
+         (f"{lot_count_label(harvest_n)} with a loss above" if harvest_n else
+          "No lot with a loss above") + f" ${HARVEST_MATERIALITY_THRESHOLD:.0f}"),
+    ])
 
 # The Performance page's current value adds two lines this page's lots do not hold
 # (#369): SPAXX's money-market income above its $1.00 NAV, and dividend income from each
@@ -219,7 +200,7 @@ if _div_income:
     _adds.append(f"\\${_div_income:,.2f} of dividend income, counted from each ex-date "
                  f"until a DRIP lot reinvests it or, where none does, held in SPAXX")
 if _adds:
-    st.caption(
+    _choice.caption(
         f"The Performance page's current value is "
         f"\\${_spaxx_income + _div_income:,.2f} higher: it adds "
         f"{' and '.join(_adds)}. Unrealized G/L is the same on both pages."
@@ -227,56 +208,44 @@ if _adds:
 
 # ── Lots: the filters, then the table ─────────────────────────────────────────
 
-st.subheader("Lots")
-fc1, fc2, fc3, fc4 = st.columns(4)
-
 all_sleeves = sorted(display_lots["sleeve"].unique().tolist())
 st_lot_count = int((display_lots["tax_status"] == "ST").sum())
 
-with fc1:
-    selected_sleeves = st.multiselect(
-        "Sleeve",
-        options=all_sleeves,
-        default=[],
-        placeholder="All sleeves",
-        label_visibility="visible",
+_asks = panel_asks(panel_head("Lots"), "taxlots")
+selected_sleeves = _asks.multiselect(
+    "Sleeve",
+    options=all_sleeves,
+    default=[],
+    placeholder="All sleeves",
+    label_visibility="collapsed",
+)
+tax_status_filter = _asks.selectbox(
+    "Tax Status",
+    options=["All", "ST only", "LT only"],
+    format_func={"All": "Short- and long-term", "ST only": "Short-term only",
+                 "LT only": "Long-term only"}.get,
+    label_visibility="collapsed",
+)
+gl_filter = _asks.selectbox(
+    "G/L Sign",
+    options=["All", "Gains only", "Losses only"],
+    format_func=lambda sign: "Gains and losses" if sign == "All" else sign,
+    label_visibility="collapsed",
+)
+days_to_lt_max = 366
+if st_lot_count:         # with every lot long-term there is nothing to filter by
+    days_to_lt_max = ask(
+        _asks, "Days until long-term, at most",
+        help="Shows the short-term lots within this many days of qualifying as long-term. "
+             "366 shows all."
+    ).number_input(
+        "Days until long-term, at most",
+        min_value=0,
+        max_value=366,
+        value=366,
+        step=5,
+        label_visibility="collapsed",
     )
-
-with fc2:
-    tax_status_filter = st.selectbox(
-        "Tax Status",
-        options=["All", "ST only", "LT only"],
-        index=0,
-    )
-
-with fc3:
-    gl_filter = st.selectbox(
-        "G/L Sign",
-        options=["All", "Gains only", "Losses only"],
-        index=0,
-    )
-
-with fc4:
-    if st_lot_count == 0:
-        st.number_input(
-            "Days until long-term, at most",
-            min_value=0,
-            max_value=366,
-            value=366,
-            step=5,
-            disabled=True,
-            help="Every lot is long-term, so there is nothing to filter.",
-        )
-        days_to_lt_max = 366
-    else:
-        days_to_lt_max = st.number_input(
-            "Days until long-term, at most",
-            min_value=0,
-            max_value=366,
-            value=366,
-            step=5,
-            help="Shows the short-term lots within this many days of qualifying as long-term. 366 shows all.",
-        )
 
 # Apply filters — sleeve filter starts from display_lots (respects DRIP toggle)
 filtered = apply_sleeve_filter(display_lots, selected_sleeves)
@@ -369,7 +338,7 @@ else:
         },
     )
 
-st.divider()
+_summary, _harvest = panels("lead", "taxlots-summary", "sleeves", "harvest")
 
 # ── Tax-Loss Harvest Candidates ───────────────────────────────────────────────
 
@@ -399,66 +368,29 @@ _candidates = compute_harvest_candidates(display_lots, st_tax_rate=_rates["st_ra
                                          lt_tax_rate=_rates["lt_rate"])
 _has_candidates = len(_candidates) > 0
 
-with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
+with _harvest:
+    panel_head("Tax-Loss Harvest Candidates")
     if not _has_candidates:
-        st.info(
+        st.markdown(
             f"No material harvest candidates at the action threshold "
-            f"(${HARVEST_ACTION_THRESHOLD:.0f} minimum loss, "
+            f"(\\${HARVEST_ACTION_THRESHOLD:.0f} minimum loss, "
             f"{HARVEST_PCT_THRESHOLD * 100:.0f}% minimum loss percentage)."
         )
+        # What one would be priced at, or why it would not be
+        st.caption(escape_md(f"One would show its {_rates_phrase}."))
     else:
         n_cands = len(_candidates)
         plural  = "s" if n_cands != 1 else ""
-        st.markdown(
+        st.markdown(escape_md(
             f"**{n_cands} material harvest candidate{plural} identified** "
             f"(≥ ${HARVEST_ACTION_THRESHOLD:.0f} loss and "
             f"≥ {HARVEST_PCT_THRESHOLD * 100:.0f}% loss percentage; "
             f"{_rates_phrase})."
-        )
+        ))
 
-        # Candidate summary table
-        rows = []
-        for c in _candidates:
-            ws = (
-                f"{format_long_date(c['wash_sale_start_date'])} – "
-                f"{format_long_date(c['wash_sale_end_date'])}"
-            )
-            rows.append(
-                {
-                    "Account":              _account_names.get(c["account_id"], "—"),
-                    "Ticker":               c["ticker"],
-                    "Sleeve":               c["sleeve"],
-                    "Tax Status":           c["tax_status"],
-                    "Shares":               c["shares"],
-                    "Unrealized Loss":      c["unrealized_loss"],
-                    "Unrealized Loss %":    c["unrealized_loss_pct"] * 100,
-                    "Est. Tax Benefit":     c["estimated_tax_benefit"],
-                    "Suggested Replacement": c["replacement_ticker"] or "—",
-                    "Wash Sale Window":     ws,
-                }
-            )
-
-        st.dataframe(
-            pd.DataFrame(rows),
-            height=table_height(len(rows)),
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "Account":               st.column_config.TextColumn("Account"),
-                "Ticker":                st.column_config.TextColumn("Ticker"),
-                "Sleeve":                st.column_config.TextColumn("Sleeve"),
-                "Tax Status":            st.column_config.TextColumn("Tax Status"),
-                "Shares":                st.column_config.NumberColumn("Shares", format="%.6f"),
-                "Unrealized Loss":       st.column_config.NumberColumn("Unrealized Loss", format="dollar"),
-                "Unrealized Loss %":     st.column_config.NumberColumn("Unrealized Loss %", format="%.1f%%"),
-                "Est. Tax Benefit":      st.column_config.NumberColumn("Est. Tax Benefit", format="dollar"),
-                "Suggested Replacement": st.column_config.TextColumn("Suggested Replacement"),
-                "Wash Sale Window":      st.column_config.TextColumn("Wash Sale Window"),
-            },
-        )
-
-        # Per-candidate action blocks
-        for c in _candidates:
+        # One reading a candidate: the loss, what it is worth, and what to do about it
+        _several = len({c["account_id"] for c in _candidates}) > 1
+        for n, c in enumerate(_candidates):
             ticker  = c["ticker"]
             shares  = c["shares"]
             price   = c["current_price"]
@@ -469,7 +401,17 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
             ws_s    = format_long_date(c["wash_sale_start_date"])
             ws_e    = format_long_date(c["wash_sale_end_date"])
 
-            st.markdown("---")
+            with reading_head(f"{ticker}, {sleeve}" + (
+                    f", {_account_names.get(c['account_id'], '—')}" if _several else "")):
+                st.metric("Unrealized Loss", _fmt_signed_dollar(-abs(loss)))
+            figures_table(pd.DataFrame({"": {
+                "Unrealized Loss %": _fmt_pct(c["unrealized_loss_pct"]),
+                "Tax Status": c["tax_status"],
+                "Est. Tax Benefit": ("—" if pd.isna(c["estimated_tax_benefit"]) else
+                                     _fmt_dollar(c["estimated_tax_benefit"])),
+                "Suggested Replacement": repl or "—",
+                "Wash Sale Window": f"{ws_s} – {ws_e}",
+            }}).rename_axis("Lot"), f"taxlots-harvest-{n}")
 
             if repl is not None:
                 repl_price = _get_replacement_price(repl, TODAY)
@@ -500,55 +442,39 @@ with st.expander("Tax-Loss Harvest Candidates", expanded=_has_candidates):
                     f"Do not repurchase {ticker} within 30 days before or after the sale."
                 ))
 
-st.divider()
-
 # ── Sleeve summary roll-up ────────────────────────────────────────────────────
-
-st.subheader("Sleeve Summary")
-st.caption(
-    "The lots above by SAA sleeve: their cost, their value, and the gain or loss in them."
-)
 
 rollup = get_sleeve_rollup(filtered)
 
-if rollup.empty:
-    st.info("No sleeve data to aggregate.")
-else:
-    st.dataframe(
-        # A fraction in the data; the column prints a percentage.
-        to_cents(rollup.assign(**{"Unrealized G/L %": rollup["Unrealized G/L %"] * 100}),
-                 "ST Gain", "LT Gain", "Unrealized Loss"),
-        height="content",
-        width="stretch",
-        hide_index=True,
-        column_config={
-            "Sleeve":           st.column_config.TextColumn("Sleeve"),
-            "Lot Count":        st.column_config.NumberColumn(
-                "Lots", format="%d",
-                help=(
-                    "Number of tax lots in this sleeve. Each purchase date and "
-                    "DRIP reinvestment creates a separate lot for cost-basis tracking."
-                ),
-            ),
-            "Cost Basis":       st.column_config.NumberColumn("Cost Basis", format="dollar"),
-            "Market Value":     st.column_config.NumberColumn("Market Value", format="dollar"),
-            "Unrealized G/L":   st.column_config.NumberColumn("Unrealized G/L", format="dollar"),
-            "Unrealized G/L %": st.column_config.NumberColumn("Unrealized G/L %", format="%.1f%%"),
-            "ST Gain":          st.column_config.NumberColumn("Short-Term Gains", format="dollar"),
-            "LT Gain":          st.column_config.NumberColumn("Long-Term Gains", format="dollar"),
-            "Unrealized Loss":  st.column_config.NumberColumn("Losses", format="dollar"),
-        },
-    )
+with _summary:
+    panel_head("Sleeve Summary")
+    if rollup.empty:
+        st.info("No sleeve data to aggregate.")
+    else:
+        # Each purchase date and each reinvested dividend is a lot of its own.
+        _sums = to_cents(rollup, "ST Gain", "LT Gain", "Unrealized Loss").set_index("Sleeve")
+        figures_table(pd.DataFrame({
+            "Lots": _sums["Lot Count"].map("{:,.0f}".format),
+            "Cost Basis": _sums["Cost Basis"].map(_fmt_dollar),
+            "Market Value": _sums["Market Value"].map(_fmt_dollar),
+            "Unrealized G/L": _sums["Unrealized G/L"].map(_fmt_signed_dollar),
+            "On cost": _sums["Unrealized G/L %"].map(_fmt_signed_pct),
+            "Short-Term Gains": _sums["ST Gain"].map(_fmt_dollar),
+            "Long-Term Gains": _sums["LT Gain"].map(_fmt_dollar),
+            "Losses": _sums["Unrealized Loss"].map(_fmt_signed_dollar),
+        }), "taxlots-sleeves", strong=("Unrealized G/L",))
+        st.caption("The lots above by SAA sleeve: their cost, their value, and the gain or loss "
+                   "in them.")
 
-    # Reconciliation note
-    total_mv_rollup = rollup["Market Value"].sum()
-    total_mv_lots = filtered["market_value"].sum()
-    if abs(total_mv_rollup - total_mv_lots) > 0.01:
-        st.warning(escape_md(
-            f"Sleeve roll-up total (${total_mv_rollup:,.2f}) differs from "
-            f"lot-level total (${total_mv_lots:,.2f}) by more than $0.01. "
-            "Check for data integrity issues."
-        ))
+        # Reconciliation note
+        total_mv_rollup = rollup["Market Value"].sum()
+        total_mv_lots = filtered["market_value"].sum()
+        if abs(total_mv_rollup - total_mv_lots) > 0.01:
+            st.warning(escape_md(
+                f"Sleeve roll-up total (${total_mv_rollup:,.2f}) differs from "
+                f"lot-level total (${total_mv_lots:,.2f}) by more than $0.01. "
+                "Check for data integrity issues."
+            ))
 
 if _rates["problem"]:
     _rates_method = (
@@ -587,7 +513,7 @@ else:
         + "\n\n"
     )
 
-with st.expander("Methodology", expanded=False):
+with _how.expander("Methodology", expanded=False):
     st.markdown(
         _rates_method +
         "**Capital loss offset hierarchy**: capital losses offset capital gains first "

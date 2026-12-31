@@ -27,15 +27,17 @@ from streamlit.testing.v1 import AppTest
 from src.demo_refresh import is_session
 from src.performance import MIN_TRADING_DAYS
 from tests.conftest import pin_today, point_at_frozen_book, unpin_leftovers
+from tests.page_layout import tables
 
 JANUARY_4 = date(2027, 1, 4)
 SESSION_14 = date(2027, 1, 22)
 SESSION_15 = date(2027, 1, 25)
 # day rendered -> the sessions the year holds through it
 SESSIONS = {JANUARY_4: 1, SESSION_14: 14, SESSION_15: 15}
-# Every tile the Risk-Adjusted Metrics section draws for a window that has figures.
-RISK_TILES = {"Std Dev (ann.)", "Sharpe", "Sortino", "Max DD", "VaR (95%)", "CVaR (95%)",
-              "Track. Err", "Info Ratio", "Beta", "Active Ret (ann.)"}
+# Every row Risk-Adjusted Metrics prints for a window that has figures.
+RISK_ROWS = ["Volatility, annualized", "Sharpe ratio", "Sortino ratio", "Maximum drawdown",
+             "One-day VaR, 95%", "One-day CVaR, 95%", "Active return, annualized",
+             "Tracking error", "Information ratio", "Beta"]
 # A session's move, by its place in a five-session cycle: never zero, so every session
 # is a day with a return, and not constant, so the figures are finite.
 _CYCLE = (0.004, -0.003, 0.002, -0.001, 0.003)
@@ -71,7 +73,12 @@ def _stage_sessions(book, through: date) -> None:
 
 
 def _window(at: AppTest):
-    return next(r for r in at.radio if r.key == "risk_metrics_window")
+    return at.selectbox(key="risk_metrics_window")
+
+
+def _rows(at: AppTest) -> "list[str]":
+    table = tables(at).get("performance-risk")
+    return [] if table is None else list(table.index)
 
 
 @pytest.fixture(scope="module")
@@ -95,7 +102,7 @@ def january(tmp_path_factory):
             at.run()
             first = {"exception": list(at.exception), "window": _window(at).value,
                      "longest": list(_window(at).options)[-1],
-                     "tiles": {m.label for m in at.metric} & RISK_TILES}
+                     "rows": _rows(at)}
             _window(at).set_value("YTD")
             at.run()
             rendered[day] = (first, at, (newest, in_year))
@@ -107,22 +114,22 @@ def january(tmp_path_factory):
 @pytest.mark.parametrize("day", list(SESSIONS))
 def test_the_premise_the_year_holds_that_many_sessions(january, day):
     """The book's newest close is the day rendered, the year holds the sessions the test
-    names, and the longest window, the one the page opens on, has every tile."""
+    names, and the longest window, the one the page opens on, has every row."""
     first, at, (newest, in_year) = january[day]
     assert (newest, in_year) == (day.isoformat(), SESSIONS[day])
     assert not first["exception"], first["exception"]
-    assert first["window"] == first["longest"] and first["tiles"] == RISK_TILES
+    assert first["window"] == first["longest"] and first["rows"] == RISK_ROWS
     assert not at.exception, at.exception
     assert _window(at).value == "YTD"
 
 
 @pytest.mark.parametrize("day", [JANUARY_4, SESSION_14])
 def test_before_the_fifteenth_session_the_page_says_why_the_ytd_figures_are_missing(january, day):
-    """The floor and the window's count, and nothing drawn for the window: no blank
-    tile, no error."""
+    """The floor and the window's count, and no table for the window: no blank cell, no
+    error."""
     _first, at, _ = january[day]
     assert [c.value for c in at.caption if "Insufficient data" in c.value] == [says(SESSIONS[day])]
-    assert {m.label for m in at.metric} & RISK_TILES == set(), "no tile, so none blank"
+    assert _rows(at) == []
     assert [e.value for e in at.error] == []
     assert [w.value for w in at.warning if "YTD" in w.value] == []
 
@@ -130,9 +137,9 @@ def test_before_the_fifteenth_session_the_page_says_why_the_ytd_figures_are_miss
 def test_on_the_fifteenth_session_the_ytd_figures_show(january):
     _first, at, _ = january[SESSION_15]
     assert [c.value for c in at.caption if "Insufficient data" in c.value] == []
-    assert {m.label for m in at.metric} & RISK_TILES == RISK_TILES
-    shown = {m.label: m.value for m in at.metric if m.label in RISK_TILES}
-    assert shown["Std Dev (ann.)"].endswith("%") and shown["Max DD"].endswith("%"), shown
+    assert _rows(at) == RISK_ROWS
+    shown = tables(at)["performance-risk"]
+    assert (shown.loc[RISK_ROWS[:6], "Portfolio"] != "—").all(), shown
     assert [e.value for e in at.error] == []
 
 
@@ -143,33 +150,24 @@ def test_the_sentence_states_the_floor_the_function_applies():
 
 
 def test_the_page_counts_from_the_series_and_flows_it_measures():
-    """The count in the sentence and the figures it stands in for come from the same
-    inputs: the page hands trading_days_in_window the series, the benchmark and the
-    flows it hands compute_risk_metrics. These renders hold no flow in 2027, so they
-    could not tell a count taken without the flows from one taken with them.
-
-    Three calls since #512: the empty window's own sentence, and the 1M and 3M counts
-    in the note under the tiles. Every one takes the same three inputs."""
+    """The count in the sentence and the figures it stands in for come from the same inputs:
+    the page hands trading_days_in_window the portfolio's series and flows it hands
+    compute_risk_metrics, and a benchmark it hands it too. These renders hold no flow in 2027,
+    so they could not tell a count taken without the flows from one taken with them. Where the
+    value series is withheld (#643) a benchmark stands in the portfolio's place in both."""
     import ast
     from pathlib import Path
     page = Path(__file__).resolve().parent.parent.parent / "pages" / "2_Performance.py"
+    source = page.read_text(encoding="utf-8")
     calls = {}
-    for node in ast.walk(ast.parse(page.read_text(encoding="utf-8"))):
+    for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and getattr(node.func, "id", "") in (
                 "compute_risk_metrics", "trading_days_in_window"):
-            calls.setdefault(node.func.id, []).append(node)
+            calls.setdefault(node.func.id, []).append(ast.unparse(node))
     assert {k: len(v) for k, v in calls.items()} == {"compute_risk_metrics": 1,
-                                                     "trading_days_in_window": 3}
-
-    def inputs(call):
-        kw = {k.arg: ast.unparse(k.value) for k in call.keywords}
-        return [ast.unparse(a) for a in call.args], kw.get("cashflows")
-
-    for counted in calls["trading_days_in_window"]:
-        assert inputs(counted) == inputs(calls["compute_risk_metrics"][0])
-    assert inputs(calls["compute_risk_metrics"][0]) == (["_pv_m", "_bl_for_metrics"], "_cf_m")
-    # Which are the series and the flows, unless the value series is withheld (#643):
-    # then the benchmark stands in, so its own row and the counts still show.
-    bound = [ast.unparse(n.value) for n in ast.walk(ast.parse(page.read_text(encoding="utf-8")))
-             if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "(_pv_m, _cf_m)"]
-    assert bound == ["(_bl_for_metrics, None) if _SERIES_GAP else (pv, cf)"]
+                                                     "trading_days_in_window": 1}
+    assert "(benchmark, None) if _SERIES_GAP else (pv, cf)" in source
+    counted, = calls["trading_days_in_window"]
+    assert ("(_risk_benchmarks[_measured],) * 2 if _SERIES_GAP else "
+            "(pv, _risk_benchmarks[_measured])") in counted, counted
+    assert counted.endswith("cashflows=None if _SERIES_GAP else cf)"), counted

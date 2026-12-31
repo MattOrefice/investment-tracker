@@ -21,8 +21,9 @@ import sqlite3
 import pandas as pd
 import pytest
 
+from tests.page_layout import tables
 from tests.test_sell_plan import (  # noqa: F401  (bootstrapped_book is a fixture)
-    ACCOUNTS, NAN, SECURITIES, SYNTHETIC_RESIDENCE, _frame, _personal_page, _pos,
+    ACCOUNTS, NAN, SECURITIES, SYNTHETIC_RESIDENCE, _personal_page, _pos,
     bootstrapped_book,
 )
 
@@ -123,24 +124,23 @@ def test_the_page_leaves_the_tracked_account_out_and_says_why(
     assert (f"Left out: **{name}**. A sale there is a withdrawal from the book the "
             "performance pages measure, and it moves that book's sleeves off their "
             "targets.") in said
-    picks = _frame(at, "Est. realized gain/loss ($)")
-    assert name not in set(picks["Account"])
+    picks = tables(at)["liquidity-picks"]
+    assert name not in set(picks.index)
     # The TOD account's lowest gains first: JEPI whole, then GAOSX in part.
     assert list(picks["Ticker"]) == ["JEPI", "GAOSX"]
     # IEMG's loss sits in the left-out account, so there is no loss to skip.
-    assert not [d for d in at.dataframe if "Also held in" in list(d.value.columns)]
+    assert "liquidity-wash-sales" not in tables(at)
     # The allocation follows the plan shown: 4,000 leave the household.
-    alloc = _frame(at, "After the plan")
-    assert alloc["Before"].sum() == pytest.approx(100.0)
+    before = tables(at)["liquidity-allocation"]["Before"].str.rstrip("%").astype(float)
+    assert before.sum() == pytest.approx(100.0, abs=0.4)        # eight weights to one place
 
     # Let in, the plan is the one without the rule.
     at.toggle[0].set_value(True).run()
     assert not at.exception, at.exception
     said = " ".join(str(c.value) for c in at.caption)
     assert "Left out:" not in said
-    picks = _frame(at, "Est. realized gain/loss ($)")
-    assert list(picks["Ticker"]) == ["SPAXX", "VGIT", "JEPI"]
-    assert list(_frame(at, "Also held in")["Ticker"]) == ["IEMG"]
+    assert list(tables(at)["liquidity-picks"]["Ticker"]) == ["SPAXX", "VGIT", "JEPI"]
+    assert list(tables(at)["liquidity-wash-sales"].index) == ["IEMG"]
 
 
 def test_with_no_tracked_account_the_page_says_it_leaves_none_out(

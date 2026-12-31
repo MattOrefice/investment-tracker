@@ -26,6 +26,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import FROZEN_BOOK, pin_today, point_at_frozen_book, unpin_leftovers
+from tests.page_layout import within
 
 ROOT = Path(__file__).resolve().parent.parent
 BOOKS = [ROOT / "data" / "demo.db", FROZEN_BOOK]
@@ -128,8 +129,9 @@ def test_the_performance_page_names_it_as_aggs(frozen):
     st.cache_data.clear()
     at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    metric = next(m for m in at.metric if m.label == "FI Sleeve Duration (Core FI + TIPS)")
-    assert metric.delta.endswith(" yrs vs AGG (5.7 yrs)"), metric.delta
+    figure, said = within(at, "fs-figure-duration")
+    assert figure.label == "Core Fixed Income and TIPS together" and figure.value.endswith(" years")
+    assert str(said.value).startswith("AGG: 5.7 years, a difference of "), said.value
     caption = next(str(c.value) for c in at.caption if "Durations from each fund" in str(c.value))
     assert f"{AGG_NAME}." in caption or f"{AGG_NAME}." in " ".join(
         str(c.value) for c in at.caption), caption

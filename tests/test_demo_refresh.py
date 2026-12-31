@@ -305,8 +305,8 @@ def test_the_landing_banner_reports_the_fetched_date_before_it_renders(tmp_path,
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(_ROOT / "app.py"), default_timeout=300).run()
     assert not at.exception, at.exception
-    banner = next(m.value for m in at.markdown if 'class="endow-recency"' in m.value)
-    banner = banner.split('class="endow-recency">')[1].split("</p>")[0]
+    from tests.page_layout import within
+    [banner] = [e.value for e in within(at, "fs-head") if e.type == "caption"]
     from datetime import timedelta
     from src.asof import today_et
     served = today_et()

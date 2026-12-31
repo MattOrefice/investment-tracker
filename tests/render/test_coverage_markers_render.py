@@ -32,6 +32,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.page_layout import figures, frames, tables, within
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 # The FROZEN TEST BOOK, not the owner's tracker.db (#302 test half): every scratch
 # copy below starts from tests/fixtures/frozen_book.db (public origin, #304 format),
@@ -150,6 +152,8 @@ def _all_text(at) -> list:
     for kind in ("warning", "error", "info", "success", "caption", "markdown",
                  "subheader", "title", "header"):
         out.extend(str(el.value) for el in getattr(at, kind, []))
+    out.extend(f"{metric.label} {metric.value}" for metric in at.metric)
+    out.extend(str(cell) for table in frames(at) for cell in table.to_numpy().ravel())
     return out
 
 
@@ -193,36 +197,24 @@ def test_partial_page2_suppresses_the_figures_it_cannot_compute(tmp_path, monkey
     but incomplete" has no referent; "—, not priced" does."""
     _skip_without_personal_inputs()
     at, _db = _render("2_Performance.py", "partial", tmp_path, monkeypatch)
-    # A LIST, not a dict: the portfolio and benchmark risk rows use identical
-    # labels ("Sharpe", "Max DD", "Std Dev (ann.)"), so collapsing them into a
-    # dict loses one of each and would silently assert against the wrong row.
-    pairs = [(str(m.label), str(m.value)) for m in at.metric]
+    shown = figures(at)
+    for label in ("Return since inception", "2026 to date"):
+        assert shown[label] == SUPPRESSED_TILE, (
+            f"{label!r} still renders {shown[label]} over an incomplete book")
+    # The line under a figure is a second place it can be said: the account's value stood
+    # under a withheld return.
+    under = [str(e.value) for e in within(at, "fs-figures-performance") if e.type == "caption"]
+    assert f"Account value {SUPPRESSED_TILE}" in under, under
+    assert not [m.label for m in at.metric if m.delta], "and a delta a third"
 
-    for frag in ("value", "YTD return"):
-        vals = [v for lbl, v in pairs if frag in lbl]
-        assert vals, f"no tile matching {frag!r} found"
-        assert all(v == SUPPRESSED_TILE for v in vals), (
-            f"{frag!r} tile still renders {vals} over an incomplete book")
-
-    # The DELTA is a second field on the same tile and was carrying the fabricated
-    # figure after the value was suppressed — "— (-59.97% SI cumulative)". Caught by
-    # an element-level digest diff, which a hash comparison would have hidden.
-    deltas = [(str(m.label), str(m.delta)) for m in at.metric
-              if any(f in str(m.label) for f in ("value", "YTD return"))]
-    for lbl, delta in deltas:
-        assert "%" not in delta, (
-            f"{lbl!r} suppressed its value but its delta still asserts {delta!r}")
-
-    # Portfolio row suppressed; BENCHMARK row must survive — a benchmark series is
+    # The portfolio's column suppressed; each BENCHMARK's must survive — a benchmark series is
     # unaffected by a portfolio holding that would not price, and suppressing it
     # would be its own fabrication (claiming we cannot compute something we can).
-    for lbl in ("Std Dev (ann.)", "Sharpe", "Max DD"):
-        vals = [v for l, v in pairs if l == lbl]
-        if not vals:
-            continue
-        assert SUPPRESSED_TILE in vals, f"portfolio {lbl} not suppressed: {vals}"
-        assert any(v != SUPPRESSED_TILE for v in vals), (
-            f"benchmark {lbl} was suppressed too: {vals}")
+    risk = tables(at)["performance-risk"]
+    for row in ("Volatility, annualized", "Sharpe ratio", "Maximum drawdown"):
+        assert risk.loc[row, "Portfolio"] == SUPPRESSED_TILE, f"portfolio {row} not suppressed"
+        assert (risk.loc[row].drop("Portfolio") != SUPPRESSED_TILE).all(), (
+            f"a benchmark's {row} was suppressed too: {risk.loc[row].to_dict()}")
 
 
 def test_partial_page11_refuses_to_prescribe(tmp_path, monkeypatch):
@@ -259,12 +251,11 @@ def test_control_page2_still_renders_its_figures(tmp_path, monkeypatch):
     from tests.conftest import ledger_alone
     with ledger_alone():
         at, _db = _render("2_Performance.py", "control", tmp_path, monkeypatch)
-    pairs = [(str(m.label), str(m.value)) for m in at.metric]
-    for frag in ("value", "YTD return"):
-        vals = [v for lbl, v in pairs if frag in lbl]
-        assert vals, f"no tile matching {frag!r} found"
-        assert all(v != SUPPRESSED_TILE for v in vals), (
-            f"{frag!r} tile is suppressed on a fully-priced book: {vals}")
+    shown = figures(at)
+    for label in ("Return since inception", "2026 to date"):
+        assert shown[label] != SUPPRESSED_TILE, f"{label!r} is suppressed on a fully-priced book"
+    assert any(str(e.value).startswith("Account value \\$")
+               for e in within(at, "fs-figures-performance") if e.type == "caption")
 
 
 def test_control_page11_still_assesses_bands(tmp_path, monkeypatch):
@@ -324,26 +315,29 @@ def test_page2_three_producers_report_the_same_unresolved_set(tmp_path, monkeypa
 #
 # Decided by the owner on October 17, 2026. With a holding unresolved, or one with no
 # price on dates it was held (#639), the Performance page withholds every figure
-# computed from the portfolio's value series: the summary line, the since-inception
-# tiles, the Period Returns table's portfolio column, VaR and CVaR (and the rest of the
-# portfolio and relative risk rows), the Stage 2 and Total tiles, the cumulative chart,
-# the Brinson-Fachler reconciliation and the daily-vs-Modified-Dietz comparison.
+# computed from the portfolio's value series: the key figures, the Period Returns table's
+# portfolio column, VaR and CVaR (and the rest of the portfolio and relative risk rows),
+# the Stage 2 and Total figures, the cumulative chart, the Brinson-Fachler reconciliation
+# and the daily-vs-Modified-Dietz comparison.
 # Benchmark figures still show. The series reader with no record raises a named error,
 # and each surface that reads it prints not_computed_sentence with its reason.
+
+OWN = ["Volatility, annualized", "Sharpe ratio", "Sortino ratio", "Maximum drawdown",
+       "One-day VaR, 95%", "One-day CVaR, 95%"]
+AGAINST = ["Active return, annualized", "Tracking error", "Information ratio", "Beta"]
+
 
 def _series_figures(at) -> dict:
     """Every figure page 2 computes from the value series, and the benchmark figures
     beside them, read off the rendered elements."""
     import json
-    pairs = [(str(m.label), str(m.value)) for m in at.metric]
     text = _all_text(at)
-    table = getattr(at.dataframe[0].value, "data", at.dataframe[0].value)
-    charts = [json.loads(c.proto.spec) for c in at.get("plotly_chart")]
+    growth, = within(at, "fs-chart-performance-growth")
     return {
-        "pairs": pairs,
-        "summary": next(t for t in text if "cumulative TWR" in t),
-        "table": table,
-        "lines": [tr.get("name") for tr in charts[0].get("data", [])],
+        "figures": {str(m.label): str(m.value) for m in at.metric},
+        "returns": tables(at)["performance-periods"],
+        "risk": tables(at)["performance-risk"],
+        "lines": [tr.get("name") for tr in json.loads(growth.proto.spec)["data"]],
         "bf": next(t for t in text if t.startswith("**BF decomposition:**")),
         "text": text,
     }
@@ -351,31 +345,22 @@ def _series_figures(at) -> dict:
 
 def _assert_series_withheld(at) -> None:
     f = _series_figures(at)
-    vals: dict = {}
-    for lbl, v in f["pairs"]:
-        vals.setdefault(lbl, []).append(v)
-    for lbl in ("vs. S&P 500", "vs. Custom Blended",
-                "Stage 2: Implementation", "Track. Err", "Info Ratio", "Beta",
-                "Active Ret (ann.)"):
-        assert vals[lbl] == [SUPPRESSED_TILE], (lbl, vals[lbl])
-    assert [v for lbl, v in f["pairs"] if lbl.startswith("YTD return")] == [SUPPRESSED_TILE]
-    assert [v for lbl, v in f["pairs"] if lbl.startswith("Total: Portfolio vs.")] == [
-        SUPPRESSED_TILE]
-    assert vals["Stage 1: SAA Design"] != [SUPPRESSED_TILE], "Stage 1 is two benchmarks"
-    # The portfolio row of each risk metric, then the benchmark row.
-    for lbl in ("Std Dev (ann.)", "Sharpe", "Sortino", "Max DD", "VaR (95%)", "CVaR (95%)"):
-        assert vals[lbl][0] == SUPPRESSED_TILE, (lbl, vals[lbl])
-    for lbl in ("Std Dev (ann.)", "Max DD", "VaR (95%)", "CVaR (95%)"):
-        assert vals[lbl][1] != SUPPRESSED_TILE, f"the benchmark's {lbl} was withheld too"
-    for words in ("cumulative TWR", "vs blended", "vs S&P 500"):
-        assert f"**{SUPPRESSED_TILE}** {words}" in f["summary"], f["summary"]
-    table = f["table"]
+    shown = f["figures"]
+    for label in ("Return since inception", "vs. S&P 500", "vs. Custom Blended", "2026 to date",
+                  "Stage 2: implementation", "Total: portfolio vs. 60/40"):
+        assert shown[label] == SUPPRESSED_TILE, (label, shown[label])
+    assert shown["Stage 1: SAA design"] != SUPPRESSED_TILE, "Stage 1 is two benchmarks"
+    risk, benchmarks = f["risk"], ["Custom Blended", "60/40", "S&P 500"]
+    assert set(risk.loc[OWN, "Portfolio"]) == {SUPPRESSED_TILE}
+    assert set(risk.loc[AGAINST, benchmarks].values.ravel()) == {SUPPRESSED_TILE}
+    withheld_too = risk.loc[[r for r in OWN if "ratio" not in r], benchmarks] == SUPPRESSED_TILE
+    assert not withheld_too.any(axis=None), risk
+    returns = f["returns"]
     for col in ("Portfolio", "vs S&P 500", "vs Blended"):
-        assert set(table[col]) == {SUPPRESSED_TILE}, (col, list(table[col]))
+        assert set(returns[col]) == {SUPPRESSED_TILE}, (col, list(returns[col]))
     for col in ("S&P 500", "Custom Blended"):
-        assert all(str(v).endswith("%") for v in table[col]), (col, list(table[col]))
-    assert "Portfolio" not in f["lines"]
-    assert {"S&P 500 (SPY)", "Custom Blended"} <= set(f["lines"])
+        assert all(str(v).endswith("%") for v in returns[col]), (col, list(returns[col]))
+    assert set(f["lines"]) == {"Custom Blended", "S&P 500"}
     assert f["bf"].endswith("vs. Stage 2: withheld"), f["bf"]
     assert ("Reconciliation is withheld with Stage 2 and the total, which are computed "
             "from the portfolio's value.") in f["text"]
@@ -409,8 +394,8 @@ def test_a_leading_gap_is_withheld_the_same_way(tmp_path, monkeypatch):
     assert (f"VOO has no committed price on {u.sessions} sessions it was held "
             f"(2025-05-01 to 2025-09-02). Returns and portfolio risk metrics are withheld"
             ) in warning
-    value = [str(m.value) for m in at.metric if "value" in str(m.label)]
-    assert value and value[0].startswith("$"), value
+    assert any(str(e.value).startswith("Account value \\$")
+               for e in within(at, "fs-figures-performance") if e.type == "caption")
 
 
 def test_control_page2_still_renders_its_series_figures(tmp_path, monkeypatch):
@@ -420,11 +405,11 @@ def test_control_page2_still_renders_its_series_figures(tmp_path, monkeypatch):
     with ledger_alone():
         at, _db = _render("2_Performance.py", "control", tmp_path, monkeypatch)
     f = _series_figures(at)
-    assert f"**{SUPPRESSED_TILE}** cumulative TWR" not in f["summary"]
-    assert all(str(v).endswith("%") for v in f["table"]["Portfolio"])
+    assert SUPPRESSED_TILE not in f["figures"].values(), f["figures"]
+    assert all(str(v).endswith("%") for v in f["returns"]["Portfolio"])
+    assert (f["risk"] != SUPPRESSED_TILE).all(axis=None), f["risk"]
     assert "Portfolio" in f["lines"]
     assert "vs. Stage 2: withheld" not in f["bf"]
-    assert dict(f["pairs"])["Stage 2: Implementation"] != SUPPRESSED_TILE
 
 
 def _unpriced_error():

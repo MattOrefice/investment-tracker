@@ -196,4 +196,4 @@ def test_the_naive_series_is_built_from_the_same_weights(monkeypatch, tmp_path):
 def test_stage_1s_caption_is_not_typed():
     src = (ROOT / "pages" / "2_Performance.py").read_text(encoding="utf-8")
     assert '"SAA blend vs. 60/40"' not in src and '"60/40 (60% SPY / 40% AGG)"' not in src
-    assert 'caption(f"SAA blend vs. {_naive_short}")' in src
+    assert """f"What the SAA's asset mix returned against {_naive_label}.\"""" in src

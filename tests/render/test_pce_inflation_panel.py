@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 
 from src import macro
+from tests.page_layout import tables
 
 
 # ── the reading ──────────────────────────────────────────────────────────────
@@ -92,8 +93,8 @@ def _page(tmp_path_factory, stub: dict):
         at = AppTest.from_file(str(ROOT / "pages" / "3_Macro.py"), default_timeout=600).run()
         assert not at.exception, [str(e.value) for e in at.exception]
         texts = [str(e.value) for e in list(at.caption) + list(at.markdown)]
-        glance = next(d.value for d in at.dataframe if "Percentile" in d.value.columns)
-        rows = {r[i]: r for r in glance.values.tolist() for i in range(2)}
+        glance = tables(at)["macro-glance"]
+        rows = dict(zip(glance.index, glance.values.tolist()))
         charts = [json.loads(c.proto.spec) for c in at.get("plotly_chart")]
         return {m.label: m.value for m in at.metric}, texts, rows, charts
     finally:
@@ -109,7 +110,9 @@ def page(tmp_path_factory):
 
 def test_the_panel_prints_both_and_reads_them(page):
     metrics, texts, _, _ = page
-    assert metrics["Headline PCE YoY"] == "3.6%" and metrics["Core PCE YoY"] == "3.1%"
+    assert metrics["Core PCE YoY"] == "3.1%"
+    assert any("</i>Core 3.1%<" in t and "</i>Headline 3.6%<" in t for t in texts), (
+        "the chart's key prints both")
     assert "#### PCE Inflation, Headline and Core: Year-over-Year" in texts
     reading = next(t for t in texts if t.startswith("Headline PCE inflation is "))
     assert reading.startswith(
@@ -122,18 +125,17 @@ def test_the_panel_prints_both_and_reads_them(page):
 
 
 def test_it_comes_before_core_cpi_in_its_section(page):
-    heads = [t for t in page[1] if t.startswith("#")]
-    at = heads.index("### Inflation & Real Rates")
-    assert [h[5:8] for h in heads[at + 1:at + 3]] == ["PCE", "Cor"], heads[at:at + 4]
+    heads = [t for t in page[1] if t.startswith("#### ")]
+    at = heads.index("#### PCE Inflation, Headline and Core: Year-over-Year")
+    assert heads[at + 1].startswith("#### Core CPI (ex Food & Energy)"), heads[at:at + 2]
 
 
-def test_the_chart_draws_both_and_labels_the_goal(page):
+def test_the_chart_draws_both_and_the_caption_names_the_goal(page):
     [chart] = [c for c in page[3] if [t.get("name") for t in c["data"]]
                == ["Headline PCE", "Core PCE"]]
-    assert chart["layout"]["showlegend"] is True
-    labels = [a["text"] for a in chart["layout"]["annotations"]]
-    assert "2%, the Fed's goal for headline PCE" in labels
-    assert any(t.startswith("Current core 3.1% (") for t in labels), labels
+    assert 2.0 in [s["y0"] for s in chart["layout"]["shapes"] if s["type"] == "line"]
+    assert any(t.startswith("As of Aug 2026 · ")
+               and t.endswith(" Dashed: 2%, the Fed's goal for headline PCE.") for t in page[1])
 
 
 def test_the_table_at_the_top_and_the_sources_list_carry_both(page):
@@ -150,9 +152,9 @@ def test_both_are_read_at_the_last_month_both_have(tmp_path_factory):
     month beside a core figure for the month before would read as a comparison."""
     ahead = _steady(3.6, last="2026-09-01")
     ahead["2026-09-01"] *= 1.05
-    metrics, texts, rows, _ = _page(tmp_path_factory, {
+    _, texts, rows, _ = _page(tmp_path_factory, {
         "PCEPI": ahead, "PCEPILFE": _steady(3.1), "CPILFESL": _steady(2.7)})
-    assert metrics["Headline PCE YoY"] == "3.6%"
+    assert rows["Headline PCE, 12-month"][0] == "3.6%"
     assert "Aug 2026" in rows["Headline PCE, 12-month"]
     assert any(t.startswith("As of Aug 2026 · headline: ") for t in texts)
 
@@ -161,7 +163,8 @@ def test_both_are_read_at_the_last_month_both_have(tmp_path_factory):
 def test_with_either_unavailable_the_panel_says_so(tmp_path_factory, down):
     stub = {"PCEPI": _steady(3.6), "PCEPILFE": _steady(3.1), "CPILFESL": _steady(2.7)}
     metrics, texts, rows, _ = _page(tmp_path_factory, stub | {down: OSError("no answer")})
-    assert "Headline PCE YoY" not in metrics and "Core PCE YoY" not in metrics
+    assert "Core PCE YoY" not in metrics
+    assert metrics["Core PCE, 12-month"] == ("—" if down == "PCEPILFE" else "3.1%")
     assert "**PCE Inflation**: data temporarily unavailable" in texts
     assert "Unavailable" in rows["Core PCE, 12-month"]
     assert metrics["Core CPI YoY"] == "2.7%", "core CPI does not wait on it"

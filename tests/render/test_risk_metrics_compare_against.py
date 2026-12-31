@@ -1,10 +1,10 @@
-"""The Performance page's risk metrics render against each "Compare against" option (#417).
+"""The Performance page's risk metrics are measured against each benchmark (#417).
 
-Selecting the 60/40 option raised `TypeError: '<=' not supported between instances of
-'builtin_function_or_method' and 'Timestamp'`. `_load_naive_benchmark` has returned a
-(series, gaps) pair since 710e9d3 (2026-07-08), and the risk-metrics branch took the pair
-as the series. No test selected that option. The branch now unpacks the pair, and the
-60/40 row carries the gap notice the Stage 1 chart already carries.
+A selector chose one of the three, and choosing the 60/40 raised `TypeError: '<=' not
+supported between instances of 'builtin_function_or_method' and 'Timestamp'`: a loader had
+returned a (series, gaps) pair since 710e9d3 (2026-07-08) and the page took the pair as the
+series. No test chose that option. The table has a column for each now, and a benchmark that
+could not be priced says so in its own.
 
 Rendered against the frozen test book, offline.
 """
@@ -13,44 +13,38 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import tables
+
 pytestmark = pytest.mark.usefixtures("frozen_book_module")
 
 PAGE = "pages/2_Performance.py"
 GAP_NOTICE = "benchmark cannot be priced"
+OWN = ["Volatility, annualized", "Sharpe ratio", "Sortino ratio", "Maximum drawdown",
+       "One-day VaR, 95%", "One-day CVaR, 95%"]
+AGAINST = ["Active return, annualized", "Tracking error", "Information ratio", "Beta"]
 
 
-def _render(compare_against: "str | None" = None) -> AppTest:
+def _render() -> AppTest:
     import streamlit as st
     st.cache_data.clear()
-    at = AppTest.from_file(PAGE, default_timeout=180)
-    at.run()
+    at = AppTest.from_file(PAGE, default_timeout=180).run()
+    st.cache_data.clear()
     assert not at.exception, [str(e.value) for e in at.exception]
-    if compare_against is not None:
-        at.radio(key="risk_bm_sel").set_value(compare_against).run()
-        assert not at.exception, (compare_against, [str(e.value) for e in at.exception])
     return at
 
 
-def _options() -> "list[str]":
-    return list(_render().radio(key="risk_bm_sel").options)
+def test_every_benchmark_has_its_own_figures_and_the_portfolios_against_it():
+    table = tables(_render())["performance-risk"]
+    assert list(table.columns) == ["Portfolio", "Custom Blended", "60/40", "S&P 500"]
+    assert list(table.index) == OWN + AGAINST
+    assert not (table.drop(columns="Portfolio") == "—").any(axis=None), table
+    assert (table.loc[OWN, "Portfolio"] != "—").all()
+    assert (table.loc[AGAINST, "Portfolio"] == "").all(), "the portfolio is not its own benchmark"
 
 
-def test_each_compare_against_option_renders_its_rows():
-    options = _options()
-    assert len(options) == 3 and any(o.startswith("60/40") for o in options), options
-    for option in options:
-        at = _render(option)
-        assert at.radio(key="risk_bm_sel").value == option
-        captions = [c.value for c in at.caption]
-        assert f"vs {option}" in captions, (option, captions)
-        tiles = {m.label for m in at.metric}
-        assert {"Track. Err", "Info Ratio", "Beta", "Active Ret (ann.)"} <= tiles, (option, tiles)
-
-
-def test_the_60_40_row_carries_the_gap_notice_the_chart_carries(monkeypatch):
-    """A gap in the 60/40 series: the risk metrics' 60/40 row prints the shared notice,
-    one more than the page prints with another benchmark selected (the Stage 1 chart's
-    own notice is there either way)."""
+def test_a_gap_in_the_60_40_series_carries_the_notice_the_chart_carries(monkeypatch):
+    """The risk table prints the shared notice; the Stage 1 chart, which reads the same
+    series, prints its own."""
     import src.benchmarks as bm_mod
     real = bm_mod.get_naive_series
 
@@ -60,17 +54,34 @@ def test_the_60_40_row_carries_the_gap_notice_the_chart_carries(monkeypatch):
             out.attrs["benchmark_gaps"] = [("60/40 Naive", "AGG", str(out.index[-1].date()))]
         return out
 
+    clean = sum(GAP_NOTICE in w.value for w in _render().warning)
     monkeypatch.setattr(bm_mod, "get_naive_series", gapped)
-    options = _options()
-    sixty_forty = next(o for o in options if o.startswith("60/40"))
-    blended = next(o for o in options if o.startswith("Custom Blended"))
-    with_6040 = sum(GAP_NOTICE in w.value for w in _render(sixty_forty).warning)
-    with_blended = sum(GAP_NOTICE in w.value for w in _render(blended).warning)
-    assert with_6040 == with_blended + 1, (with_6040, with_blended)
+    from tests.page_layout import within
+    at = _render()
+    assert sum(GAP_NOTICE in w.value for w in at.warning) >= clean + 2
+    assert [e.type for e in within(at, "fs-panel-performance-risk")].count("warning") == 1
 
 
-def test_a_clean_60_40_series_prints_no_gap_notice():
-    """The contrast: on the frozen book's own series, selecting 60/40 adds no notice."""
-    options = _options()
-    sixty_forty = next(o for o in options if o.startswith("60/40"))
-    assert not [w.value for w in _render(sixty_forty).warning if GAP_NOTICE in w.value]
+def test_a_clean_series_prints_no_gap_notice():
+    """The contrast, on the frozen book's own series."""
+    assert not [w.value for w in _render().warning if GAP_NOTICE in w.value]
+
+
+def test_a_benchmark_that_cannot_be_priced_leaves_the_others_and_the_portfolio(monkeypatch):
+    """Every close of the blend's missing: its column is dashes, and the portfolio's own
+    figures come from a benchmark that has one."""
+    import pandas as pd
+
+    import src.benchmarks as bm_mod
+
+    def none(start, end=None):
+        days = pd.date_range(start, end or start, freq="D")
+        out = pd.Series(float("nan"), index=days)
+        out.attrs["benchmark_gaps"] = [("US Large Core", "SPY", str(days[-1].date()))]
+        return out
+
+    monkeypatch.setattr(bm_mod, "get_custom_blended_series", none)
+    table = tables(_render())["performance-risk"]
+    assert (table["Custom Blended"] == "—").all()
+    assert (table.loc[OWN, "Portfolio"] != "—").all()
+    assert not (table[["60/40", "S&P 500"]] == "—").any(axis=None), table

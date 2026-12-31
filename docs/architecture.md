@@ -83,7 +83,8 @@ The analytics in `src/` import no Streamlit, so each function can be tested with
 | `tax_lots.py` | Lot-level cost basis, holding period, harvest candidates |
 | `drip.py` | Dividend tracking, reinvestment simulation |
 | `reports.py` | PDF assembly: data collection, Jinja2 render, WeasyPrint (Linux) / xhtml2pdf (Windows) |
-| `ui_helpers.py` | The page header and footer, jump links, and table formats every page shares |
+| `ui_helpers.py` | The parts every page is built from: its head, key figures, rows of sections, charts, and tables of figures |
+| `charts.py` | Charts drawn both on a page and in the PDF, and the site's chart colors |
 | `asof.py` | `as_of_banner()` — shared date display used on every page |
 
 ---
@@ -94,7 +95,7 @@ Pages in `pages/` import from `src/`, lay the results out, and draw the charts. 
 
 `app.py` is the landing page. Pages are registered explicitly via `st.Page(...)` calls passed to `st.navigation()` — not auto-discovered from `pages/`; a page absent from that list stays invisible in the sidebar even if it imports cleanly and passes its own tests (see the CHANGELOG entry "Risk page registered in navigation..."). The `IS_DEMO` flag from `src/config.py` gates write operations and shows a demo-mode banner; no page bypasses this check.
 
-The page frame, type sizes, and phone rules are one stylesheet in `app.py`; a page of wide tables asks for a wider frame with `ui_helpers.wide_page()`. The PDF is assembled by `src/reports.py` from the same data functions, with its own charts.
+Every page is set on one grid: three columns on a big monitor, two in a narrower window, one on a laptop or a phone. `assets/site.css` is its one stylesheet, which `app.py` puts on every page, and a page asks for its layout by calling a helper in `src/ui_helpers.py`, never by writing a rule. The font and the colors are the theme's, in `.streamlit/config.toml`. The PDF is assembled by `src/reports.py` from the same data functions, with its own charts.
 
 ---
 

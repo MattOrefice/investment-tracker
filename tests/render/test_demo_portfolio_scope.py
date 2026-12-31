@@ -24,6 +24,7 @@ import pytest
 import src.config as config
 import src.db as db
 import src.prices as prices
+from tests.page_layout import frames
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 DEMO_DB = ROOT / "data" / "demo.db"
@@ -79,7 +80,7 @@ def test_every_page_that_reads_portfolio_data_carries_the_demo_banner():
     assert {"pages/1_SAA.py", "pages/11_Capital_Deployment.py",
             "pages/12_Tax_Lots.py"} <= set(readers), "the scan must see the three it missed"
     missing = [p for p in readers
-               if "st.info(get_demo_banner_text())" not in (ROOT / p).read_text(encoding="utf-8")]
+               if "get_demo_banner_text()" not in (ROOT / p).read_text(encoding="utf-8")]
     assert not missing, f"pages showing portfolio data with no demo banner: {missing}"
 
 
@@ -136,7 +137,8 @@ def test_a_demo_empty_page_stops_before_it_imports_anything_that_reads_the_book(
             before |= {a.name for a in node.names}
         elif isinstance(node, ast.ImportFrom):
             before.add(node.module)
-    assert before == {"logging", "streamlit", "pandas", "src.config", "src.ui_helpers"}, before
+    assert before == {"logging", "streamlit", "pandas", "plotly.graph_objects", "src.config",
+                      "src.ui_helpers"}, before
     after = "\n".join(ast.unparse(n) for n in tree.body[stop + 1:])
     assert _PORTFOLIO_SOURCE.search(after), "the exemption is for a page that reads the book"
 
@@ -204,15 +206,13 @@ def test_the_import_and_sql_watch_sees_a_page_that_reads_the_book(render, watch_
 
 @pytest.mark.parametrize("page", _DEMO_EMPTY)
 def test_a_demo_empty_page_renders_only_the_personal_mode_message(render, watch_reads, page):
-    """'It renders nothing in demo mode', rendered: the header, the page's title and the
-    one personal-mode message, and nothing that reads the book on the way."""
+    """'It renders nothing in demo mode', rendered: the page's title and the one
+    personal-mode message, and nothing that reads the book on the way."""
     at = render(page.removeprefix("pages/"))
     assert [e.value for e in at.title] == ["Liquidity"]
     assert [e.value for e in at.info] == [
         "The liquidity hierarchy is available in personal mode only."]
-    markdown = [e.value for e in at.markdown]
-    assert len(markdown) == 1 and "endow-page-header" in markdown[0], markdown
-    for kind in ("warning", "error", "success", "caption", "header", "subheader",
+    for kind in ("markdown", "warning", "error", "success", "caption", "header", "subheader",
                  "metric", "dataframe", "table", "toggle", "button", "number_input",
                  "selectbox", "expander", "exception"):
         assert not list(getattr(at, kind)), (kind, [str(e) for e in getattr(at, kind)][:3])
@@ -249,15 +249,15 @@ def _texts(at):
         out += [e.value for e in getattr(at, kind) if isinstance(e.value, str)]
     out += [m.label for m in at.metric]
     out += [str(s.value) for s in at.selectbox]
-    for df in at.dataframe:
-        out += [" ".join(map(str, df.value.astype(str).values.ravel()))]
+    for table in frames(at):
+        out += [" ".join(map(str, table.astype(str).values.ravel()))]
     return out
 
 
 @pytest.mark.parametrize("page", SCOPE_PAGES)
 def test_the_demo_names_the_paper_trade_portfolio_and_nothing_personal(render, page):
     texts = _texts(render(page))
-    assert any(t.startswith("**Demo mode**") for t in texts), "no demo banner"
+    assert sum(t.startswith("**Demo mode**") for t in texts) == 1, "no demo banner"
     assert any(DEMO_SCOPE in t and "Paper-trade portfolio" in t for t in texts), (
         "no demo scope line")
     leaks = [(w, t[:120]) for t in texts for w in PERSONAL_WORDING if w in t]
@@ -266,8 +266,8 @@ def test_the_demo_names_the_paper_trade_portfolio_and_nothing_personal(render, p
 
 def test_the_demo_labels_follow_the_account(render):
     perf = render("2_Performance.py")
-    scope = next(c.value for c in perf.caption if c.value.startswith("Scope: "))
-    assert scope.startswith("Scope: **Paper-trade portfolio**, a simulated taxable account")
+    scope = next(c.value for c in perf.caption if "Scope: " in c.value)
+    assert "Scope: **Paper-trade portfolio**, a simulated taxable account" in scope
     cap = render("11_Capital_Deployment.py")
     assert [s.value for s in cap.selectbox if s.label == "Deploy into account"] == [
         "Paper-trade portfolio"]

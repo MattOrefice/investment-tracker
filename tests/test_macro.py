@@ -508,12 +508,12 @@ def test_the_usrec_metric_does_not_map_absence_to_zero():
 
 
 def test_the_badge_handles_a_declined_verdict():
-    """The classifier can now decline, and the badge must not index a colour map with
-    None. _REGIME_COLORS/_REGIME_PROSE are dict lookups keyed on the four labels."""
+    """The classifier can now decline, and the badge must not index the readings with
+    None. _REGIME_PROSE is a dict lookup keyed on the four labels."""
     src = _page_src()
     assert "_verdict.label is None" in src, "the page does not branch on a declined verdict"
-    assert "_REGIME_COLORS[_verdict.label]" in src, (
-        "the colour lookup is not on the verdict's label"
+    assert "_REGIME_PROSE[_verdict.label]" in src, (
+        "the reading's lookup is not on the verdict's label"
     )
     assert "no verdict" in src, "the declined state renders no text of its own"
 
@@ -764,7 +764,7 @@ def test_no_percentile_caption_references_a_raw_window_label():
 
     Asserted as a NEGATIVE over every percentile caption: no f-string that renders a
     windowed percentile may interpolate the raw window variable, only the derived
-    `*_scope` / `*_scope_short` phrases which collapse to "the full series" on a fallback.
+    `*_scope` phrase, which collapses to "the full series" on a fallback.
     """
     import re
 
@@ -781,17 +781,14 @@ def test_no_percentile_caption_references_a_raw_window_label():
     )
 
 
-def test_every_wired_panel_derives_both_scope_phrases():
+def test_every_wired_panel_derives_its_scope_phrase():
     """Count-asserted, because the caption pass is mechanical and a miss is silent — the
     wiring pass before it reported success having covered 12 of 13 sites (a two-space
     alignment defeated the pattern). A presence assertion would pass on one panel."""
     src = _page_src()
     n_scope = src.count('_scope = (f"the ')
-    n_short = src.count("_scope_short = (")
     assert n_scope == 14, f"{n_scope} panels derive a scope phrase, expected 14"
-    # GDP is drawn as bars with no label on the current reading, so it needs none.
-    assert n_short == 13, f"{n_short} panels derive a short scope phrase, expected 13"
-    assert 'else "the full series")' in src and 'else "full series")' in src
+    assert 'else "the full series")' in src
 
 
 @pytest.mark.parametrize("today, window, start", [

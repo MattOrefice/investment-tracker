@@ -759,19 +759,16 @@ def test_identity_bf_sum_reconciles_to_stage2(deposit, pytestconfig, tmp_path):
             assert not at.exception, f"page raised: {at.exception}"
             book = fp.Book(account_id=1, rule=RAW_CLOSE_RULE)
             for label in fp.WINDOWS:
-                [r for r in at.radio if r.key == "bf_period"][0].set_value(label).run()
+                [r for r in at.selectbox if r.key == "bf_period"][0].set_value(label).run()
                 assert not at.exception, f"page raised on {label}: {at.exception}"
-                tile = {m.label: m.value for m in at.metric}["Stage 2: Implementation"]
-                bf_tbl = next(d.value for d in at.dataframe if "Bench Wt" in d.value.columns)
+                tile = {m.label: m.value for m in at.metric}["Stage 2: implementation"]
                 start, end = book.window(label)
                 saa = fp.quarterly_blend_return(start, end)
-                held = float((bf_tbl["Bench Wt"] * bf_tbl["Bench Ret"].fillna(0.0)).sum()) / 10_000
                 bf = brinson_fachler_period(start, end, account_id=1)
                 assert not bf.empty, f"BF empty for {label} on the frozen book"
                 seen[label] = {
                     "tile_bps": int(str(tile).replace(" bps", "")),
                     "saa": saa,
-                    "held": held,
                     "twr": book.twr(start, end),
                     "value_ratio": book.value_ratio(start, end),
                     "flows": book.flows(start, end),

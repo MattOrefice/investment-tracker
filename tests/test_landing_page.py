@@ -1,57 +1,45 @@
-"""Tests for Phase 27 endowment-letter landing page styling (app.py).
+"""The landing page (app.py): the pages it lists, what it says of each, and the look it
+shares with every other page.
 
-Verifies CSS classes, color constants, card descriptions, and structural
-invariants introduced by the Phase 27 restyle.
+Phase 27 gave it the look of an endowment's letter by rules and a font of its own in app.py.
+Since December 2026 the whole site is set like a fund's factsheet: the font and the colors
+are the theme's (.streamlit/config.toml), the rules are assets/site.css, and Home is laid
+out by the helpers every page uses.
 """
 from __future__ import annotations
 
 import ast
 import pathlib
+import tomllib
 
-APP_PY = pathlib.Path(__file__).resolve().parent.parent / "app.py"
+from tests.stylesheets import rules, stylesheet
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+APP_PY = ROOT / "app.py"
+THEME = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))["theme"]
 
 
 def _app_text() -> str:
     return APP_PY.read_text(encoding="utf-8")
 
 
-def _app_words() -> str:
-    """app.py with every run of whitespace collapsed, so a pinned phrase is found
-    wherever the source wraps it."""
-    return " ".join(_app_text().split())
+# ── one look ──────────────────────────────────────────────────────────────────
+
+def test_the_theme_the_stylesheet_and_the_charts_share_one_navy():
+    from src.charts import NAVY
+    navy = rules(stylesheet())["", ":root"]["--navy"]
+    assert navy == NAVY == THEME["primaryColor"] == THEME["sidebar"]["backgroundColor"]
 
 
-# ── Test 1: Google Fonts EB Garamond link present ─────────────────────────────
-
-def test_app_py_imports_eb_garamond():
-    """app.py must include the Google Fonts link for EB Garamond."""
-    src = _app_text()
-    assert "EB+Garamond" in src or "EB Garamond" in src, (
-        "EB Garamond Google Fonts link not found in app.py"
-    )
-    assert "fonts.googleapis.com" in src, (
-        "Google Fonts stylesheet link not found in app.py"
-    )
+def test_headings_and_figures_are_set_in_one_serif():
+    name, _, source = THEME["headingFont"].partition(":")
+    assert name.strip("'") == "EB Garamond" and source.startswith("https://fonts.googleapis.com/")
+    assert rules(stylesheet())["", ":root"]["--serif"].startswith("'EB Garamond', ")
 
 
-# ── Test 2: endow-* CSS classes present ───────────────────────────────────────
-
-def test_app_py_uses_endow_classes():
-    """app.py must reference each required endow-* CSS class."""
-    src = _app_text()
-    required = ["endow-title", "endow-card", "endow-card-header", "endow-card-body"]
-    for cls in required:
-        assert cls in src, f"CSS class '{cls}' not found in app.py"
-
-
-# ── Test 3: navy color constant ───────────────────────────────────────────────
-
-def test_navy_color_is_correct():
-    """The navy accent color #1e3a5f must appear in app.py."""
-    src = _app_text()
-    assert "#1e3a5f" in src, (
-        "Navy color #1e3a5f not found in app.py — color may have drifted"
-    )
+def test_a_dark_device_gets_the_same_page():
+    """The charts and the stylesheet's colors are for white paper."""
+    assert THEME["base"] == "light" and "dark" not in THEME
 
 
 # ── Test 4: the cards ─────────────────────────────────────────────────────────
@@ -80,7 +68,7 @@ def test_every_page_has_a_card_in_its_sidebar_group():
 
 def test_no_card_is_cut_short():
     """Each description was clamped to three lines and ended in "…" on a laptop."""
-    assert "-webkit-line-clamp" not in _app_text()
+    assert "line-clamp" not in stylesheet() + _app_text()
 
 
 def test_card_descriptions_unchanged():
@@ -109,7 +97,7 @@ def test_card_descriptions_unchanged():
 # ── Sleeve count derived, not hardcoded ───────────────────────────────────────
 
 def test_landing_sleeve_count_is_derived_not_hardcoded():
-    """The intro and SAA card must not hardcode a sleeve count.
+    """The SAA card must not hardcode a sleeve count.
 
     '10-sleeve' froze the pre-restructure taxonomy into landing prose that
     renders in BOTH modes (the demo book has 12 sleeves, the personal book 9).
@@ -145,18 +133,12 @@ def test_sidebar_footer_call_still_present():
     )
 
 
-# ── Phase 36 additions ────────────────────────────────────────────────────────
-
-def test_intro_prose_positions_follow_the_policy():
-    """The intro says positions follow the SAA, not the macro dashboard. Pinned: Phase 36
-    as 'policy-driven, not view-driven'; the writing sweep (audit item 14) states the
-    positive claim without the contrast, and this pins the new sentence deliberately."""
-    src = _app_words()
-    assert "valuation, and cross-asset returns; positions follow the SAA." in src, (
-        "Intro prose no longer says positions follow the SAA"
-    )
-    assert "it does not set positions" not in src
-    assert "policy-driven, not view-driven" not in src
-    assert "warrant any tactical tilt" not in src, (
-        "TAA-flavored phrase 'warrant any tactical tilt' still present in app.py"
-    )
+def test_positions_follow_the_policy_and_not_the_macro_page():
+    """Pinned: Phase 36 as 'policy-driven, not view-driven', in Home's introduction. The
+    introduction is one line now, so the SAA's card says it, and so does the Macro page of
+    itself (December 2026)."""
+    text = {script: text for cards in _literal("_CARDS").values() for script, _name, text in cards}
+    assert "positions follow the targets." in text["pages/1_SAA.py"]
+    macro = (ROOT / "pages" / "3_Macro.py").read_text(encoding="utf-8")
+    assert "positions follow the SAA." in " ".join(macro.split())
+    assert "warrant any tactical tilt" not in _app_text(), "a tactical view of the macro page"

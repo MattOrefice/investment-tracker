@@ -14,12 +14,13 @@ import plotly.graph_objects as go
 
 st.set_page_config(page_title="Risk", layout="wide")
 
-from src.asof import as_of_banner, today_et
+from src.asof import as_of_banner, format_long_date, today_et
 from src.asset_evaluation import sleeves_left_out
 from src.config import get_demo_banner_text, IS_DEMO
 from src.factors import SIG_LEGEND, fmt_p, sig_marker
 from src.holdings import (UnpricedHoldingError, get_current_market_value, get_inception_date,
                           get_portfolio_account, get_portfolio_account_id)
+from src.prose_helpers import signed
 from src.reports import not_computed_sentence
 from src.risk import (
     CREDIT_PROXY_DISCLOSURE,
@@ -39,8 +40,10 @@ from src.risk import (
 )
 from src.simulated_history import (disclosure, portfolio_history, unavailable_note,
                                    years_or_reason)
-from src.ui_helpers import (demo_portfolio_phrase, figures_right, render_footer,
-                            render_page_header, require_portfolio_account)
+from src.charts import NAVY, sleeve_bars
+from src.ui_helpers import (demo_portfolio_phrase, figures_table, key_figures, page_head,
+                            page_notes, panel_head, panels, render_footer, render_page_header,
+                            require_portfolio_account, show_chart, show_legend)
 
 
 def _usd(v: float) -> str:
@@ -74,39 +77,25 @@ _years, _why_no_years = _load_years(inception)
 _start    = _years.base if _years else inception
 _from     = _years.since if _years else "inception"
 
-if IS_DEMO:
-    st.info(get_demo_banner_text())
+# The banner's slot is written again once the current value is priced below: in personal mode
+# during market hours that read can serve today's unsettled bar (#160, item 4i).
+_status = page_head("Risk", "What drives the portfolio's volatility: five factors, the sleeves, "
+                            "and what five hypothetical shocks would do to it.")
+_status.caption(as_of_banner())
+_figures = st.container()
+_notes = st.container()
 
 col = st.container()
 with col:
-    st.title("Risk")
-    st.caption(
-        "Portfolio factor-risk decomposition · five-factor simultaneous "
-        f"regression, daily excess returns since {_from}."
-    )
-    st.caption(
-        f"Scope: {demo_portfolio_phrase(_years.since if _years else None)}." if IS_DEMO else
-        f"Scope: **{get_portfolio_account()['display_name']}**, the self-directed "
-        "taxable book (traded ledger); retirement and externally-managed accounts "
-        "are excluded and appear on the Household View."
-    )
-    # A slot, written again once the current value is priced below: in personal mode
-    # during market hours that read can serve today's unsettled bar (#160, item 4i).
-    _asof_slot = st.empty()
-    _asof_slot.caption(as_of_banner())
-    if _years:
-        st.caption(disclosure(_years))
-    elif _why_no_years:
+    if _why_no_years:
         st.warning(unavailable_note(inception, _why_no_years))
-    st.divider()
 
-    # From 2,200px the decomposition and the scenario stress test sit side by side
-    # (app.py's stylesheet), each ending in a divider. The decomposition's panel is
+    # The factors, then the shocks that apply their betas. The decomposition's panel is
     # written in two parts, around the paths that stop before the scenarios.
-    _grid_factors = st.container(key="endow-grid-risk-factors")
-    _decomposition = _grid_factors.container(key="endow-panel-risk-decomposition")
+    _decomposition, _scenarios = panels("tail", "risk-factors", "decomposition", "scenarios")
     with _decomposition:
-        st.subheader("Factor Decomposition")
+        panel_head("Factor Decomposition")
+        _decomposition_table = st.container()
 
         with st.expander("How to read this section", expanded=False):
             st.markdown(
@@ -130,6 +119,17 @@ with col:
                 "not purely security-specific noise. Sample size (n) and the date "
                 "window are shown so the estimates can be judged in context."
             )
+
+    _scope = (f"Scope: {demo_portfolio_phrase(_years.since if _years else None)}." if IS_DEMO else
+              f"Scope: **{get_portfolio_account()['display_name']}**, the self-directed "
+              "taxable book (traded ledger); retirement and externally-managed accounts "
+              "are excluded and appear on the Household View.")
+
+    def _page_notes(*more: str) -> None:
+        with _notes:
+            page_notes("risk", " ".join(x for x in (
+                get_demo_banner_text() if IS_DEMO else "", _scope,
+                disclosure(_years) if _years else "") if x), *more)
 
     end_date  = today_et().isoformat()
 
@@ -164,18 +164,19 @@ with col:
         prices, so with current prices it returned `ok`, which has no min_obs, and the
         page raised KeyError. Each result carries its own status; read that one.
 
-        Its caller draws the divider above it: on the full page that divider ends the
-        Scenario Stress Test's panel, which sits beside the decomposition from 2,200px."""
+        Returns its result, or None where there is too little history for one."""
         # ══════════════════════════════════════════════════════════════════════════
         #  Section 3 — Risk contribution (Euler / marginal-contribution-to-risk)
         # ══════════════════════════════════════════════════════════════════════════
-        st.subheader("Risk Contribution")
-        st.caption(
-            "Total policy volatility decomposed into each sleeve's contribution: "
-            "risk share beside capital share, because correlation makes them differ."
-        )
-
-        with st.expander("How to read this section", expanded=False):
+        _head = panel_head("Risk Contribution")
+        _chart, _table, _reading = panels("thirds", "risk-contribution", "chart", "table", "notes")
+        with _reading:
+            st.markdown(
+                "Total policy volatility decomposed into each sleeve's contribution: "
+                "risk share beside capital share, because correlation makes them differ.")
+            _reading_figures = st.container()
+            _how = st.expander("How to read this section", expanded=False)
+        with _how:
             st.markdown(
                 "Policy volatility is split into per-sleeve **risk contributions** "
                 "via the **Euler decomposition**: each sleeve's marginal contribution "
@@ -193,91 +194,62 @@ with col:
         rc = _get_risk_contribution(_start, end_date)
 
         if rc["status"] == "insufficient_history":
-            st.info(risk_contribution_insufficient_history_message(rc["n"], rc["min_obs"]))
+            _reading_figures.info(
+                risk_contribution_insufficient_history_message(rc["n"], rc["min_obs"]))
         else:
             if _left_out := sleeves_left_out([s["sleeve"] for s in rc["sleeves"]]):
-                st.warning(_left_out)
+                _reading_figures.warning(_left_out)
 
             # ── Low-confidence caveat on the [60, 120) observation band ───────────
             if rc.get("low_confidence"):
-                st.warning(risk_contribution_low_confidence_caveat(rc["n"]))
+                _reading_figures.warning(risk_contribution_low_confidence_caveat(rc["n"]))
 
-            st.metric("Policy / SAA volatility (annualized)", f"{rc['portfolio_vol'] * 100:.1f}%")
-            st.caption(
-                "Computed from SAA target weights and sleeve-benchmark proxies: this "
-                "is the policy portfolio's volatility, not the realized volatility of "
-                "current holdings, which the Performance page shows."
-            )
-
-            # From 2,200px the chart and its caption sit beside the table and its two
-            # captions (app.py's stylesheet).
-            _grid_contribution = st.container(key="endow-grid-risk-contribution")
-            with _grid_contribution.container(key="endow-panel-risk-contribution-chart"):
-                # Grouped horizontal bars: each sleeve's risk share beside its capital
-                # share, sorted by risk share (rc["sleeves"] is already risk_pct-desc).
-                # Where the navy (risk) bar exceeds the grey (weight) bar the sleeve is a
-                # risk concentrator; where it falls short it diversifies — the
-                # "10% allocation ≠ 10% of risk" point at a glance. Display-only: consumes
-                # the SAME computed values as the table below, no recomputation.
-                _RC_RISK_COLOR   = "#2E4057"   # navy — risk share (emphasis)
-                _RC_WEIGHT_COLOR = "#9E9E9E"   # slate — weight share (reference)
+            with _chart:
+                # Each sleeve's risk share beside its capital share, sorted by risk share
+                # (rc["sleeves"] is already risk_pct-desc). Where the navy bar exceeds the grey
+                # the sleeve concentrates risk; where it falls short it diversifies. The same
+                # values as the table's, not computed again.
+                show_legend({"Risk share": NAVY, "Capital share": "#b9c4d1"}, into=_head)
                 _rc_names   = [s["sleeve"] for s in rc["sleeves"]]
                 _rc_weights = [s["weight"] * 100 for s in rc["sleeves"]]
                 _rc_risks   = [s["risk_pct"] * 100 for s in rc["sleeves"]]
                 _fig_rc = go.Figure()
-                _fig_rc.add_trace(go.Bar(
-                    y=_rc_names, x=_rc_weights, name="Weight % (capital share)",
-                    orientation="h", marker_color=_RC_WEIGHT_COLOR,
-                    hovertemplate="<b>%{y}</b><br>Weight: %{x:.1f}%<extra></extra>",
-                ))
-                _fig_rc.add_trace(go.Bar(
-                    y=_rc_names, x=_rc_risks, name="Risk % (volatility share)",
-                    orientation="h", marker_color=_RC_RISK_COLOR,
-                    hovertemplate="<b>%{y}</b><br>Risk: %{x:.1f}%<extra></extra>",
-                ))
-                _fig_rc.update_layout(
-                    barmode="group",
-                    height=440,
-                    margin=dict(l=0, r=10, t=10, b=0),
-                    paper_bgcolor="white", plot_bgcolor="white",
-                    font=dict(color="#333333"),
-                    xaxis=dict(title="Share of total (%)", gridcolor="#EBEBEB", ticksuffix="%"),
-                    yaxis=dict(autorange="reversed"),   # highest risk share at top
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, x=0),
-                    bargap=0.28, bargroupgap=0.12,
-                )
-                st.plotly_chart(_fig_rc, width="stretch", height="stretch")    # as tall as its row
-                st.caption(
-                    "Each sleeve's share of risk (navy) beside its share of capital (grey), "
-                    "sorted by risk share. Where the navy bar exceeds the grey, the sleeve "
-                    "contributes more risk than its weight (a risk concentrator); where it "
-                    "falls short, the sleeve diversifies. The table gives the exact figures."
-                )
+                for _name, _values, _color in (("Risk", _rc_risks, NAVY),
+                                               ("Capital", _rc_weights, "#b9c4d1")):
+                    _fig_rc.add_trace(go.Bar(
+                        y=_rc_names, x=_values, name=_name, orientation="h", marker_color=_color,
+                        hovertemplate=f"{_name}: %{{x:.1f}}%<extra></extra>"))
+                sleeve_bars(_fig_rc)
+                _fig_rc.update_layout(barmode="group", bargap=0.35, bargroupgap=0.0,
+                                      hovermode="y unified")
+                _fig_rc.update_xaxes(ticksuffix="%")
+                _fig_rc.update_yaxes(autorange="reversed")   # highest risk share at top
+                show_chart(_fig_rc, "risk-contribution")
 
-            with _grid_contribution.container(key="endow-panel-risk-contribution-table"):
-                rc_rows = []
-                for s in rc["sleeves"]:
-                    divergence = (s["risk_pct"] - s["weight"]) * 100
-                    rc_rows.append({
-                        "Sleeve":      s["sleeve"],
-                        "Weight %":    f"{s['weight'] * 100:.1f}%",
-                        "Risk %":      f"{s['risk_pct'] * 100:.1f}%",
-                        "Risk − Weight": f"{divergence:+.1f} pp",
-                        "Sleeve vol":  f"{s['vol'] * 100:.1f}%",
-                    })
-                _rc_table = pd.DataFrame(rc_rows).set_index("Sleeve")
-                st.dataframe(_rc_table, height="content", width="stretch",
-                             column_config=figures_right(_rc_table))
+            with _table:
+                figures_table(pd.DataFrame({
+                    s["sleeve"]: {
+                        "Risk": f"{s['risk_pct'] * 100:.1f}%",
+                        "Capital": f"{s['weight'] * 100:.1f}%",
+                        "Difference": f"{signed((s['risk_pct'] - s['weight']) * 100, 1)} pp",
+                        "Sleeve volatility": f"{s['vol'] * 100:.1f}%",
+                    } for s in rc["sleeves"]}).T.rename_axis("Sleeve"), "risk-contribution",
+                    strong=("Difference",))
 
+            with _reading_figures:
+                st.markdown(
+                    f"Policy volatility is **{rc['portfolio_vol'] * 100:.1f}%** a year, computed "
+                    "from SAA target weights and sleeve-benchmark proxies: this is the policy "
+                    "portfolio's volatility, not the realized volatility of current holdings, "
+                    "which the Performance page shows.")
                 # The Euler summation, surfaced as the correctness proof.
                 _rc_sum_pct = sum(s["risk_pct"] for s in rc["sleeves"]) * 100
                 st.caption(
                     f"Euler check: the sleeve risk contributions sum to total policy "
                     f"volatility, Σ RC = {rc['rc_sum_check'] * 100:.2f}% = "
                     f"σ_p ({rc['portfolio_vol'] * 100:.2f}%), and risk shares sum to "
-                    f"{_rc_sum_pct:.1f}%. In the **Risk − Weight** column, a positive "
-                    "figure means the sleeve carries more risk than capital, and a "
-                    "negative one means it diversifies."
+                    f"{_rc_sum_pct:.1f}%. A positive **difference** means the sleeve carries more "
+                    "risk than capital, and a negative one means it diversifies."
                 )
                 st.caption(
                     f"Sample covariance over {rc['n']:,} trading days since {_from}, "
@@ -286,17 +258,18 @@ with col:
                     "uncertainty of a window this length."
                 )
 
-        with st.expander("Risk-contribution methodology & disclosure", expanded=False):
+        with _reading.expander("Risk-contribution methodology & disclosure", expanded=False):
             for note in risk_contribution_methodology_notes(_from):
                 st.markdown(f"- {note}")
+        return None if rc["status"] == "insufficient_history" else rc
 
     if _unpriced is not None:
-        st.info(not_computed_sentence(
+        _decomposition_table.info(not_computed_sentence(
             "The portfolio factor decomposition", _unpriced,
             "no factor betas, fit statistics or scenario stress results are shown",
             reason=_unpriced.reason, where="this page"))
         # Risk contribution runs on PRICES, not the value series: its own status (#318).
-        st.divider()
+        _page_notes()
         _render_risk_contribution_section()
         render_footer()
         st.stop()
@@ -305,25 +278,25 @@ with col:
     # Phase 2 (scenarios) is GATED on Phase 1: with no betas there is nothing to
     # shock, so BOTH sections show the empty state — never garbage P&L.
     if result["status"] == "insufficient_history":
-        st.info(insufficient_history_message(result["n"], result["min_obs"]))
-        st.caption(
+        _decomposition_table.info(insufficient_history_message(result["n"], result["min_obs"]))
+        _decomposition_table.caption(
             "Factor betas are deliberately suppressed on thin samples: an "
             "explicit empty state rather than unstable coefficients, consistent "
             "with the rest of the app's treatment of short histories."
         )
-        st.divider()
-        st.subheader("Scenario Stress Test")
-        _scn_empty = run_scenarios(result)  # inherits the insufficient-history state
-        st.info(scenario_insufficient_history_message(_scn_empty["n"], _scn_empty["min_obs"]))
+        with _scenarios:
+            panel_head("Scenario Stress Test")
+            _scn_empty = run_scenarios(result)  # inherits the insufficient-history state
+            st.info(scenario_insufficient_history_message(_scn_empty["n"], _scn_empty["min_obs"]))
         # Risk contribution runs on PRICES, not the factor cache, so the
         # regression being short says nothing about it: render it from its own
         # status (#318).
-        st.divider()
+        _page_notes()
         _render_risk_contribution_section()
         render_footer()
         st.stop()
 
-    with _decomposition:
+    with _decomposition_table:
         # ── Low-confidence caveat on the [30, 60) observation band ────────────────
         if result.get("low_confidence"):
             st.warning(low_confidence_caveat(result["n"]))
@@ -331,7 +304,7 @@ with col:
         # ── Beta table ────────────────────────────────────────────────────────────
         table_rows = [{
             "Factor":       "Alpha (annualized)",
-            "Beta (β)":     f"{result['alpha_annual_bps']:+.0f} bps",
+            "Beta (β)":     f"{signed(result['alpha_annual_bps'])} bps",
             "t-stat":       f"{result['t_alpha']:.2f}",
             "p-value":      fmt_p(result['p_alpha']),
             "Significance": sig_marker(result["p_alpha"]),
@@ -340,67 +313,32 @@ with col:
             p = result["p_values"][f]
             table_rows.append({
                 "Factor":       _FACTOR_LABEL[f],
-                "Beta (β)":     f"{result['betas'][f]:+.3f}",
+                "Beta (β)":     signed(result['betas'][f], 3),
                 "t-stat":       f"{result['t_stats'][f]:.2f}",
                 "p-value":      fmt_p(p),
                 "Significance": sig_marker(p),
             })
 
-        _beta_table = pd.DataFrame(table_rows).set_index("Factor")
-        st.dataframe(
-            _beta_table,
-            height="content",
-            width="stretch",
-            column_config=figures_right(_beta_table),
-        )
-        st.caption(
-            SIG_LEGEND + " &nbsp;|&nbsp; "
-            "Standard errors: Newey-West HAC"
-        )
-
-        # ── Fit statistics ────────────────────────────────────────────────────────
+        figures_table(pd.DataFrame(table_rows).set_index("Factor"), "risk-betas",
+                      strong=("Beta (β)",))
         d_start = date.fromisoformat(result["sample_start"])
         d_end   = date.fromisoformat(result["sample_end"])
-        window_str = (
-            f"{d_start.strftime('%B')} {d_start.day}, {d_start.year} to "
-            f"{d_end.strftime('%B')} {d_end.day}, {d_end.year}"
-        )
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("R² (explained)",      f"{result['r_squared'] * 100:.1f}%")
-        c2.metric("Residual (unexplained)", f"{result['residual_share'] * 100:.1f}%")
-        c3.metric("Observations (n)",    f"{result['n']:,}")
-        c4.metric("NW Lags (L)",         str(result["nw_lags"]))
-        st.caption(f"Sample window: {window_str}")
         st.caption(
-            f"The five factors jointly explain {result['r_squared'] * 100:.1f}% of "
-            f"the portfolio's return variance. The remaining "
-            f"{result['residual_share'] * 100:.1f}% is unexplained: return the "
-            "systematic factors do not account for, including any Emerging "
-            "Markets and Real Assets return the five factors don't span."
-        )
+            f"{SIG_LEGEND}. Standard errors: Newey-West HAC, {result['nw_lags']} lags. "
+            f"Sample window: {format_long_date(d_start)} to {format_long_date(d_end)}, "
+            f"{result['n']:,} trading days.")
 
-        # ── Proxy disclosure ──────────────────────────────────────────────────────
-        st.caption(
-            f"**Proxies.** {RATES_PROXY_DISCLOSURE} {CREDIT_PROXY_DISCLOSURE} "
-            "Both are tradeable ETF stand-ins for the academic term and credit premia."
-        )
-
+    with _decomposition:
         with st.expander("Methodology & Disclosure", expanded=False):
             for note in methodology_notes():
                 st.markdown(f"- {note}")
 
-        st.divider()
-
     # ══════════════════════════════════════════════════════════════════════════
     #  Section 2 — Scenario stress test (consumes the Phase 1 betas above)
     # ══════════════════════════════════════════════════════════════════════════
-    with _grid_factors.container(key="endow-panel-risk-scenarios"):
-        st.subheader("Scenario Stress Test")
-        st.caption(
-            "Estimated instantaneous portfolio impact under five factor shocks, "
-            "applying the factor betas to duration-translated factor moves."
-        )
-
+    with _scenarios:
+        panel_head("Scenario Stress Test")
+        _scenario_table = st.container()
         with st.expander("How to read this section", expanded=False):
             st.markdown(
                 "Each scenario applies the **same factor betas** as the factor "
@@ -418,41 +356,65 @@ with col:
             )
 
         current_mv = get_current_market_value()
-        _asof_slot.caption(as_of_banner())
+        _status.caption(as_of_banner())
         scen = run_scenarios(result, current_mv if current_mv and current_mv > 0 else None)
 
         if scen.get("low_confidence"):
-            st.warning(low_confidence_caveat(scen.get("n", result["n"])))
+            _scenario_table.warning(low_confidence_caveat(scen.get("n", result["n"])))
 
-        # The five side by side, then how each is built. The cards came first, so the
-        # comparison sat two screens below the heading.
-        _scenario_table = pd.DataFrame([{
-            "Scenario":           s["name"],
-            "What moves":         ", ".join(leg["native"] for leg in s["legs"]),
-            "Estimated impact":   f"{s['total_pct'] * 100:+.2f}%",
-            "Estimated $ impact": _usd(s["total_usd"]) if s["total_usd"] is not None else "—",
-        } for s in scen["scenarios"]]).set_index("Scenario")
-        st.dataframe(_scenario_table, height="content", width="stretch",
-                     column_config=figures_right(_scenario_table))
-        st.caption(
-            "In the risk-off case diversification works: a rate rally offsets part of the "
-            "equity loss. In the 2022-style case it fails: rates and equity fall together and "
-            "the losses compound."
-        )
+        # The five side by side, then how each is built.
+        with _scenario_table:
+            figures_table(pd.DataFrame({
+                s["name"]: {
+                    "What moves": ", ".join(leg["native"] for leg in s["legs"]),
+                    "What it is": s["summary"],
+                    "Estimated impact": f"{signed(s['total_pct'] * 100, 2)}%",
+                    "In dollars": _usd(s["total_usd"]) if s["total_usd"] is not None else "—",
+                } for s in scen["scenarios"]}).T.rename_axis("Scenario"), "risk-scenarios",
+                left=("What moves", "What it is"), strong=("Estimated impact",),
+                widths=(20, 18, 42, 11, 9), wrap=True)
+            st.caption(
+                "Estimated instantaneous portfolio impact, applying the factor betas to "
+                "duration-translated factor moves. "
+                "In the risk-off case diversification works: a rate rally offsets part of the "
+                "equity loss. In the 2022-style case it fails: rates and equity fall together and "
+                "the losses compound."
+            )
         with st.expander("How each estimate is built", expanded=False):
             for s in scen["scenarios"]:
                 usd = f" &nbsp;·&nbsp; **{_usd(s['total_usd'])}**" if s["total_usd"] is not None else ""
                 st.markdown(
                     f"**{s['name']}** &nbsp;·&nbsp; estimated impact "
-                    f"**{s['total_pct'] * 100:+.2f}%**{usd}\n\n{s['summary']}\n\n"
+                    f"**{signed(s['total_pct'] * 100, 2)}%**{usd}\n\n"
                     + "\n".join(f"- {leg['chain']}" for leg in s["legs"]))
 
         with st.expander("Scenario methodology & disclosure", expanded=False):
             for note in scenario_methodology_notes(scen.get("durations")):
                 st.markdown(f"- {note}")
 
-        st.divider()             # before Risk Contribution, which follows the grid
+    _rc = _render_risk_contribution_section()
 
-    _render_risk_contribution_section()
+    # ── The page's figures and notes, once every section has its own ──────────
+    _page_notes(
+        f"The five factors jointly explain {result['r_squared'] * 100:.1f}% of "
+        f"the portfolio's return variance. The remaining "
+        f"{result['residual_share'] * 100:.1f}% is unexplained: return the "
+        "systematic factors do not account for, including any Emerging "
+        "Markets and Real Assets return the five factors don't span.",
+        f"**Proxies.** {RATES_PROXY_DISCLOSURE} {CREDIT_PROXY_DISCLOSURE} "
+        "Both are tradeable ETF stand-ins for the academic term and credit premia.")
+    _worst = min(scen["scenarios"], key=lambda s: s["total_pct"])
+    with _figures:
+        key_figures("risk", [
+            ("Variance the factors explain", f"{result['r_squared'] * 100:.1f}%", "R² of the regression"),
+            ("Unexplained", f"{result['residual_share'] * 100:.1f}%", "The residual's share"),
+            ("Market beta", f"{result['betas']['Mkt-RF']:.2f}", "With the other four held fixed"),
+            ("Policy volatility", "—" if _rc is None else f"{_rc['portfolio_vol'] * 100:.1f}%",
+             "A year, at the SAA targets"),
+            ("Worst scenario", f"{_worst['total_pct'] * 100:.1f}%", _worst["name"]),
+            ("Largest share of the risk",
+             "—" if _rc is None else f"{_rc['sleeves'][0]['risk_pct'] * 100:.1f}%",
+             "" if _rc is None else _rc["sleeves"][0]["sleeve"]),
+        ])
 
     render_footer()

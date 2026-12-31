@@ -15,6 +15,8 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import heading, rendered
+
 
 @pytest.fixture(scope="module")
 def research_app() -> AppTest:
@@ -51,19 +53,16 @@ def test_methodology_expander_present(research_app: AppTest) -> None:
     )
 
 
-def test_featured_selections_subtitle_rephrase(research_app: AppTest) -> None:
-    """Featured Selections subtitle must use the 'low-cost index defaults' phrasing.
-    Pinned: Phase 46 Item A3."""
-    all_text = " ".join(
-        c.value for c in research_app.caption
-        if hasattr(c, "value") and c.value
-    )
-    assert "low-cost index defaults" in all_text, (
-        "Featured Selections subtitle not rephrased — Phase 46 Item A3 regression: "
-        "'How and why this portfolio differs from low-cost index defaults' must be "
-        "present as a caption."
-    )
-    assert "Three holdings where the case for diverging" not in all_text, (
+def test_each_featured_selection_names_what_it_was_chosen_over(research_app: AppTest) -> None:
+    """Featured Selections: three funds, each with the one it stands instead of. Pinned:
+    Phase 46 Item A3, as the section's subtitle, which the redesign let go with every other
+    line that said what the headings under it say (December 2026)."""
+    cards = [heading(e) for e, inside in rendered(research_app)
+             if any(key.startswith("fs-panel-research-featured-") for key in inside)
+             and heading(e)]
+    assert cards == ["SPHQ instead of QUAL", "IEMG instead of EEM", "PDBC instead of DBC"]
+    said = " ".join(str(e.value) for e in [*research_app.caption, *research_app.markdown])
+    assert "Three holdings where the case for diverging" not in said, (
         "Old Featured Selections subtitle still present — Phase 46 Item A3 regression."
     )
 

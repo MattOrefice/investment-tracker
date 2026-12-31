@@ -3,37 +3,22 @@
 st.dataframe shows ten rows when it is given no height, and marks nothing: the twelve-
 sleeve tables on Performance, Risk, Capital Deployment and Asset Evaluation ended at the
 tenth sleeve. Asset Evaluation's text gave Bitcoin's optimizer weight and named TIPS's
-correlation gap, and both rows were among the hidden ones.
+correlation gap, and both rows were among the hidden ones. A table of figures shows every row
+now (ui_helpers.figures_table), and st.dataframe is kept for the few that scroll or are typed
+into.
 """
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-from src.ui_helpers import TABLE_ROWS_SHOWN, figures_right, table_height
+from src.ui_helpers import TABLE_ROWS_SHOWN, table_height
 
 ROOT = Path(__file__).resolve().parent.parent
 PAGES = sorted((ROOT / "pages").glob("*.py"))
 
 
-def _tables(path: Path):
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr in ("dataframe", "data_editor")
-                and ast.unparse(node.func.value) == "st"):
-            yield node
-
-
-def test_every_table_states_its_height() -> None:
-    assert sum(1 for p in PAGES for _ in _tables(p)) > 40, "the scan found the tables"
-    unstated = [f"{p.name}:{n.lineno}" for p in PAGES for n in _tables(p)
-                if not any(k.arg == "height" for k in n.keywords)]
-    assert not unstated, (
-        f"{unstated} give no height, so st.dataframe shows ten rows and hides the rest. Pass "
-        f'height="content", or table_height(rows) for a table that can run long.')
-
-
-def _every_table():
+def _tables():
     """Every st.dataframe and st.data_editor the site draws, by whatever container."""
     for path in [*PAGES, ROOT / "app.py", *sorted((ROOT / "src").rglob("*.py"))]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -42,12 +27,20 @@ def _every_table():
                 yield path, node
 
 
+def test_every_table_states_its_height() -> None:
+    assert sum(1 for _ in _tables()) >= 6, "the scan found the tables"
+    unstated = [f"{path.name}:{n.lineno}" for path, n in _tables()
+                if not any(k.arg == "height" for k in n.keywords)]
+    assert not unstated, (
+        f"{unstated} give no height, so st.dataframe shows ten rows and hides the rest. Pass "
+        f'height="content", or table_height(rows) for a table that can run long.')
+
+
 def test_no_table_counts_its_height_in_pixels() -> None:
     """SAA's sleeve table was 35px a row. From 2,200px the type grows and the rows with it,
     so at 3,408px it showed 10 of its 12 sleeves (December 2026). A table of a fixed length
     takes height="content"; table_height(rows) gives a long one a frame that scrolls."""
-    assert sum(1 for _ in _every_table()) > sum(1 for p in PAGES for _ in _tables(p))
-    pixels = [f"{path.name}:{n.lineno}" for path, n in _every_table() for k in n.keywords
+    pixels = [f"{path.name}:{n.lineno}" for path, n in _tables() for k in n.keywords
               if k.arg == "height"
               and not (isinstance(k.value, ast.Constant) and k.value.value == "content")
               and not (isinstance(k.value, ast.Call)
@@ -77,18 +70,14 @@ def test_no_dollar_column_is_formatted_with_printf() -> None:
     assert not styled, styled
 
 
-def test_a_text_column_of_figures_is_set_flush_right_and_words_are_not() -> None:
-    import pandas as pd
-    import streamlit as st
-    table = pd.DataFrame({
-        "beta": ["+0.747", "-0.050", "—"], "usd": ["-$1", "$1.00", None],
-        "p": ["0.000", "<0.001", "0.331"], "stars": ["***", "", "*"],
-        "starred": ["+0.92***", "-0.05", "+0.21*"],
-        "moves": ["Rates +100bps", "Equity -20%", "Credit"],
-        "bought": ["2025-05-01", "2025-05-02", "2026-01-05"], "shares": [1.0, 2.0, 3.0]})
-    given = {"p": st.column_config.TextColumn("P", width="small")}
-    config = figures_right(table, given)
-    assert set(config) == {"beta", "usd", "p"}
-    assert config["beta"]["alignment"] == config["usd"]["alignment"] == "right"
-    assert config["p"] is given["p"], "a column the caller configured is left as it is"
-    assert set(figures_right(table.style)) == {"beta", "usd", "p"}
+def test_dollars_puts_the_minus_before_the_sign_and_none_on_nothing() -> None:
+    from src.prose_helpers import dollars
+    assert [dollars(v) for v in (1250.4, -40, -0.4, 0)] == ["$1,250", "-$40", "$0", "$0"]
+    assert [dollars(v, 2) for v in (5, -0.004, -0.75)] == ["$5.00", "$0.00", "-$0.75"]
+
+
+def test_signed_puts_no_minus_on_a_figure_that_rounds_to_nothing() -> None:
+    from src.prose_helpers import signed
+    assert [signed(v, 1) for v in (-0.04, 0.04, 0, -0.05, 12.34)] == [
+        "+0.0", "+0.0", "+0.0", "-0.1", "+12.3"]
+    assert [signed(v) for v in (-0.4, 1250, -646.2)] == ["+0", "+1,250", "-646"]

@@ -17,6 +17,8 @@ from pathlib import Path
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import frames
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 
@@ -25,8 +27,8 @@ def _texts(at) -> "list[str]":
 
 
 def _all_text(at) -> str:
-    """Markdown, captions and every dataframe cell: a token left raw anywhere shows."""
-    cells = [str(v) for df in at.dataframe for v in df.value.to_numpy().ravel()]
+    """Markdown, captions and every table cell: a token left raw anywhere shows."""
+    cells = [str(v) for table in frames(at) for v in table.to_numpy().ravel()]
     return " ".join(_texts(at) + cells)
 
 
@@ -71,7 +73,7 @@ def test_the_trade_log_renders_a_token_where_it_shows_the_text(tmp_path, monkeyp
 def test_the_research_page_states_the_saa_pages_cash_share():
     saa = AppTest.from_file(str(ROOT / "pages" / "1_SAA.py"), default_timeout=300).run()
     assert not saa.exception, [str(e.value) for e in saa.exception]
-    caption = next(t for t in _texts(saa) if t.startswith("Operational cash:"))
+    caption = next(t for t in _texts(saa) if "Operational cash:" in t)
     share = re.search(r", (\d+\.\d)% of total", caption).group(1)
     research = AppTest.from_file(str(ROOT / "pages" / "8_Research.py"), default_timeout=300).run()
     assert not research.exception, [str(e.value) for e in research.exception]
@@ -85,13 +87,15 @@ def test_the_research_page_states_the_saa_pages_cash_share():
 def test_stage_1_names_the_naive_benchmark_that_is_selected():
     at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    assert "SAA blend vs. 60/40" in _texts(at)
-    radio = next(r for r in at.radio if r.key == "naive_benchmark")
-    assert radio.options == ["60/40 (60% SPY / 40% AGG)", "S&P 500 (SPY)"]
-    radio.set_value("S&P 500 (SPY)").run()
+    policy = "What the SAA's asset mix returned against "
+    assert f"{policy}a 60/40 baseline (60% SPY, 40% AGG)." in _texts(at)
+    choice = at.selectbox(key="naive_benchmark")
+    assert choice.options == ["against 60/40 (60% SPY / 40% AGG)", "against S&P 500 (SPY)"]
+    choice.set_value("S&P 500 (SPY)").run()
     assert not at.exception, [str(e.value) for e in at.exception]
     texts = _texts(at)
-    assert "SAA blend vs. S&P 500" in texts and "SAA blend vs. 60/40" not in texts
+    assert f"{policy}the S&P 500 (SPY total return)." in texts
+    assert not [t for t in texts if policy in t and "60/40" in t]
 
 
 def test_the_2022_paragraph_states_each_series_calendar_year_return(tmp_path, monkeypatch):

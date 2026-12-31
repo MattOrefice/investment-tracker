@@ -11,6 +11,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from tests.conftest import FROZEN_TODAY, pin_today, point_at_frozen_book, unpin_leftovers
+from tests.page_layout import tables
 
 
 @pytest.fixture(scope="module")
@@ -126,6 +127,10 @@ def test_methodology_execute_and_log_mechanics(cap_deploy_app: AppTest) -> None:
     assert "lot_source" not in all_md, "a column's name is not for the reader"
 
 
+def _allocated(at: AppTest) -> str:
+    return tables(at)["deployment-reconciliation"].loc["Total allocated", "Amount"]
+
+
 def test_holdings_last_priced_weeks_ago_are_sized_at_that_close(tmp_path, monkeypatch):
     """The weights are measured at each holding's latest stored close, however old. The
     suggestions read the last seven days alone, so three weeks behind, the page weighted
@@ -140,8 +145,7 @@ def test_holdings_last_priced_weeks_ago_are_sized_at_that_close(tmp_path, monkey
         at.run()
         assert not at.exception, at.exception
         assert not [w.value for w in at.warning if "no committed price" in w.value]
-        allocated = next(m.value for m in at.metric if m.label == "Total allocated")
-        assert allocated == "$1,000.00"
+        assert _allocated(at) == "$1,000.00"
         assert "recompute automatically from the edited amounts" in " ".join(
             c.value for c in at.caption)
     finally:
@@ -157,7 +161,7 @@ def test_the_demo_opens_on_an_example_and_asks_for_no_cash_it_has_no_use_for() -
     assert not at.exception, [str(e.value) for e in at.exception]
     if IS_DEMO:
         assert at.number_input(key="contrib_cash").value == 100.0
-        assert next(m for m in at.metric if m.label == "Total allocated").value == "$100.00"
+        assert _allocated(at) == "$100.00"
     asked = [n for n in at.number_input if n.key == "rebal_cash"]
     outside = any("outside" in w.value for w in at.warning)
     assert bool(asked) == outside, (asked, [w.value for w in at.warning])

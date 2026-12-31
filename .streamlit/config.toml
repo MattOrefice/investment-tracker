@@ -1,15 +1,25 @@
 [theme]
-# The visual identity (white-paper charts, light cards, navy
-# endowment palette, hardcoded text colors in the landing CSS) is
-# designed for a light background. Pin the theme so dark-mode
-# devices render the designed look instead of near-invisible
-# dark-on-dark landing text.
+# A fund factsheet: white paper, one navy, square corners, headings in the serif the site's
+# name is set in and figures in the sans. Pinned light, so a dark-mode device renders it.
 base = "light"
-# House navy for widget accents (radio, tabs, focus) instead of
-# the Streamlit default red — matches the endow palette.
 primaryColor = "#1e3a5f"
-# Links in the same navy; they are underlined, so color is not their only mark.
 linkColor = "#1e3a5f"
+textColor = "#1f2937"
+borderColor = "#cdd6e0"
+baseRadius = "none"
+headingFont = "'EB Garamond':https://fonts.googleapis.com/css2?family=EB+Garamond:wght@500;600&display=swap"
+headingFontSizes = ["2.6rem", "1.5rem", "1.5rem", "1.15rem", "1rem", "1rem"]
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+dataframeBorderColor = "#e3e8ee"
+dataframeHeaderBackgroundColor = "#f4f7fa"
+
+[theme.sidebar]
+backgroundColor = "#1e3a5f"
+secondaryBackgroundColor = "#2b4a72"
+textColor = "#e9eef5"
+linkColor = "#e9eef5"
+primaryColor = "#ffffff"
+borderColor = "#3b577c"
 
 [client]
 # Viewer toolbar: hide Fork/GitHub chrome (the sidebar footer

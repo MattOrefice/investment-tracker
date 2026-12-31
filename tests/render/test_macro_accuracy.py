@@ -14,6 +14,7 @@ audit's own values, so the render is offline and repeatable.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import zlib
 from pathlib import Path
@@ -25,6 +26,7 @@ import pytest
 import src.config as config
 import src.db as db
 import src.prices as prices
+from tests.page_layout import figures, legend, rendered, tables
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 END = pd.Timestamp("2026-09-24")
@@ -98,9 +100,9 @@ def _any(texts, needle):
 
 def test_the_regime_verdict_cites_what_fired(macro_page):
     at, texts = macro_page
-    assert _any(texts, "Late-cycle: unemployment at 4.1% is below the 4.2% tight-labor "
-                       "threshold. Not triggered: the 2/10 curve at +0.31% is above the "
-                       "-0.25% inversion trigger.")
+    assert _any(texts, "**Current regime: Late-cycle.** Unemployment at 4.1% is below the 4.2% "
+                       "tight-labor threshold. Not triggered: the 2/10 curve at +0.31% is above "
+                       "the -0.25% inversion trigger.")
     assert not _any(texts, "The yield curve is inverted or labor markets are historically tight")
 
 
@@ -110,10 +112,10 @@ def test_the_unemployment_panel_speaks_on_the_classifiers_basis(macro_page):
     assert not _any(texts, "mid-cycle labor market")
 
 
-def test_no_recession_reads_as_no_recession(macro_page):
+def test_no_recession_reads_as_no(macro_page):
+    """Not "None", which beside a label on a page of data reads as a value that is missing."""
     at, _ = macro_page
-    usrec = next(m for m in at.metric if m.label == "NBER Recession (USREC)")
-    assert usrec.value == "No recession"
+    assert figures(at)["NBER Recession (USREC)"] == "No"
 
 
 def test_the_tips_sleeve_weight_is_the_saas(macro_page):
@@ -144,8 +146,8 @@ def test_the_gdp_trend_cites_its_source_not_cbo(macro_page):
     decides which; either way the trend is never the CBO's."""
     from src import macro
     _, texts = macro_page
-    caption = next(t for t in texts if "FRED A191RL1Q225SBEA" in t)
-    rate = float(caption.split("%")[0].split()[-1])
+    caption = next(t for t in texts if ". FRED A191RL1Q225SBEA" in t)
+    rate = float(re.search(r"(-?\d+\.\d)%", caption).group(1))
     if macro.GDP_TREND <= rate < macro.GDP_ABOVE_TREND:
         assert caption.startswith(f"Real GDP growth is {rate:.1f}%. FRED"), caption
         assert "near the long-run trend" not in caption
@@ -175,12 +177,13 @@ def test_cross_asset_says_allocations(macro_page):
 
 def test_each_factor_percentile_names_its_own_base(macro_page):
     _, texts = macro_page
-    bases = [t for t in texts if "percentile of its history (" in t]
-    assert len(bases) >= 4, bases
+    named = [re.search(r"(.+?) \(12M\): \d+(?:st|nd|rd|th) percentile of its history \((.+?)\)",
+                       line) for t in texts for line in t.split(". ")]
+    assert [m.group(1) for m in named if m] == [
+        "Fama-French SMB", "IWM \u2212 IWB proxy", "Fama-French HML", "IWD \u2212 IWF proxy"]
     assert _any(texts, "Each percentile is measured against its own series' full available history")
     # The old standalone metric caption, "Nth percentile of full history". The value-
     # spread panel says "percentile of full history" of its own long series, correctly.
-    import re
     assert not [t for t in texts if re.fullmatch(r"\d+(st|nd|rd|th) percentile of full history", t)]
 
 
@@ -234,8 +237,7 @@ def test_the_demo_prices_the_proxy_legs_over_the_same_history():
 # ── the table of readings at the top (December 2026) ──────────────────────────
 
 def _glance(at) -> pd.DataFrame:
-    return next(d.value for d in at.dataframe
-                if "Ranked within" in d.value.columns).set_index("Indicator")
+    return tables(at)["macro-glance"]
 
 
 def test_each_reading_in_the_table_is_the_one_its_panel_prints(macro_page):
@@ -245,7 +247,12 @@ def test_each_reading_in_the_table_is_the_one_its_panel_prints(macro_page):
     assert len(table) == 23 and not (table == "…").any().any(), table
     loaded = table[table["Latest"] != "Unavailable"]
     assert len(loaded) >= 17, f"premise: most panels read on the stubbed series\n{table}"
-    printed = {m.value for m in at.metric}
+    # Each panel prints its latest reading over its chart; headline PCE's is in the key of
+    # the chart it shares with core.
+    printed = {m.value for m, inside in rendered(at) if m.type == "metric"
+               and any(key.startswith("fs-reading-") for key in inside)}
+    keys = {name for m in at.markdown if 'class="fs-legend"' in m.value for name in legend(m)}
+    printed |= {name.removeprefix("Headline ") for name in keys if name.startswith("Headline ")}
     assert set(loaded["Latest"]) <= printed, set(loaded["Latest"]) - printed
     captions = [c.value for c in at.caption]
     for name, row in loaded.iterrows():

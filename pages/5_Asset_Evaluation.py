@@ -12,11 +12,12 @@ import plotly.graph_objects as go
 
 from src import asset_evaluation as ae
 from src.asof import as_of_banner, today_et
-from src.charts import correlation_bars
+from src.charts import GRAY, NAVY, OCHRE, SLATE, correlation_bars, house_style
 from src import macro
 from src.prices import is_valid_ticker
-from src.prose_helpers import a_or_an, places_that_add
-from src.ui_helpers import jump_links, render_footer, render_page_header
+from src.prose_helpers import a_or_an, places_that_add, signed
+from src.ui_helpers import (figures_table, jump_links, key_figures, page_head, panel_head, panels,
+                            render_footer, render_page_header, show_chart, show_legend)
 
 _c = ae.fmt_corr
 render_page_header()
@@ -212,24 +213,57 @@ _SECTIONS = (
 )
 
 
-def _section(title: str) -> None:
-    st.subheader(f"{_SECTIONS.index(title) + 1}. {title}")
+def _section(title: str):
+    return panel_head(f"{_SECTIONS.index(title) + 1}. {title}")
+
+
+def _over_time(series: pd.Series, name: str, recessions: list, *, average=None) -> go.Figure:
+    """A rolling correlation from -1 to 1, with recessions shaded and zero marked."""
+    fig = go.Figure(go.Scatter(x=series.index, y=series.values, mode="lines", name=name,
+                               line=dict(color=NAVY, width=1.75)))
+    for start, end in recessions:
+        fig.add_vrect(x0=str(start), x1=str(end), fillcolor=SLATE, opacity=0.12, line_width=0,
+                      layer="below")
+    fig.add_hline(y=0, line_dash="dash", line_color=GRAY, line_width=1)
+    if average is not None:
+        fig.add_hline(y=average, line_dash="dot", line_color=OCHRE, line_width=1.5)
+    house_style(fig)
+    fig.update_layout(margin_t=8, showlegend=False, hovermode="x unified")
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(range=[-1.05, 1.05], zeroline=False)
+    return fig
+
+
+def _table(frame: pd.DataFrame, key: str, formats: dict, **looks) -> None:
+    """A frame of numbers as the page prints it: each column by its own format, and a dash
+    where there is none."""
+    figures_table(pd.DataFrame({
+        column: [("—" if isinstance(v, float) and np.isnan(v) else
+                  formats[column](v) if column in formats else str(v)) for v in frame[column]]
+        for column in frame.columns}, index=frame.index), key, **looks)
+
+
+def _percent(v: float) -> str:
+    return f"{v:.1%}"
+
+
+def _two_places(v: float) -> str:
+    return f"{v:.2f}"
 
 
 # 1. Header
-col = st.container()
-with col:
-    st.title("Asset Evaluation Framework")
-    st.caption("How a new asset is judged against the SAA, worked through for Bitcoin.")
-    st.caption(as_of_banner())
+page_head("Asset Evaluation Framework",
+          "How a new asset is judged against the SAA, worked through for Bitcoin."
+          ).caption(as_of_banner())
+_links, _how, _method = panels("thirds", "evaluation-notes", "links", "how", "method")
+with _links:
     jump_links("Candidate Correlation Screen", "Case Study: Bitcoin",
                *(f"{n}. {title}" for n, title in enumerate(_SECTIONS, start=1)))
-    st.divider()
 
 # 2. How to read this page
 col = st.container()
 with col:
-    with st.expander("How to read this page", expanded=False):
+    with _how.expander("How to read this page", expanded=False):
         st.markdown(
             "The **candidate correlation screen** takes any ticker and shows how closely it "
             "has moved with each SAA sleeve. The **case study** puts Bitcoin through the "
@@ -263,13 +297,10 @@ with col:
 # 2.5 Candidate Correlation Screen (generic — any ticker)
 col = st.container()
 with col:
-    st.header("Candidate Correlation Screen")
-    st.caption(
-        "Enter any ticker to see whether it would diversify the SAA's sleeves or double "
-        "down on them. The full framework, worked for Bitcoin, follows."
-    )
-
-    cand_ticker = st.text_input("Candidate ticker", value="QQQ", key="cand_ticker").strip().upper()
+    with panel_head("Candidate Correlation Screen"):
+        cand_ticker = st.text_input("Candidate ticker", value="QQQ", key="cand_ticker",
+                                    label_visibility="collapsed", width=210,
+                                    placeholder="Any ticker").strip().upper()
 
     _scr_sleeves = _load_sleeve_returns()
     _scr_recessions = _load_recession_periods()
@@ -309,61 +340,37 @@ with col:
             else:
                 avg_corr = float(per_sleeve.mean())
 
-                # From 2,200px the bars, which grow to the row, sit beside the average,
-                # its reading and the rolling chart (app.py's stylesheet).
-                _grid_screen = st.container(key="endow-grid-evaluation-screen")
-                with _grid_screen.container(key="endow-panel-evaluation-screen-bars"):
+                _bars, _rolling, _reading = panels(
+                    "thirds", "evaluation-screen", "bars", "rolling", "average")
+                with _bars:
                     # (a) Per-sleeve correlation — the headline
-                    st.plotly_chart(correlation_bars(per_sleeve), width="stretch", height="stretch",
-                                    config={"displayModeBar": False})
+                    show_legend({f"{cand_ticker} with each sleeve, full sample": None})
+                    show_chart(correlation_bars(per_sleeve), "evaluation-screen",
+                               config={"displayModeBar": False})
 
-                with _grid_screen.container(key="endow-panel-evaluation-screen-average"):
+                with _reading:
                     # (b) Average + verdict
-                    st.metric("Avg correlation to SAA sleeves", f"{avg_corr:+.2f}")
+                    with st.container(key="fs-figure-evaluation-screen"):
+                        st.metric("Avg correlation to SAA sleeves", signed(avg_corr, 2))
                     st.markdown(
                         ae.interpret_candidate_diversification(avg_corr, per_sleeve, cand_ticker)
                     )
 
+                with _rolling:
                     # (c) Rolling candidate-to-sleeves average over time
                     roll_set = ae.rolling_correlation_to_set(cand_ret, _scr_sleeves, window=60)
                     if not roll_set.empty:
-                        fig_rs = go.Figure()
-                        for _rs, _re in _scr_recessions:
-                            fig_rs.add_vrect(
-                                x0=str(_rs), x1=str(_re),
-                                fillcolor="lightgray", opacity=0.35,
-                                line_width=0, layer="below",
-                            )
-                        fig_rs.add_hline(y=0, line_dash="dash", line_color="#9E9E9E", line_width=1)
-                        fig_rs.add_hline(
-                            y=avg_corr, line_dash="dot", line_color="#9E9E9E", line_width=1,
-                            annotation_text=f"Full-sample avg {avg_corr:+.2f}",
-                            annotation_position="top left",
-                            annotation_font_color="#888",
-                        )
-                        fig_rs.add_trace(go.Scatter(
-                            x=roll_set.index, y=roll_set.values, mode="lines",
-                            name=f"{cand_ticker} 60d avg corr to sleeves",
-                            line=dict(color="#2E4057", width=1.5),
-                        ))
-                        fig_rs.update_layout(
-                            height=280,
-                            margin=dict(l=0, r=0, t=8, b=0),
-                            paper_bgcolor="white",
-                            plot_bgcolor="#FAFAFA",
-                            showlegend=False,
-                            hovermode="x unified",
-                            yaxis=dict(range=[-1.05, 1.05], gridcolor="#EBEBEB",
-                                       title="Avg rolling corr to sleeves (ρ)"),
-                            xaxis=dict(gridcolor="#EBEBEB"),
-                        )
-                        st.plotly_chart(fig_rs, width="stretch", config={"displayModeBar": False})
                         _rs_cur = float(roll_set.iloc[-1])
+                        show_legend({f"{cand_ticker} with the sleeves, rolling 60 days": NAVY,
+                                     f"Full-sample average {signed(avg_corr, 2)}": OCHRE})
+                        show_chart(_over_time(roll_set, f"{cand_ticker} 60d avg corr to sleeves",
+                                              _scr_recessions, average=avg_corr),
+                                   "evaluation-screen-rolling", config={"displayModeBar": False})
                         st.caption(
                             f"{cand_ticker}'s average rolling 60-day correlation to the "
                             f"{len(_scr_sleeves.columns)} SAA "
-                            f"sleeves (recession-shaded). Current ρ ≈ {_rs_cur:+.2f} vs the "
-                            f"full-sample average of {avg_corr:+.2f}. A line that rises in the "
+                            f"sleeves (recession-shaded). Current ρ ≈ {signed(_rs_cur, 2)} vs the "
+                            f"full-sample average of {signed(avg_corr, 2)}. A line that rises in the "
                             "shaded stress windows means the candidate's diversification weakens "
                             "when it is most needed."
                         )
@@ -376,15 +383,13 @@ with col:
                             cand_ret, _spy, ae.SAMPLE_START
                         )
                         if not _reg.empty and _reg["Correlation"].notna().any():
-                            with st.expander("Stress-vs-normal: correlation vs SPY by regime", expanded=False):
-                                st.dataframe(
-                                    _reg.style.format({
-                                        "Correlation": lambda v: f"{v:.2f}" if not np.isnan(v) else "—",
-                                        "N Obs": "{:,.0f}",
-                                    }),
-                                    column_config={"N Obs": "Trading days"},
-                                    hide_index=True, height="content", width="stretch",
-                                )
+                            with _reading:
+                                show_legend({f"{cand_ticker} with SPY, by regime": None})
+                                _table(_reg.set_index("Regime").rename(
+                                           columns={"N Obs": "Trading days"}),
+                                       "evaluation-screen-regimes",
+                                       {"Correlation": _two_places,
+                                        "Trading days": lambda v: f"{v:,.0f}"})
                                 st.caption(
                                     f"{cand_ticker} vs SPY Pearson correlation conditioned on the "
                                     "NBER cycle phase (FRED USREC/T10Y2Y/UNRATE). A recession "
@@ -393,32 +398,29 @@ with col:
                                 )
                     except Exception:
                         logging.exception("the correlation by regime failed for %s", cand_ticker)
-                        st.caption(f"{cand_ticker}'s correlation by regime could not be computed.")
+                        _reading.caption(
+                            f"{cand_ticker}'s correlation by regime could not be computed.")
 
-                st.caption(
+                _bars.caption(
                     "Correlations look back, over equity trading days since 2018. The screen "
                     "measures overlap with the SAA and nothing else: a low correlation is "
                     "necessary for inclusion but does not justify it on its own."
                 )
 
-    st.divider()
-
 # 3. Case Study header
 col = st.container()
 with col:
-    st.header("Case Study: Bitcoin")
-    st.caption(
-        f"BTC-USD, {ae.SAMPLE_START} to present · daily returns · 252-day annualization"
-    )
+    panel_head("Case Study: Bitcoin")
     # The answer before the work: section 10's own sentence.
     st.markdown(f"{ae.verdict(_load_rolling_correlation())} Section 10 gives the reasons, and "
                 "what would change them.")
+    st.caption(f"BTC-USD, {ae.SAMPLE_START} to present, daily returns, 252-day annualization.")
+    _figures = st.container()
 
 # ── Load all data up front ────────────────────────────────────────────────────
 
 btc_ret  = _load_btc_returns()
 slv_ret  = _load_sleeve_returns()
-spy_ret  = _load_spy_returns()
 def _rf_line() -> str:
     """The rate this page's Sharpe figures use, and where it came from."""
     from src import risk_free
@@ -491,61 +493,51 @@ if not data_ok:
     render_footer()
     st.stop()
 
-# ── 5a. Univariate statistics ─────────────────────────────────────────────────
+# The case study's first nine sections, three to a row: the asset alone and beside the
+# sleeves, what an optimizer does with it, and what it does to the portfolio.
+_univariate, _correlation, _rolling_panel = panels(
+    "thirds", "evaluation-asset", "univariate", "correlation", "rolling")
+_weekly, _unconstrained, _constrained = panels(
+    "thirds", "evaluation-optimizer", "weekly", "unconstrained", "constrained")
+_marginal, _drawdowns, _regimes = panels(
+    "thirds", "evaluation-portfolio", "marginal", "drawdowns", "regimes")
 
-# From 2,200px the case study's sections sit two to a row (app.py's stylesheet):
-# 1 beside 2, 3 beside 4, 5 beside 6, and 7 beside 8 with 9 under it. 3 and 7
-# grow to their rows. Each section keeps its container, now a panel, and its divider.
-_grid_statistics = st.container(key="endow-grid-evaluation-statistics")
-col = _grid_statistics.container(key="endow-panel-evaluation-univariate")
+col = _univariate
 with col:
     _section("Univariate Statistics")
 
     if uni_tbl.empty:
         st.info("Univariate table unavailable.")
     else:
-        display_tbl = uni_tbl.copy()
-        # Rename columns
-        display_tbl = display_tbl.rename(columns={
-            "ann_return":   "Ann. Return",
-            "ann_vol":      "Ann. Vol",
+        _table(uni_tbl.rename_axis("Asset").rename(columns={
+            "ann_return":   "Return",
+            "ann_vol":      "Volatility",
             "sharpe":       "Sharpe",
-            "max_drawdown": "Max Drawdown",
+            "max_drawdown": "Drawdown",
             "skewness":     "Skewness",
             "kurtosis":     "Kurtosis",
-        })
-        fmt = {
-            "Ann. Return":   "{:.1%}",
-            "Ann. Vol":      "{:.1%}",
-            "Sharpe":        "{:.2f}",
-            "Max Drawdown":  "{:.1%}",
-            "Skewness":      "{:.2f}",
-            "Kurtosis":      "{:.2f}",
-        }
-        st.dataframe(
-            display_tbl.style.format(fmt, na_rep="—"),
-            height="content",
-            width="stretch",
-        )
+        }), "evaluation-univariate", {
+            "Return": _percent, "Volatility": _percent, "Sharpe": _two_places,
+            "Drawdown": _percent, "Skewness": _two_places, "Kurtosis": _two_places})
+        st.caption("Return and volatility are annualized, and the drawdown is the deepest in the "
+                   "sample. Kurtosis is the excess over a normal distribution's.")
         # Why a row's Sharpe ratio, skewness and kurtosis are "—" when its returns never
         # move (#678, #690).
         _never_moves_note = ae.never_moves_note(uni_tbl)
         if _never_moves_note:
             st.caption(_never_moves_note)
 
-    st.divider()
-
 # ── 5b. Full-sample correlation heatmap ───────────────────────────────────────
 
-col = _grid_statistics.container(key="endow-panel-evaluation-correlation")
+col = _correlation
 with col:
     _section("Full-Sample Correlation vs SAA Sleeves")
 
     if corr.empty:
         st.info("Correlation data unavailable.")
     else:
-        st.plotly_chart(correlation_bars(corr.reindex(ae.sleeve_names())),
-                        width="stretch", config={"displayModeBar": False})
+        show_chart(correlation_bars(corr.reindex(ae.sleeve_names())), "evaluation-correlation",
+                   config={"displayModeBar": False})
 
         # Prose paragraph
         btc_spy_corr  = float(corr.get("US Large Core", float("nan")))
@@ -584,55 +576,17 @@ with col:
 
         st.markdown(spy_note + hi_lo_note + fi_note + ra_note)
 
-    st.divider()
-
 # ── 5c. Rolling 60-day BTC-SPY correlation ────────────────────────────────────
 
-_grid_correlation = st.container(key="endow-grid-evaluation-correlation")
-col = _grid_correlation.container(key="endow-panel-evaluation-rolling")
+col = _rolling_panel
 with col:
     _section("Rolling 60-Day Correlation: BTC vs SPY")
 
     if rolling_corr.empty:
         st.info("Rolling correlation data unavailable.")
     else:
-        fig_roll = go.Figure()
-
-        # Recession shading
-        for rec_start, rec_end in recession_periods:
-            fig_roll.add_vrect(
-                x0=str(rec_start),
-                x1=str(rec_end),
-                fillcolor="lightgray",
-                opacity=0.35,
-                line_width=0,
-                layer="below",
-            )
-
-        # Zero reference line
-        fig_roll.add_hline(y=0, line_dash="dash", line_color="#9E9E9E", line_width=1)
-
-        # Rolling correlation
-        fig_roll.add_trace(go.Scatter(
-            x=rolling_corr.index,
-            y=rolling_corr.values,
-            mode="lines",
-            name="BTC-SPY 60d corr",
-            line=dict(color="#2E4057", width=1.5),
-        ))
-
-        fig_roll.update_layout(
-            height=280,
-            margin=dict(l=0, r=0, t=8, b=0),
-            paper_bgcolor="white",
-            plot_bgcolor="#FAFAFA",
-            showlegend=False,
-            hovermode="x unified",
-            yaxis=dict(gridcolor="#EBEBEB", range=[-1.05, 1.05]),
-            xaxis=dict(gridcolor="#EBEBEB"),
-        )
-        st.plotly_chart(fig_roll, width="stretch", height="stretch",    # as tall as its row
-                        config={"displayModeBar": False})
+        show_chart(_over_time(rolling_corr, "BTC-SPY 60d corr", recession_periods),
+                   "evaluation-rolling", config={"displayModeBar": False})
 
         # The two averages, as the PDF states them since #600, and no reading of them
         # (#601): rolling_averages_sentence says what the paragraph said before.
@@ -640,11 +594,9 @@ with col:
         if _averages:
             st.markdown(_averages)
 
-    st.divider()
-
 # ── 5d. Robustness: weekly correlations ───────────────────────────────────────
 
-col = _grid_correlation.container(key="endow-panel-evaluation-weekly")
+col = _weekly
 with col:
     _section("Robustness: Daily vs Weekly Correlations")
 
@@ -656,23 +608,12 @@ with col:
         weekly_corr_aligned = weekly_corr.reindex(_rb_names)
         diff_corr   = weekly_corr_aligned - daily_corr
 
-        robust_tbl = pd.DataFrame({
-            "Sleeve":           _rb_names,
-            "Daily Corr":       daily_corr.values,
-            "Weekly Corr":      weekly_corr_aligned.values,
-            "Difference":       diff_corr.values,
-        })
-        st.dataframe(
-            robust_tbl.style.format({
-                "Daily Corr":  _c,
-                "Weekly Corr": _c,
-                "Difference":  lambda v: _c(v, "+"),
-            }),
-            column_config={"Daily Corr": "Daily correlation", "Weekly Corr": "Weekly correlation"},
-            hide_index=True,
-            height="content",
-            width="stretch",
-        )
+        _table(pd.DataFrame({
+            "Daily":      daily_corr.values,
+            "Weekly":     weekly_corr_aligned.values,
+            "Difference": diff_corr.values,
+        }, index=pd.Index(_rb_names, name="Sleeve")), "evaluation-weekly",
+            {"Daily": _c, "Weekly": _c, "Difference": lambda v: _c(v, "+")})
 
         st.markdown(
             "Weekly correlation uses Friday-to-Friday compounded returns to reduce "
@@ -691,12 +632,9 @@ with col:
         if _only_positive:
             st.markdown(_only_positive)
 
-    st.divider()
-
 # ── 5e. MV optimization — unconstrained ───────────────────────────────────────
 
-_grid_mean_variance = st.container(key="endow-grid-evaluation-mean-variance")
-col = _grid_mean_variance.container(key="endow-panel-evaluation-unconstrained")
+col = _unconstrained
 with col:
     _section("Mean-Variance: Unconstrained Tangency")
 
@@ -709,58 +647,34 @@ with col:
         sharpe_unc_no   = mv["sharpe_unc_no"]
         sharpe_unc_with = mv["sharpe_unc_with"]
 
+        _table(pd.DataFrame({
+            "Without BTC": list(w_unc_no) + [float("nan")],
+            "With BTC":    list(w_unc_with),
+        }, index=pd.Index(sleeves_list + ["BTC"], name="Sleeve")), "evaluation-unconstrained",
+            {"Without BTC": _percent, "With BTC": _percent}, rule_above=("BTC",))
         st.markdown(
-            "The unconstrained tangency portfolio below assigns extreme long/short positions "
+            "The unconstrained tangency portfolio assigns extreme long/short positions "
             "because small estimation errors in expected returns are magnified through matrix "
             "inversion. The table shows which assets dominate the tangency frontier in "
             "mean-variance space; its weights are not actionable allocations."
         )
-
-        left_col, right_col = st.columns([1, 1])
-
-        with left_col:
-            unc_tbl = pd.DataFrame({
-                "Sleeve":        sleeves_list + ["BTC"],
-                "Without BTC":   list(w_unc_no) + [float("nan")],
-                "With BTC":      list(w_unc_with),
-            })
-            st.dataframe(
-                unc_tbl.style.format({
-                    "Without BTC": "{:.1%}",
-                    "With BTC":    "{:.1%}",
-                }),
-                placeholder="—",          # Bitcoin has no weight in the portfolio without it
-                hide_index=True,
-                height="content",
-                width="stretch",
-            )
-
-        with right_col:
-            st.metric(
-                "Sharpe without BTC (unconstrained)",
-                f"{sharpe_unc_no:.3f}",
-            )
-            st.metric(
-                "Sharpe with BTC (unconstrained)",
-                f"{sharpe_unc_with:.3f}",
-                delta=f"{sharpe_unc_with - sharpe_unc_no:+.3f}",
-            )
-            st.caption(
-                "Unconstrained Sharpe = √[(μ−rf)'Σ⁻¹(μ−rf)] × √252, "
-                "the theoretical maximum of the unconstrained efficient frontier. "
-                "The normalized weights indicate direction only."
-            )
+        st.markdown(
+            f"**Sharpe ratio:** {sharpe_unc_no:.3f} without Bitcoin and {sharpe_unc_with:.3f} "
+            f"with it, a change of {sharpe_unc_with - sharpe_unc_no:+.3f}.")
+        st.caption(
+            "Unconstrained Sharpe = √[(μ−rf)'Σ⁻¹(μ−rf)] × √252, "
+            "the theoretical maximum of the unconstrained efficient frontier. "
+            "The normalized weights indicate direction only."
+        )
 
         st.caption(
             "Unconstrained optimization is presented for completeness. "
             "The constrained result in the next section is the operationally relevant case."
         )
 
-    st.divider()
-
 # ── 5f. MV optimization — constrained ────────────────────────────────────────
 
-col = _grid_mean_variance.container(key="endow-panel-evaluation-constrained")
+col = _constrained
 with col:
     _section("Mean-Variance: Constrained Tangency (max 25%)")
 
@@ -776,21 +690,11 @@ with col:
         _years = (btc_ret.index[-1] - btc_ret.index[0]).days / 365.25
         _years_s = f"{_years:.1f}"
 
-        con_tbl = pd.DataFrame({
-            "Sleeve":        sleeves_list + ["BTC"],
-            "Without BTC":   list(w_con_no) + [float("nan")],
-            "With BTC":      list(w_con_with),
-        })
-        st.dataframe(
-            con_tbl.style.format({
-                "Without BTC": "{:.1%}",
-                "With BTC":    "{:.1%}",
-            }),
-            placeholder="—",
-            hide_index=True,
-            height="content",
-            width="stretch",
-        )
+        _table(pd.DataFrame({
+            "Without BTC": list(w_con_no) + [float("nan")],
+            "With BTC":    list(w_con_with),
+        }, index=pd.Index(sleeves_list + ["BTC"], name="Sleeve")), "evaluation-constrained",
+            {"Without BTC": _percent, "With BTC": _percent}, rule_above=("BTC",))
         st.caption(
             "With a 25% per-sleeve cap, the constraint Σw=1 is feasible for any universe of "
             "four or more assets (4×25%=100%), so the optimizer can concentrate weights by "
@@ -828,14 +732,11 @@ with col:
             "in Section 10 weighs the first three; it does not model shrinkage."
         )
 
-    st.divider()
-
 # ── 5g. Marginal Sharpe curve ─────────────────────────────────────────────────
 
-_grid_portfolio = st.container(key="endow-grid-evaluation-portfolio")
-col = _grid_portfolio.container(key="endow-panel-evaluation-marginal")
+col = _marginal
 with col:
-    _section("Marginal Sharpe Contribution")
+    _head = _section("Marginal Sharpe Contribution")
 
     if msc.empty:
         st.info("Marginal Sharpe curve unavailable.")
@@ -845,33 +746,22 @@ with col:
             x=msc["btc_alloc"] * 100,
             y=msc["sharpe"],
             mode="lines+markers",
-            line=dict(color="#2E4057", width=2),
-            marker=dict(size=7),
+            line=dict(color=NAVY, width=2),
+            marker=dict(size=8),
             name="Portfolio Sharpe",
+            hovertemplate="%{x:.1f}% Bitcoin: Sharpe %{y:.3f}<extra></extra>",
         ))
-        fig_msc.update_layout(
-            height=280,
-            margin=dict(l=0, r=0, t=8, b=0),
-            paper_bgcolor="white",
-            plot_bgcolor="#FAFAFA",
-            xaxis=dict(
-                title="BTC Allocation (%)",
-                gridcolor="#EBEBEB",
-            ),
-            yaxis=dict(
-                title="Portfolio Sharpe",
-                gridcolor="#EBEBEB",
-            ),
-            hovermode="x unified",
-        )
+        house_style(fig_msc)
+        fig_msc.update_layout(margin_t=8)
+        fig_msc.update_xaxes(ticksuffix="%", showgrid=False)
+        show_legend({"Portfolio Sharpe ratio, by share in Bitcoin": None}, into=_head)
+        show_chart(fig_msc, "evaluation-marginal", config={"displayModeBar": False})
         st.markdown(
             "This curve is mechanical, not predictive. Any asset with exceptional realized "
             "returns over a sample period will produce a monotonically increasing Sharpe "
             "contribution curve at low allocations, so the shape itself is not evidence of "
             "an attractive forward-looking opportunity."
         )
-        st.plotly_chart(fig_msc, width="stretch", height="stretch",     # as tall as its row
-                        config={"displayModeBar": False})
 
         sharpe_0   = float(msc.loc[msc["btc_alloc"] == msc["btc_alloc"].min(), "sharpe"].iloc[0])
         sharpe_max = float(msc["sharpe"].max())
@@ -903,12 +793,8 @@ with col:
             "allocation decisions."
         )
 
-    st.divider()
-
 # ── 5h. Drawdown sensitivity ──────────────────────────────────────────────────
 
-# Sections 8 and 9 share one panel, so 9 sits under 8 beside the curve.
-_drawdowns = _grid_portfolio.container(key="endow-panel-evaluation-drawdowns")
 col = _drawdowns
 with col:
     _section("Drawdown Sensitivity")
@@ -916,25 +802,13 @@ with col:
     if dd_sens.empty:
         st.info("Drawdown sensitivity data unavailable.")
     else:
-        def _tint_mdd_col(df: pd.DataFrame) -> pd.DataFrame:
-            style = pd.DataFrame("", index=df.index, columns=df.columns)
-            if "2022 MDD" in style.columns:
-                style["2022 MDD"] = "background-color: #fff3cd"
-            return style
-
-        st.dataframe(
-            dd_sens.style.format({
-                "CAGR":     "{:.1%}",
-                "Max DD":   "{:.1%}",
-                "Sharpe":   "{:.2f}",
-                "2022 MDD": "{:.1%}",
-            }).apply(_tint_mdd_col, axis=None),
-            column_config={"BTC Alloc": "Bitcoin", "Max DD": "Maximum drawdown",
-                           "2022 MDD": "Maximum drawdown in 2022"},
-            hide_index=True,
-            height="content",
-            width="stretch",
-        )
+        _table(dd_sens.set_index("BTC Alloc").rename_axis("Bitcoin").rename(
+            columns={"CAGR": "Return", "Max DD": "Drawdown", "2022 MDD": "In 2022"}),
+            "evaluation-drawdowns", {"Return": _percent, "Drawdown": _percent,
+                                     "Sharpe": _two_places, "In 2022": _percent},
+            strong=("In 2022",))
+        st.caption("Return is annualized. Drawdown is the portfolio's deepest over the sample, "
+                   "and then within calendar 2022.")
 
         # Compute incremental max DD at 10% BTC vs 0%
         dd_0_row  = dd_sens[dd_sens["BTC Alloc"] == "0.0%"]
@@ -974,11 +848,9 @@ with col:
             + ae.stress_2022_sentences(_r22)
         )
 
-    st.divider()
-
 # ── 5i. Regime-conditional correlation ───────────────────────────────────────
 
-col = _drawdowns
+col = _regimes
 with col:
     _section("Regime-Conditional Correlation")
 
@@ -987,16 +859,9 @@ with col:
         if regime_corr.empty:
             st.info("Regime data unavailable: it requires a FRED API key.")
         else:
-            st.dataframe(
-                regime_corr.style.format({
-                    "Correlation": lambda v: f"{v:.2f}" if not np.isnan(v) else "—",
-                    "N Obs":       "{:,.0f}",
-                }),
-                column_config={"N Obs": "Trading days"},
-                hide_index=True,
-                height="content",
-                width="stretch",
-            )
+            _table(regime_corr.set_index("Regime").rename(columns={"N Obs": "Trading days"}),
+                   "evaluation-regimes", {"Correlation": _two_places,
+                                          "Trading days": lambda v: f"{v:,.0f}"})
 
             st.markdown(ae.regime_correlation_reading(regime_corr))
             st.caption("Each day's regime is the Macro page classifier's: FRED USREC, T10Y2Y "
@@ -1005,7 +870,23 @@ with col:
     except Exception:
         st.info("Regime data unavailable: it requires a FRED API key.")
 
-    st.divider()
+# ── The asset in six figures ─────────────────────────────────────────────────
+
+with _figures:
+    _btc = uni_tbl.iloc[0] if not uni_tbl.empty else None
+    _with_equity = float(corr.get("US Large Core", float("nan"))) if not corr.empty else float("nan")
+    _ten = dd_sens[dd_sens["BTC Alloc"] == "10.0%"] if not dd_sens.empty else dd_sens
+    key_figures("evaluation", [
+        ("Annualized return", "—" if _btc is None else _percent(_btc["ann_return"]), "Bitcoin"),
+        ("Annualized volatility", "—" if _btc is None else _percent(_btc["ann_vol"]), "Bitcoin"),
+        ("Sharpe ratio", "—" if _btc is None or np.isnan(_btc["sharpe"]) else
+         _two_places(_btc["sharpe"]), "Bitcoin"),
+        ("Maximum drawdown", "—" if _btc is None else _percent(_btc["max_drawdown"]), "Bitcoin"),
+        ("Correlation with US Large Core", "—" if np.isnan(_with_equity) else _c(_with_equity, "+"),
+         "Full sample, daily"),
+        ("Portfolio drawdown at 10%", "—" if _ten.empty else _percent(float(_ten["Max DD"].iloc[0])),
+         "With a tenth in Bitcoin"),
+    ])
 
 # ── 5j. Decision framework summary ───────────────────────────────────────────
 
@@ -1065,12 +946,10 @@ with col:
     for_bullets  = "\n".join(f"- {a}" for a in args_for)  if args_for  else "- None identified from available data"
     against_bullets = "\n".join(f"- {a}" for a in args_against)
 
-    # From 2,200px the arguments, the considerations and the conclusion run in two
-    # columns under the heading (app.py's stylesheet).
-    with st.container(key="endow-columns-evaluation-decision"):
-        st.markdown(f"**Arguments for inclusion:**\n{for_bullets}")
-        st.markdown(f"**Arguments against inclusion:**\n{against_bullets}")
-
+    _for, _against, _so = panels("thirds", "evaluation-decision", "for", "against", "conclusion")
+    _for.markdown(f"**Arguments for inclusion:**\n{for_bullets}")
+    _against.markdown(f"**Arguments against inclusion:**\n{against_bullets}")
+    with _for:
         st.markdown(
             "**Allocator-side considerations:**\n"
             "- **Liquidity:** BTC is highly liquid on a 24/7 basis, but institutional "
@@ -1085,16 +964,15 @@ with col:
             "or an overweight to Real Assets with a sub-allocation"
         )
 
+    with _so:
         # The second trigger names the range this page's own curve was read over (#627).
         st.markdown(f"**Conclusion:**\n\n{ae.conclusion(rolling_corr, ae.curve_top_allocation(msc))}")
-
-    st.divider()
 
 # ── 6. Methodology expander ───────────────────────────────────────────────────
 
 col = st.container()
 with col:
-    with st.expander("Methodology", expanded=False):
+    with _method.expander("Methodology", expanded=False):
         st.markdown(
             "**Data source:** Daily adjusted-close prices from the app's price cache "
             "(SQLite; refreshed on a cache miss). Sleeve benchmark prices come from "

@@ -217,20 +217,34 @@ def test_tips_no_personal_age_reference() -> None:
     )
 
 
-def test_allocated_badge_sums_unrounded_weights(saa_app: AppTest) -> None:
-    """Allocated badge must read green 100.0% on a well-seeded book.
+def test_a_well_seeded_book_draws_no_warning_about_its_sum(saa_app: AppTest) -> None:
+    """The page warns when the policy's weights do not sum to 100%, and says nothing when
+    they do.
 
-    The old check summed the display-rounded Target (%) column; twelve
-    1dp-rounded demo values summed to exactly 99.9 and sat on the < 0.1
-    tolerance boundary, flagging red a book whose true policy weights sum to
-    100.0000%. The badge now sums the unrounded weights, so red means
+    The old check summed the display-rounded Target column; twelve 1dp-rounded demo values
+    summed to exactly 99.9 and sat on the < 0.1 tolerance boundary, flagging red a book whose
+    true policy weights sum to 100.0000%. It sums the unrounded weights, so a warning means
     genuinely mis-seeded.
     """
-    all_md = " ".join(m.value for m in saa_app.markdown)
-    assert "does not sum to 100%" not in all_md, (
-        "Allocated badge is red — either the book is genuinely mis-seeded or "
-        "the badge regressed to summing the display-rounded column."
-    )
-    assert "Allocated: <b>100.0%" in all_md, (
-        "Green Allocated badge with unrounded 100.0% total not found."
-    )
+    assert not [w.value for w in saa_app.warning if "does not sum to 100%" in w.value], (
+        "the book is genuinely mis-seeded, or the check sums the display-rounded column")
+
+
+def test_a_book_whose_targets_do_not_sum_is_flagged(monkeypatch, tmp_path) -> None:
+    """The other side, on the frozen test book with one target cut by 5 points."""
+    import sqlite3
+    import src.db as db
+    from tests.conftest import pin_today, point_at_frozen_book, unpin_leftovers
+    pin_today(monkeypatch)
+    try:
+        con = sqlite3.connect(point_at_frozen_book(monkeypatch, tmp_path))
+        with con:
+            assert con.execute("UPDATE asset_classes SET target_weight = target_weight - 0.05 "
+                               "WHERE name = 'US Large Core'").rowcount == 1
+        con.close()
+        monkeypatch.setattr(db, "_RUNTIME_CACHE", None)
+        at = _saa_page()
+    finally:
+        unpin_leftovers()
+    assert not at.exception, at.exception
+    assert [w.value for w in at.warning if "**95.0%** — does not sum to 100%" in w.value]

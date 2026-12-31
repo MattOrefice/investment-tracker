@@ -214,7 +214,7 @@ def _held_unsized_by_this_rule() -> "set[str]":
 def test_the_kpi_exclusion_note_names_the_newly_unsized_holdings(page_text):
     """The total must say what it is blind to: it names every held holding this rule
     unsizes, where before the rule it named only IDGT."""
-    note = [t for t in page_text if t.startswith("Excludes")]
+    note = [t[t.index("Excludes "):] for t in page_text if "Excludes " in t]
     assert note, "the drag KPI renders no exclusion note"
     unsized = _held_unsized_by_this_rule()
     assert unsized, "premise: the export holds a holding this rule unsizes"

@@ -9,6 +9,7 @@ import re
 
 import pytest
 
+from tests.page_layout import sections, tables
 from tests.render.test_typed_in_figures import _render
 
 
@@ -23,16 +24,18 @@ def test_the_sections_are_numbered_in_the_order_the_page_renders_them(page):
     in a layout long gone, and a sentence listed them in order. Each number now comes from
     one list, which the links under the title read too."""
     at, markdown, captions = page
-    rendered = [str(s.value) for s in at.subheader]
+    named = sections(at)
+    assert named[:2] == ["Candidate Correlation Screen", "Case Study: Bitcoin"]
+    rendered = named[2:]
     assert [int(h.split(".")[0]) for h in rendered] == list(range(1, 11)), rendered
     jump = next(c for c in captions if c.startswith("Jump to: ")).replace("\u00a0", " ")
-    assert all(f"[{h}](#" in jump for h in rendered), jump
+    assert all(f"[{h}](#" in jump for h in named), jump
     assert not re.search(r"\b5[a-j]\b", " ".join(markdown + captions)), "an old number is left"
 
 
 def test_a_reference_to_a_section_names_the_right_one(page):
     at, markdown, captions = page
-    title = {int(h.split(".")[0]): h for h in (str(s.value) for s in at.subheader)}
+    title = {int(h.split(".")[0]): h for h in sections(at)[2:]}
     text = " ".join(markdown + captions)
     assert "Section 7's SAA-anchored marginal contribution analysis" in text
     assert "Marginal Sharpe" in title[7]
@@ -106,12 +109,12 @@ def test_5c_and_the_conclusion_print_the_same_two_averages(page):
 
 def test_5d_names_the_only_positive_difference_the_table_shows(page):
     at, markdown, _ = page
-    table = next(df.value for df in at.dataframe if "Difference" in df.value.columns)
-    positive = table.loc[table["Difference"].round(2) > 0, "Sleeve"].tolist()
+    printed = tables(at)["evaluation-weekly"]["Difference"]
+    positive = printed.index[printed.astype(float) > 0].tolist()
     sentences = [t for t in markdown if "daily-to-weekly difference" in t]
     if len(positive) == 1:
         assert sentences == [f"{positive[0]} shows the only positive daily-to-weekly "
-                             f"difference ({table.loc[table['Sleeve'] == positive[0], 'Difference'].iloc[0]:+.2f})."]
+                             f"difference ({printed[positive[0]]})."]
     else:
         assert sentences == []
     assert len(positive) == 1, "premise: the demo book has one positive difference"

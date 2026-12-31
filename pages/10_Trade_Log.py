@@ -8,20 +8,14 @@ import streamlit as st
 
 st.set_page_config(page_title="Trade Log", layout="wide")
 
-from src.asof import as_of_banner, today_et
+from src.asof import as_of_banner, format_long_date, today_et
 from src.config import get_demo_banner_text, IS_DEMO, is_write_enabled
 from src.db import get_connection
-from src.prose_helpers import and_list, escape_md
-from src.ui_helpers import render_footer, render_page_header, table_height, write_guard_toast, wide_page
+from src.prose_helpers import and_list, dollars, escape_md
+from src.ui_helpers import (TABLE_ROWS_SHOWN, figures_table, key_figures, page_head, page_notes,
+                            panel_head, panels, reading_head, render_footer, render_page_header,
+                            table_height, write_guard_toast)
 render_page_header()
-wide_page()
-
-
-STATUS_COLOR = {
-    "active":      "#2d6a4f",
-    "closed":      "#888888",
-    "invalidated": "#c0392b",
-}
 
 
 def _stars(n: int) -> str:
@@ -31,33 +25,6 @@ def _stars(n: int) -> str:
 def _safe_md(text):
     if text:
         st.markdown(escape_md(text))
-
-
-def _safe_cap(text):
-    if text:
-        st.caption(escape_md(text))
-
-
-def _badge(status: str) -> str:
-    c = STATUS_COLOR.get(status, "#888")
-    return (
-        f'<span style="background:{c}18;color:{c};'
-        f'padding:1px 8px;border-radius:4px;'
-        f'font-size:0.78rem;font-weight:500">{status}</span>'
-    )
-
-
-def _pills(names_csv: str) -> str:
-    if not names_csv:
-        return ""
-    out = []
-    for t in names_csv.split(", "):
-        out.append(
-            f'<span style="background:#e8eef4;color:#3D5A80;'
-            f'padding:1px 8px;border-radius:4px;'
-            f'font-size:0.76rem;margin-right:4px">{t.strip()}</span>'
-        )
-    return "".join(out)
 
 
 # ── Data loading ──────────────────────────────────────────────────────────────
@@ -244,37 +211,35 @@ _unlinked, _stale_theses = _thesis_gaps(data["trades"])
 if "tl_show_drip" not in st.session_state:
     st.session_state["tl_show_drip"] = False
 
-if IS_DEMO:
-    st.info(get_demo_banner_text())
-
 # ── Header ────────────────────────────────────────────────────────────────────
+page_head("Trade Log & Theses",
+          "Every trade, the thesis it was made on, and the themes those theses belong to."
+          ).caption(as_of_banner())
+
+_show_drip = st.session_state.get("tl_show_drip", False)
+_dates = [t["trade_date"] for t in data["trades"] if t["lot_source"] != "drip"]
+key_figures("tradelog", [
+    ("Discretionary trades", f"{c['n_disc_trades']}",
+     f"The latest on {format_long_date(max(_dates))}" if _dates else "None yet"),
+    ("Reinvested dividends", f"{c['n_drip']}",
+     "Shown below" if _show_drip else "Left out below"),
+    ("Trades without a thesis", f"{len(_unlinked)}", f"Of {c['n_disc_trades']} discretionary"),
+    ("Active investment theses", f"{c['n_inv']}", "Why hold the sleeve"),
+    ("Active position theses", f"{c['n_pos']}", "Why hold it through this fund"),
+    ("Themes", f"{c['n_themes']}", "What a view is for"),
+])
+_how = page_notes("tradelog", *([get_demo_banner_text()] if IS_DEMO else []),
+                  _thesis_claim(_unlinked, _stale_theses))
 col = st.container()
 with col:
-    st.title("Trade Log & Theses")
-    st.caption(_thesis_claim(_unlinked, _stale_theses))
-    st.caption(as_of_banner())
-
-    _show_drip = st.session_state.get("tl_show_drip", False)
-    _drip_part = (
-        f"{c['n_drip']} DRIP reinvestments"
-        if _show_drip
-        else f"{c['n_drip']} DRIP reinvestments hidden"
-    )
-    st.caption(
-        f"{c['n_disc_trades']} discretionary trades  ·  {_drip_part}  ·  "
-        f"{c['n_inv']} active investment theses  ·  "
-        f"{c['n_pos']} active position theses  ·  "
-        f"{c['n_themes']} themes"
-    )
-
-    with st.expander("How to read this page", expanded=False):
+    with _how.expander("How to read this page", expanded=False):
         st.markdown(
             "- **Hierarchy**: each trade links to a Position Thesis (the vehicle-level "
             "rationale: why this ETF, not just this exposure). Each Position Thesis links to "
             "an Investment Thesis (the sleeve-level view: why hold this asset class at this "
             "weight), which carries Theme tags (the strategic category the view belongs to). "
-            "Any trade without a thesis is named at the top of the page. The summary line "
-            "counts all three levels independently.\n"
+            "Any trade without a thesis is named at the top of the page. The figures there "
+            "count all three levels independently.\n"
             "- **Conviction stars (1–5)**: 1 = exploratory, 3 = standard position, "
             "4 = high-weight or cross-cycle view, 5 = highest conviction. The scale is used "
             "conservatively: a 5-star thesis requires an airtight structural case. Cash/SPAXX "
@@ -289,16 +254,6 @@ with col:
             "multiple thematic rationales simultaneously (e.g., REITs are both Drawdown "
             "protection and Regime change)."
         )
-
-    st.divider()
-
-
-# ── Tabs ──────────────────────────────────────────────────────────────────────
-# Inside the content column, like everything above them: the tab row spanned the full
-# width while each tab's body sat in the column (audit item 10).
-_tabs_col = st.container()
-with _tabs_col:
-    tab_trades, tab_theses, tab_themes = st.tabs(["Trades", "Theses", "Themes"])
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -609,7 +564,7 @@ def render_fidelity_import():
 
 
 # ────────────────────────────────────────────────────────────────────────────
-# Tab 1: Trades
+# Trades
 # ────────────────────────────────────────────────────────────────────────────
 
 _DRIP_TOGGLE_HELP = (
@@ -617,281 +572,240 @@ _DRIP_TOGGLE_HELP = (
     "discretionary trades. They inherit the position thesis of the parent holding."
 )
 
-with tab_trades:
-    col = st.container()
-    with col:
-        show_drip = st.toggle(
-            "Show DRIP reinvestments",
-            value=False,
-            key="tl_show_drip",
-            help=_DRIP_TOGGLE_HELP,
+with panel_head("Trades"):
+    show_drip = st.toggle(
+        "Show DRIP reinvestments",
+        value=False,
+        key="tl_show_drip",
+        help=_DRIP_TOGGLE_HELP,
+    )
+
+trades_all = data["trades"]
+trades = (
+    trades_all
+    if show_drip
+    else [t for t in trades_all if t.get("lot_source") != "drip"]
+)
+
+# Build ticker → (pos_thesis_title, inv_thesis_title) from active
+# position theses so DRIP rows can inherit the same thesis display
+# as their discretionary counterpart for the same ticker.
+_ticker_thesis: dict[str, tuple[str, str]] = {}
+for _pt in data["pos_theses"]:
+    if _pt.get("status") != "active":
+        continue
+    _parts = (_pt.get("title") or "").rsplit(" — ", 1)
+    if len(_parts) == 2:
+        _sym = _parts[-1].strip()
+        _ticker_thesis[_sym] = (
+            _pt["title"],
+            _pt.get("parent_title") or "—",
         )
 
-        trades_all = data["trades"]
-        trades = (
-            trades_all
-            if show_drip
-            else [t for t in trades_all if t.get("lot_source") != "drip"]
+if not trades:
+    if is_write_enabled():
+        st.info(
+            "No trades logged yet. The portfolio is currently 100% cash. "
+            "When you make your first trade, log it here with the thesis it expresses."
         )
+        panel_head("Log a Trade")
+        render_trade_form()
+    else:
+        st.caption("No discretionary trades have been logged yet.")
+else:
+    rows = []
+    for t in trades:
+        pos_t = t["position_thesis"]
+        inv_t = t["investment_thesis"]
+        if t.get("lot_source") == "drip" and not pos_t:
+            _inherited = _ticker_thesis.get(t["ticker"])
+            if _inherited:
+                pos_t, inv_t = _inherited
+        rows.append({
+            "Date":              t["trade_date"],
+            "Action":            t["action"].title(),
+            "Ticker":            t["ticker"],
+            "Shares":            t["shares"],
+            "Price":             t["price"],
+            "Total Value":       round(t["shares"] * t["price"], 2),
+            "Position Thesis":   pos_t or "—",
+            "Investment Thesis": inv_t or "—",
+        })
+    df = pd.DataFrame(rows)
+    if len(df) <= TABLE_ROWS_SHOWN:
+        figures_table(
+            df.assign(Shares=df["Shares"].map("{:,.3f}".format),
+                      Price=df["Price"].map(lambda v: dollars(v, 2)),
+                      **{"Total Value": df["Total Value"].map(lambda v: dollars(v, 2))}
+                      ).set_index("Date"),
+            "tradelog-trades", strong=("Ticker",),
+            left=("Action", "Ticker", "Position Thesis", "Investment Thesis"),
+            widths=(10, 7, 8, 10, 10, 11, 25, 19))
+    else:
+        # Long enough to scroll, and to be sorted and searched
+        st.dataframe(
+            df,
+            height=table_height(len(df)),
+            width='stretch',
+            hide_index=True,
+            column_config={
+                "Price":       st.column_config.NumberColumn(format="dollar"),
+                "Total Value": st.column_config.NumberColumn(format="dollar"),
+                "Shares":      st.column_config.NumberColumn(format="%.3f"),
+            },
+        )
+    # A form that can write nothing, asking a visitor to the public demo for an
+    # account history, is not shown there.
+    if is_write_enabled():
+        _log, _import = panels("even", "tradelog-entry", "log", "import")
+        with _log.expander("Log a new trade"):
+            render_trade_form()
+        with _import.expander("Import from Fidelity CSV"):
+            render_fidelity_import()
 
-        # Build ticker → (pos_thesis_title, inv_thesis_title) from active
-        # position theses so DRIP rows can inherit the same thesis display
-        # as their discretionary counterpart for the same ticker.
-        _ticker_thesis: dict[str, tuple[str, str]] = {}
-        for _pt in data["pos_theses"]:
-            if _pt.get("status") != "active":
-                continue
-            _parts = (_pt.get("title") or "").rsplit(" — ", 1)
-            if len(_parts) == 2:
-                _sym = _parts[-1].strip()
-                _ticker_thesis[_sym] = (
-                    _pt["title"],
-                    _pt.get("parent_title") or "—",
-                )
 
-        if not trades:
-            if is_write_enabled():
-                st.info(
-                    "No trades logged yet. The portfolio is currently 100% cash. "
-                    "When you make your first trade, log it here with the thesis it expresses."
-                )
-                st.markdown("#### Log a trade")
-                render_trade_form()
+# ────────────────────────────────────────────────────────────────────────────
+# Theses
+# ────────────────────────────────────────────────────────────────────────────
+
+_theses_head = panel_head("Investment Theses")
+show_system = False
+if any(t["title"].startswith("system:") for t in data["inv_theses"]):
+    show_system = _theses_head.checkbox(
+        "Show operational theses", value=False, key="theses_show_system"
+    )
+
+# ── Investment theses ──────────────────────────────────────────────
+inv_theses  = data["inv_theses"]
+active_inv  = [
+    t for t in inv_theses
+    if t["status"] == "active"
+    and (show_system or not t["title"].startswith("system:"))
+]
+closed_inv  = [t for t in inv_theses if t["status"] == "closed"]
+invalid_inv = [t for t in inv_theses if t["status"] == "invalidated"]
+
+pos_by_parent: dict = defaultdict(list)
+for pt in data["pos_theses"]:
+    key = pt.get("parent_title") or ""
+    pos_by_parent[key].append(pt)
+
+with st.container(key="fs-list-tradelog-theses"):
+    for thesis in active_inv:
+        with st.expander(f"{thesis['title']} :small[{_stars(thesis['conviction'])}]"):
+            _safe_md(thesis.get("view_summary") or "")
+            _facts = [("Themes", thesis.get("theme_names"))]
+            if thesis.get("created_at"):
+                try:
+                    _open_date = dt_date.fromisoformat(str(thesis["created_at"])[:10])
+                    _facts.append(("Days held", (today_et() - _open_date).days))
+                except Exception:
+                    pass
+            if thesis.get("horizon_months"):
+                _facts.append(("Horizon", f"{thesis['horizon_months']} months"))
+            _facts += [("Exit conditions", thesis.get("exit_conditions")),
+                       ("Invalidation conditions", thesis.get("invalidation_conditions")),
+                       ("Expected return", thesis.get("expected_return_scenario"))]
+            if thesis.get("target_sleeves"):
+                try:
+                    _facts.append(("Target sleeves",
+                                   ", ".join(json.loads(thesis["target_sleeves"]))))
+                except Exception:
+                    pass
+            _facts.append(("Positions", ", ".join(
+                pt["title"].split(" — ")[-1]
+                for pt in pos_by_parent.get(thesis["title"], []))))
+            # One caption, a line to a fact
+            st.caption("  \n".join(f"**{name}:** {escape_md(str(value))}"
+                                   for name, value in _facts if value or value == 0))
+
+    for _status, _theses in (("Closed", closed_inv), ("Invalidated", invalid_inv)):
+        if not _theses:
+            continue
+        with st.expander(f"{_status} theses ({len(_theses)})"):
+            for t in _theses:
+                st.markdown(f"**{t['title']}**  {_stars(t['conviction'])}")
+                summary = t.get("view_summary") or ""
+                if summary:
+                    truncated = (summary[:120] + "…") if len(summary) > 120 else summary
+                    st.caption(escape_md(truncated))
+st.caption("Stars are conviction in the thesis, from 1, exploratory, to 5, high."
+           if inv_theses else "No investment theses are recorded yet.")
+
+# ── Position theses ────────────────────────────────────────────────
+panel_head("Position Theses")
+with st.container(key="fs-list-tradelog-positions"):
+    for pt in data["pos_theses"]:
+        *_sleeve, _fund = pt["title"].split(" — ")
+        _of = f": {' — '.join(_sleeve)}" if _sleeve else ""
+        with st.expander(f"{_fund}{_of} :small[{_stars(pt['conviction'])}]"):
+            _safe_md(pt.get("vehicle_rationale") or "")
+            if pt.get("parent_title"):
+                st.caption(f"**Investment thesis:** {escape_md(pt['parent_title'])}")
+if not data["pos_theses"]:
+    st.caption("No position theses are recorded yet.")
+
+with _how.expander("Methodology", expanded=False):
+    st.markdown(
+        "**Thesis taxonomy**: three levels stored separately. Position theses "
+        "document why a specific vehicle (e.g., VGIT) is the right implementation "
+        "of an exposure. Investment theses document why a sleeve (e.g., Core Fixed "
+        "Income) is held at a given weight. Themes group investment theses by "
+        "strategic function.\n\n"
+        "**Days held**: days since the thesis was created.\n\n"
+        "**Horizon**: stated holding horizon in months, set at thesis creation. "
+        "Standard portfolio positions use 60 months reflecting the strategic "
+        "allocation horizon; tactical positions would use shorter horizons.\n\n"
+        "**Theme assignments**: a single thesis can carry multiple theme tags "
+        "when a position serves multiple strategic functions. The distribution of "
+        "tags across the portfolio (each theme's active count is under Themes) is "
+        "a diagnostic of how the SAA earns its risk budget."
+    )
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# Themes
+# ────────────────────────────────────────────────────────────────────────────
+
+panel_head("Themes")
+themes       = data["themes"]
+theme_theses = data["theme_theses"]
+
+if not themes:
+    st.info("No themes defined yet.")
+else:
+    # The thesis with the most themes, as the example. The text typed REITs, and
+    # "a dominant 78% equity allocation" beside a 79.6% target.
+    _tagged = [(len(t["theme_names"].split(", ")), t["title"], t["theme_names"])
+               for t in data["inv_theses"]
+               if t["status"] == "active" and t.get("theme_names")]
+    _n, _title, _names = max(_tagged, default=(0, "", ""))
+    st.markdown(
+        "Themes are allocator categories, not return drivers: each is a reason a "
+        "portfolio might want an exposure, or want to go without it. One thesis can "
+        "carry several."
+        + (f" {_title}, for example, carries {and_list(_names.split(', '))}."
+           if _n > 1 else "")
+    )
+    for _panel, theme in zip(panels("thirds", "tradelog-themes",
+                                    *(str(t["theme_id"]) for t in themes)), themes):
+        with _panel:
+            with reading_head(theme["name"]):
+                st.metric("Active theses", theme.get("active_count") or 0)
+            if theme.get("description"):
+                st.caption(theme["description"])
+            linked = theme_theses.get(theme["theme_id"], [])
+            if linked:
+                figures_table(pd.DataFrame({
+                    "Conviction": [_stars(th["conviction"]) for th in linked],
+                    "Status":     [th["status"].title() for th in linked],
+                }, index=pd.Index([th["title"] for th in linked], name="Thesis")),
+                    f"tradelog-theme-{theme['theme_id']}")
             else:
-                st.caption("No discretionary trades have been logged yet.")
-        else:
-            rows = []
-            for t in trades:
-                pos_t = t["position_thesis"]
-                inv_t = t["investment_thesis"]
-                if t.get("lot_source") == "drip" and not pos_t:
-                    _inherited = _ticker_thesis.get(t["ticker"])
-                    if _inherited:
-                        pos_t, inv_t = _inherited
-                rows.append({
-                    "Date":              t["trade_date"],
-                    "Action":            t["action"].title(),
-                    "Ticker":            t["ticker"],
-                    "Shares":            t["shares"],
-                    "Price":             t["price"],
-                    "Total Value":       round(t["shares"] * t["price"], 2),
-                    "Position Thesis":   pos_t or "—",
-                    "Investment Thesis": inv_t or "—",
-                })
-            df = pd.DataFrame(rows)
-            st.dataframe(
-                df,
-                height=table_height(len(df)),
-                width='stretch',
-                hide_index=True,
-                column_config={
-                    "Price":       st.column_config.NumberColumn(format="dollar"),
-                    "Total Value": st.column_config.NumberColumn(format="dollar"),
-                    "Shares":      st.column_config.NumberColumn(format="%.3f"),
-                },
-            )
-            if is_write_enabled():
-                with st.expander("Log a new trade"):
-                    render_trade_form()
-
-            # A form that can write nothing, asking a visitor to the public demo for an
-            # account history, is not shown there.
-            if is_write_enabled():
-                with st.expander("Import from Fidelity CSV"):
-                    render_fidelity_import()
-
-
-# ────────────────────────────────────────────────────────────────────────────
-# Tab 2: Theses
-# ────────────────────────────────────────────────────────────────────────────
-
-with tab_theses:
-    col = st.container()
-    with col:
-        # ── Investment theses ──────────────────────────────────────────────
-        st.subheader("Investment Theses")
-        st.caption("★ rating reflects conviction in the thesis (1 = exploratory, 5 = high conviction).")
-        show_system = st.checkbox(
-            "Show operational theses", value=False, key="theses_show_system"
-        )
-
-        inv_theses  = data["inv_theses"]
-        active_inv  = [
-            t for t in inv_theses
-            if t["status"] == "active"
-            and (show_system or not t["title"].startswith("system:"))
-        ]
-        closed_inv  = [t for t in inv_theses if t["status"] == "closed"]
-        invalid_inv = [t for t in inv_theses if t["status"] == "invalidated"]
-
-        pos_by_parent: dict = defaultdict(list)
-        for pt in data["pos_theses"]:
-            key = pt.get("parent_title") or ""
-            pos_by_parent[key].append(pt)
-
-        for thesis in active_inv:
-            label = f"{thesis['title']}  {_stars(thesis['conviction'])}"
-            with st.expander(label):
-                hc1, hc2 = st.columns([4, 1])
-                with hc1:
-                    pills = _pills(thesis.get("theme_names") or "")
-                    if pills:
-                        st.markdown(pills, unsafe_allow_html=True)
-                with hc2:
-                    st.markdown(_badge(thesis["status"]), unsafe_allow_html=True)
-
-                _safe_md(thesis.get("view_summary") or "")
-
-                if thesis.get("created_at"):
-                    try:
-                        _open_date = dt_date.fromisoformat(str(thesis["created_at"])[:10])
-                        _days_held = (today_et() - _open_date).days
-                        _safe_cap(f"**Days held:** {_days_held}")
-                    except Exception:
-                        pass
-                if thesis.get("horizon_months"):
-                    _safe_cap(f"**Horizon:** {thesis['horizon_months']} months")
-                if thesis.get("exit_conditions"):
-                    _safe_cap(f"**Exit conditions:** {thesis['exit_conditions']}")
-                if thesis.get("invalidation_conditions"):
-                    _safe_cap(f"**Invalidation conditions:** {thesis['invalidation_conditions']}")
-                if thesis.get("expected_return_scenario"):
-                    _safe_cap(f"**Expected return:** {thesis['expected_return_scenario']}")
-                if thesis.get("target_sleeves"):
-                    try:
-                        sl = json.loads(thesis["target_sleeves"])
-                        st.caption(f"**Target sleeves:** {', '.join(sl)}")
-                    except Exception:
-                        pass
-
-                linked = pos_by_parent.get(thesis["title"], [])
-                if linked:
-                    tickers = "  ·  ".join(
-                        pt["title"].split(" — ")[-1] for pt in linked
-                    )
-                    st.caption(f"**Positions:** {tickers}")
-
-        if closed_inv:
-            with st.expander(f"Closed theses ({len(closed_inv)})"):
-                for t in closed_inv:
-                    st.markdown(f"**{t['title']}**  {_stars(t['conviction'])}")
-                    summary = t.get("view_summary") or ""
-                    if summary:
-                        truncated = (summary[:120] + "…") if len(summary) > 120 else summary
-                        st.caption(escape_md(truncated))
-
-        if invalid_inv:
-            with st.expander(f"Invalidated theses ({len(invalid_inv)})"):
-                for t in invalid_inv:
-                    st.markdown(f"**{t['title']}**  {_stars(t['conviction'])}")
-                    summary = t.get("view_summary") or ""
-                    if summary:
-                        truncated = (summary[:120] + "…") if len(summary) > 120 else summary
-                        st.caption(escape_md(truncated))
-
-        st.divider()
-
-        # ── Position theses ────────────────────────────────────────────────
-        st.subheader("Position Theses")
-
-        if data["pos_theses"]:
-            pos_rows = []
-            for pt in data["pos_theses"]:
-                parts       = pt["title"].split(" — ")
-                ticker_part = parts[-1] if parts else pt["title"]
-                sleeve_part = " — ".join(parts[:-1]) if len(parts) > 1 else ""
-                rat         = pt.get("vehicle_rationale") or ""
-                pos_rows.append({
-                    "Sleeve":            sleeve_part,
-                    "Ticker":            ticker_part,
-                    "Vehicle Rationale": rat,      # whole: a click on the cell opens it
-                    "Conviction":        _stars(pt["conviction"]),
-                    "Investment Thesis": pt.get("parent_title") or "—",
-                })
-            st.dataframe(
-                pd.DataFrame(pos_rows),
-                height="content",
-                width='stretch',
-                hide_index=True,
-                column_config={"Vehicle Rationale": st.column_config.TextColumn(
-                    width="large", help="Select a cell and press Enter, or double-click it, "
-                                        "to read the whole rationale.")},
-            )
-
-        with st.expander("Methodology", expanded=False):
-            st.markdown(
-                "**Thesis taxonomy**: three levels stored separately. Position theses "
-                "document why a specific vehicle (e.g., VGIT) is the right implementation "
-                "of an exposure. Investment theses document why a sleeve (e.g., Core Fixed "
-                "Income) is held at a given weight. Themes group investment theses by "
-                "strategic function.\n\n"
-                "**Days held**: days since the thesis was created.\n\n"
-                "**Horizon**: stated holding horizon in months, set at thesis creation. "
-                "Standard portfolio positions use 60 months reflecting the strategic "
-                "allocation horizon; tactical positions would use shorter horizons.\n\n"
-                "**Theme assignments**: a single thesis can carry multiple theme tags "
-                "when a position serves multiple strategic functions. The distribution of "
-                "tags across the portfolio (active counts per theme on the Themes tab) is "
-                "a diagnostic of how the SAA earns its risk budget."
-            )
-
-
-# ────────────────────────────────────────────────────────────────────────────
-# Tab 3: Themes
-# ────────────────────────────────────────────────────────────────────────────
-
-with tab_themes:
-    col = st.container()
-    with col:
-        themes       = data["themes"]
-        theme_theses = data["theme_theses"]
-
-        if not themes:
-            st.info("No themes defined yet.")
-        else:
-            # The thesis with the most themes, as the example. The text typed REITs, and
-            # "a dominant 78% equity allocation" beside a 79.6% target.
-            _tagged = [(len(t["theme_names"].split(", ")), t["title"], t["theme_names"])
-                       for t in data["inv_theses"]
-                       if t["status"] == "active" and t.get("theme_names")]
-            _n, _title, _names = max(_tagged, default=(0, "", ""))
-            st.markdown(
-                "Themes are allocator categories, not return drivers: each is a reason a "
-                "portfolio might want an exposure, or want to go without it. One thesis can "
-                "carry several."
-                + (f" {_title}, for example, carries {and_list(_names.split(', '))}."
-                   if _n > 1 else "")
-            )
-            for theme in themes:
-                _t_active = theme.get("active_count") or 0
-                _t_badge  = (
-                    f'<span style="background:#2d6a4f20;color:#2d6a4f;'
-                    f'padding:2px 9px;border-radius:12px;font-size:0.8rem;'
-                    f'font-weight:500">{_t_active} active</span>'
-                )
-                st.markdown(
-                    f"### {theme['name']} &nbsp; {_t_badge}",
-                    unsafe_allow_html=True,
-                )
-                if theme.get("description"):
-                    st.caption(theme["description"])
-
-                linked = theme_theses.get(theme["theme_id"], [])
-                if linked:
-                    for th in linked:
-                        st.markdown(
-                            f"· {th['title']}&ensp;"
-                            f"{_stars(th['conviction'])}&ensp;"
-                            f"{_badge(th['status'])}",
-                            unsafe_allow_html=True,
-                        )
-                else:
-                    st.caption("No linked theses.")
-
-                # The active count is beside the theme's name.
-                closed_n = theme.get("closed_count") or 0
-                inv_n    = theme.get("inv_count") or 0
-                if closed_n or inv_n:
-                    st.caption(f"{closed_n} closed  ·  {inv_n} invalidated")
-                st.divider()
+                st.caption("No linked theses.")
+            # The active count is beside the theme's name.
+            closed_n = theme.get("closed_count") or 0
+            inv_n    = theme.get("inv_count") or 0
+            if closed_n or inv_n:
+                st.caption(f"{closed_n} closed, {inv_n} invalidated")
 render_footer()

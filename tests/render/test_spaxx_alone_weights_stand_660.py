@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.page_layout import tables
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 FROZEN_BOOK = ROOT / "tests" / "fixtures" / "frozen_book.db"
 pytestmark = pytest.mark.usefixtures("frozen_clock_module")
@@ -109,9 +111,7 @@ def test_capital_deployments_bands_and_suggestions_stand(tmp_path, monkeypatch):
     assert _verdict(blob)
     assert "recompute automatically from the edited amounts" in blob, (
         "the contribution suggestions are shown")
-    assert ("All sleeves within tolerance bands" in blob
-            or any("Suggested $" in d.value.columns for d in at.dataframe)), (
-        "the band-breach suggestions ran")
+    assert {"deployment-shares", "deployment-after", "deployment-bands"} <= set(tables(at))
     assert (f"The SPAXX balance, the funding float ($20.00), is {NAV}. The sleeve weights "
             "and bands exclude cash.") in blob
 

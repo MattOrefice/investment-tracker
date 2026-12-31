@@ -68,11 +68,12 @@ def test_the_caption_states_no_size_it_does_not_read():
         "Mom loading of +0.100 (t = nan) is not statistically distinguishable from zero.")
 
 
-def test_both_expanders_print_the_one_caption_and_the_page_types_no_cut_off():
+def test_the_page_prints_the_one_caption_and_types_no_cut_off():
+    """Both sleeves' expanders are drawn by one loop, so one call writes both captions."""
     tree = ast.parse(PAGE.read_text(encoding="utf-8"))
     calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
              and getattr(n.func, "id", None) == "momentum_caption"]
-    assert len(calls) == 2, len(calls)
+    assert len(calls) == 1, len(calls)
     typed = [ast.unparse(n) for n in ast.walk(tree) if isinstance(n, ast.Compare)
              and "_t" in ast.unparse(n)
              and any(isinstance(c, ast.Constant) and isinstance(c.value, float)

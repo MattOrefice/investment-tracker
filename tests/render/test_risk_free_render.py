@@ -43,8 +43,13 @@ def perf(frozen_book_module):
     mp.setattr(performance, "compute_risk_metrics", _record)
     st.cache_data.clear()
     at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=600).run()
-    assert not at.exception, [str(e.value) for e in at.exception]
-    yield at, calls
+    windows = list(at.selectbox(key="risk_metrics_window").options)
+    notes = {}                       # each window's note, the longest, the default, last
+    for window in windows:
+        at.selectbox(key="risk_metrics_window").set_value(window).run()
+        assert not at.exception, [str(e.value) for e in at.exception]
+        notes[window] = [str(c.value) for c in at.caption if "Risk-free rate: " in str(c.value)]
+    yield at, calls, notes
     st.cache_data.clear()
     mp.undo()
 
@@ -55,39 +60,36 @@ def _rate(window, index):
 
 
 def test_every_window_uses_its_own_average_bill_rate(perf):
-    at, calls = perf
-    offered = next(list(r.options) for r in at.radio if r.key == "risk_metrics_window")
+    _, calls, notes = perf
     assert {w for w, _, _ in calls} == {"SI", "1Y", "YTD", "3M", "1M"} | (
-        {"3Y"} if "3 Years" in offered else set())
+        {"3Y"} if "3 Years" in notes else set())
     for window, used, index in calls:
         assert used == pytest.approx(_rate(window, index).annual), window
     assert all(abs(used - 0.045) > 1e-4 for _, used, _ in calls), "not the old fixed 4.5%"
 
 
 def test_the_caption_states_the_rate_the_window_used(perf):
-    at, calls = perf
+    _, calls, notes = perf
     si = next(index for w, _, index in calls if w == "SI")
-    longest = next(r.value for r in at.radio if r.key == "risk_metrics_window")
+    longest = list(notes)[-1]
     assert longest.startswith("Since ")
-    expected = f"Risk-free rate, {longest}: {risk_free.describe(_rate('SI', si))}."
-    caps = [str(c.value) for c in at.caption]
-    assert expected in caps, [c for c in caps if "Risk-free" in c]
+    expected = f"Risk-free rate: {risk_free.describe(_rate('SI', si))}."
+    assert len(notes[longest]) == 1 and expected in notes[longest][0], notes[longest]
     assert "FRED was unavailable" in expected and "stored series, which ends" in expected
 
 
 def test_a_window_past_the_stored_series_names_its_last_rate(perf):
-    at, calls = perf
+    _, calls, notes = perf
     one_m = next(index for w, _, index in calls if w == "1M")
     rate = _rate("1M", one_m)
     assert rate.start == rate.through, "premise: the stored series ends before the window"
-    at.radio(key="risk_metrics_window").set_value("1 Month").run()
-    caps = [str(c.value) for c in at.caption]
-    assert f"Risk-free rate, 1 Month: {risk_free.describe(rate)}." in caps
+    said = notes["1 Month"]
+    assert len(said) == 1 and f"Risk-free rate: {risk_free.describe(rate)}." in said[0], said
     assert "the 3-month Treasury bill rate on " in risk_free.describe(rate)
 
 
 def test_the_method_note_states_the_rule_not_a_fixed_rate(perf):
-    at, _ = perf
+    at, _, _ = perf
     texts = " ".join(str(e.value) for e in list(at.caption) + list(at.markdown))
     assert "RF = 4.5%" not in texts
     assert ("Sharpe and Sortino use the window's average 3-month Treasury bill rate "

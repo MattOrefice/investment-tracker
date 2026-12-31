@@ -264,7 +264,7 @@ def test_the_stages_state_the_two_benchmarks_apart(book, window):
     from tests.conftest import ledger_alone
     with ledger_alone():
         at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
-        [r for r in at.radio if r.key == "bf_period"][0].set_value(window).run()
+        [r for r in at.selectbox if r.key == "bf_period"][0].set_value(window).run()
     assert not at.exception, [str(e.value) for e in at.exception]
     caps = [str(c.value) for c in at.caption]
     assert any("against one basket held from the window’s start. Stage 1 reads the SAA "

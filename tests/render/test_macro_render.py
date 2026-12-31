@@ -12,6 +12,8 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import sections
+
 
 @pytest.fixture(scope="module")
 def macro_app() -> AppTest:
@@ -230,7 +232,7 @@ def test_regime_transition_paragraph_renders(macro_app: AppTest) -> None:
 def test_regime_methodology_paragraph_renders(macro_app: AppTest) -> None:
     """Regime Methodology is a collapsed expander. Pinned: Phase 35; updated Phase 43."""
     expander_labels = [e.label for e in macro_app.expander]
-    assert any(l == "Methodology" for l in expander_labels), (
+    assert any(l == "Regime methodology" for l in expander_labels), (
         "Regime Methodology expander not found — Phase 43 moved this from inline markdown "
         "to a collapsed expander; if the label changed this test needs updating"
     )
@@ -242,8 +244,7 @@ def test_regime_methodology_paragraph_renders(macro_app: AppTest) -> None:
 def test_sector_leadership_section_renders(macro_app: AppTest) -> None:
     """Sector Leadership subsection renders with its window radio. Relocated from
     the former Market Snapshot page (Sector Movers)."""
-    headings = [m.value for m in macro_app.markdown]
-    assert any("Sector Leadership" in h for h in headings), (
+    assert "Sector Leadership" in sections(macro_app), (
         "Sector Leadership heading not found — relocation regression"
     )
     radio_labels = [r.label for r in macro_app.radio]

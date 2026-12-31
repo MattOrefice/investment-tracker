@@ -12,6 +12,8 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import figures, tables
+
 
 # Rendered against the FROZEN TEST BOOK (#302 test half, #187): a copy of
 # tests/fixtures/frozen_book.db, offline, in every mode. These tests anchor authored
@@ -77,12 +79,10 @@ def test_performance_has_headline_metrics(performance_app: AppTest) -> None:
 
 
 def test_period_returns_table_renders(performance_app: AppTest) -> None:
-    """Period returns section renders a dataframe widget. Pinned: Phase 4."""
+    """Period Returns prints its table. Pinned: Phase 4."""
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    assert len(performance_app.dataframe) >= 1, (
-        "No dataframe rendered — Period Returns table missing"
-    )
+    assert "performance-periods" in tables(performance_app), "Period Returns table missing"
 
 
 def test_generate_report_expander_present(performance_app: AppTest) -> None:
@@ -93,23 +93,21 @@ def test_generate_report_expander_present(performance_app: AppTest) -> None:
     )
 
 
-def test_quarterly_snapshot_renders_when_quarter_reportable(performance_app: AppTest) -> None:
-    """Section 1a quarterly snapshot renders its '(locked)' header on the normal path.
+def test_the_locked_quarter_shows_when_one_is_reportable(performance_app: AppTest) -> None:
+    """The latest completed quarter's two figures stand among the key figures.
 
     Guards the inception-aware suppression (personal-mode pre-inception fix): demo.db's
-    inception predates the most-recent completed quarter, so the snapshot MUST still
+    inception predates the most-recent completed quarter, so the quarter MUST still
     report and MUST NOT show the 'No completed quarter yet.' empty state. The empty
     state only fires when a portfolio's entire most-recent completed quarter predates
     its inception (covered by the pure-function tests in test_asof_reportable_quarter).
     """
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    markdowns = [m.value for m in performance_app.markdown]
-    assert any("Quarterly Report:" in m and "(locked)" in m for m in markdowns), (
-        f"Section 1a '(locked)' quarterly header missing — demo path regressed. "
-        f"Markdown headers: {[m for m in markdowns if 'Quarterly' in m]}"
-    )
-    assert not any("No completed quarter yet." in m for m in markdowns), (
+    shown = figures(performance_app)
+    assert [k for k in shown if re.fullmatch(r"Q[1-4] \d{4} return, locked", k)], shown
+    assert [k for k in shown if re.fullmatch(r"Q[1-4] \d{4} vs\. Custom Blended", k)], shown
+    assert not any("No completed quarter yet." in str(c.value) for c in performance_app.caption), (
         "Pre-inception empty state fired in demo mode — suppression mis-triggered."
     )
 
@@ -152,47 +150,43 @@ def test_build_caption_suppressed_without_env(performance_app: AppTest) -> None:
     )
 
 
-def test_risk_metrics_radio_offers_the_pages_windows(performance_app: AppTest) -> None:
-    """Risk-Adjusted Metrics window radio must offer the page's windows in order, and open on
-    the longest. Pinned: Phase 8u. The demo's history is long enough for 3 Years.
+def test_the_window_selectors_offer_the_pages_windows(performance_app: AppTest) -> None:
+    """Risk-Adjusted Metrics' window selector must offer the page's windows in order, and open
+    on the longest. Pinned: Phase 8u. The demo's history is long enough for 3 Years.
     """
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    risk_radios = [r for r in performance_app.radio if r.key == "risk_metrics_window"]
-    assert risk_radios, "Risk-Adjusted Metrics window radio (key='risk_metrics_window') not found"
-    opts = list(risk_radios[0].options)
+    window = performance_app.selectbox(key="risk_metrics_window")
+    opts = list(window.options)
     longest = _whole_history()
     three = [] if longest == "Since Inception" else ["3 Years"]
     assert opts == ["1 Month", "3 Months", "YTD", "1 Year", *three, longest], (
         f"Window options order or labels incorrect: {opts}"
     )
-    assert risk_radios[0].value == longest
-    attribution = next(r for r in performance_app.radio if r.key == "bf_period")
-    assert list(attribution.options) == opts, "the two window selectors offer the same windows"
+    assert window.value == longest
+    assert list(performance_app.selectbox(key="bf_period").options) == opts, (
+        "the two window selectors offer the same windows")
 
 
-def test_risk_metrics_1m_window_no_nan() -> None:
-    """Switching risk metrics to 1 Month window must produce no NaN metric values. Pinned: Phase 8u.
-
-    Uses a fresh AppTest instance (not the module fixture) to avoid contaminating
-    shared widget state. Sets the risk_metrics_window radio to '1 Month' and
-    re-runs the page, then asserts all rendered metric values are finite.
-    """
+def _risk_over(window: str):
+    """The risk table with ``window`` chosen, on a page of its own: the module's fixture keeps
+    its widgets as they were."""
     at = AppTest.from_file("pages/2_Performance.py", default_timeout=120)
     at.run()
     if not at.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    risk_radios = [r for r in at.radio if r.key == "risk_metrics_window"]
-    if not risk_radios:
-        pytest.skip("Risk metrics radio not found")
-    risk_radios[0].set_value("1 Month")
-    at.run()
-    assert not at.exception, f"Page raised after 1M radio switch: {at.exception}"
-    nan_metrics = [m.value for m in at.metric if "nan" in str(m.value).lower()]
-    assert not nan_metrics, f"1M window rendered NaN metrics: {nan_metrics}"
+    at.selectbox(key="risk_metrics_window").set_value(window).run()
+    assert not at.exception, f"Page raised after choosing {window}: {at.exception}"
+    return tables(at)["performance-risk"]
 
 
-def test_risk_metrics_1m_sharpe_differs_from_si() -> None:
+def test_risk_metrics_1m_window_no_nan() -> None:
+    """Choosing the 1 Month window must produce no NaN. Pinned: Phase 8u."""
+    table = _risk_over("1 Month")
+    assert not table.map(lambda v: "nan" in str(v).lower()).any(axis=None), table
+
+
+def test_risk_metrics_1m_sharpe_differs_from_si(performance_app: AppTest) -> None:
     """Sharpe at 1M window must differ from Sharpe at SI by ≥ 0.01. Pinned: Phase 8u.1.
 
     Window-distinguishing integration pin. If window filtering collapses (the
@@ -203,32 +197,14 @@ def test_risk_metrics_1m_sharpe_differs_from_si() -> None:
 
     Fix if failing: restore .copy() after each cutoff slice in compute_risk_metrics.
     """
-    at = AppTest.from_file("pages/2_Performance.py", default_timeout=120)
-    at.run()
-    if not at.metric:
+    if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-
-    # Capture SI Sharpe (default window = Since Inception, radio index=4)
-    sharpe_si_widgets = [m for m in at.metric if m.label == "Sharpe"]
-    if not sharpe_si_widgets or sharpe_si_widgets[0].value == "—":
-        pytest.skip("Sharpe metric unavailable in default (SI) window")
-    sharpe_si = float(sharpe_si_widgets[0].value)
-
-    # Switch to 1 Month and re-run
-    risk_radios = [r for r in at.radio if r.key == "risk_metrics_window"]
-    if not risk_radios:
-        pytest.skip("risk_metrics_window radio not found")
-    risk_radios[0].set_value("1 Month")
-    at.run()
-    assert not at.exception, f"Page raised after 1M radio switch: {at.exception}"
-
-    sharpe_1m_widgets = [m for m in at.metric if m.label == "Sharpe"]
-    if not sharpe_1m_widgets or sharpe_1m_widgets[0].value == "—":
-        pytest.skip("Sharpe metric unavailable in 1M window")
-    sharpe_1m = float(sharpe_1m_widgets[0].value)
-
-    assert abs(sharpe_si - sharpe_1m) >= 0.01, (
-        f"SI Sharpe ({sharpe_si}) and 1M Sharpe ({sharpe_1m}) are indistinguishable. "
+    si = tables(performance_app)["performance-risk"].loc["Sharpe ratio", "Portfolio"]
+    month = _risk_over("1 Month").loc["Sharpe ratio", "Portfolio"]
+    if "—" in (si, month):
+        pytest.skip("Sharpe unavailable in one of the windows")
+    assert abs(float(si) - float(month)) >= 0.01, (
+        f"SI Sharpe ({si}) and 1M Sharpe ({month}) are indistinguishable. "
         f"Window filter likely collapsed — all windows returning SI-length series. "
         f"Fix: restore .copy() after cutoff slice in src/performance.py."
     )
@@ -256,20 +232,12 @@ def test_reconciliation_no_latex_artifacts(performance_app: AppTest) -> None:
     assert not bare, f"an unescaped $ would start Streamlit's LaTeX mode: {bare}"
 
 
-def test_naive_benchmark_radio_has_two_options(performance_app: AppTest) -> None:
-    """Naive benchmark radio must offer exactly two options. Pinned: Phase 10 Section 0.
-
-    Options must be '60/40 (60% SPY / 40% AGG)' (default, index 0) and 'S&P 500 (SPY)'.
-    If the radio is absent or has the wrong options, the toggle is broken.
-    """
+def test_the_naive_benchmark_selector_has_two_options(performance_app: AppTest) -> None:
+    """It must offer exactly two baselines, 60/40 first. Pinned: Phase 10 Section 0."""
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    naive_radios = [r for r in performance_app.radio if r.key == "naive_benchmark"]
-    assert naive_radios, "Naive benchmark radio (key='naive_benchmark') not found"
-    opts = list(naive_radios[0].options)
-    assert len(opts) == 2, f"Expected 2 naive benchmark options, got {len(opts)}: {opts}"
-    assert opts[0] == "60/40 (60% SPY / 40% AGG)", f"First option wrong: {opts[0]!r}"
-    assert opts[1] == "S&P 500 (SPY)", f"Second option wrong: {opts[1]!r}"
+    assert list(performance_app.selectbox(key="naive_benchmark").options) == [
+        "against 60/40 (60% SPY / 40% AGG)", "against S&P 500 (SPY)"]
 
 
 def test_two_stage_reconciliation_uses_price_series(performance_app: AppTest) -> None:
@@ -307,48 +275,35 @@ def test_two_stage_reconciliation_uses_price_series(performance_app: AppTest) ->
 def test_two_stage_attribution_section_renders(performance_app: AppTest) -> None:
     """Two-Stage Attribution section must render with three metric tiles. Pinned: Phase 9.
 
-    Verifies that the new Stage 1 / Stage 2 / Total tiles are present and that
-    switching the BF window radio updates the tile values (wired to same radio).
+    Verifies that the Stage 1 / Stage 2 / Total figures are present and that choosing
+    another window updates them.
     Skipped when no portfolio data exists (local empty-DB mode).
     """
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
 
-    metric_labels = [m.label for m in performance_app.metric]
-    assert "Stage 1: SAA Design" in metric_labels, (
-        f"'Stage 1: SAA Design' tile not found in metric labels: {metric_labels}"
-    )
-    assert "Stage 2: Implementation" in metric_labels, (
-        f"'Stage 2: Implementation' tile not found in metric labels: {metric_labels}"
-    )
-    assert "Total: Portfolio vs. 60/40" in metric_labels, (
-        f"'Total: Portfolio vs. 60/40' tile not found in metric labels: {metric_labels}"
-    )
+    labels = [m.label.removesuffix(", a year") for m in performance_app.metric]
+    for stage in ("Stage 1: SAA design", "Stage 2: implementation", "Total: portfolio vs. 60/40"):
+        assert labels.count(stage) == 1, (stage, labels)
 
-    # Switching the BF period radio must change Stage 1 value (window-sensitivity check)
+    # Choosing another window must change Stage 1's value (window-sensitivity check)
     at = AppTest.from_file("pages/2_Performance.py", default_timeout=120)
     at.run()
     if not at.metric:
         pytest.skip("No portfolio data in fresh AppTest instance")
 
-    def _get_stage1(app) -> str | None:
-        hits = [m for m in app.metric if m.label == "Stage 1: SAA Design"]
-        return hits[0].value if hits else None
+    def _get_stage1(app) -> "str | None":
+        return next((m.value for m in app.metric if m.label.startswith("Stage 1: SAA design")), None)
 
-    bf_radios = [r for r in at.radio if r.key == "bf_period"]
-    if not bf_radios:
-        pytest.skip("bf_period radio not found")
-
-    bf_radios[0].set_value("3M").run()
+    at.selectbox(key="bf_period").set_value("3M").run()
     stage1_3m = _get_stage1(at)
 
-    [r for r in at.radio if r.key == "bf_period"][0].set_value("SI")
-    at.run()
+    at.selectbox(key="bf_period").set_value("SI").run()
     assert not at.exception, f"Page raised after bf_period switch to SI: {at.exception}"
     stage1_si = _get_stage1(at)
 
     assert stage1_3m is not None and stage1_si is not None, (
-        "Stage 1 tile missing after radio switch"
+        "Stage 1 missing after choosing another window"
     )
     # Which contract applies is DERIVED from the page's own anchor (#334). While the
     # book is under three months old at that anchor, 3M is clamped to inception, so
@@ -363,7 +318,7 @@ def test_two_stage_attribution_section_renders(performance_app: AppTest) -> None
     inception = holdings.get_inception_date(account_id=acct)
     anchor = holdings.last_settled_price_date(inception, date.today().isoformat())
     clamped = clamped_period_bounds("3M", anchor, inception)[2]
-    at.radio(key="bf_period").set_value("3M").run()
+    at.selectbox(key="bf_period").set_value("3M").run()
     disclosed = any("Attribution from inception" in str(i.value) for i in at.info)
     assert disclosed is clamped, (
         f"3M clamped={clamped} at anchor {anchor}, but the inception disclosure "
@@ -381,28 +336,18 @@ def test_two_stage_attribution_section_renders(performance_app: AppTest) -> None
 
 # ── Phase 39 — polish regression pins ────────────────────────────────────────
 
-def test_kpi_banner_shows_vs_blended(performance_app: AppTest) -> None:
-    """Summary banner must show vs-blended comparison first. Pinned: Phase 39."""
+def test_the_first_figures_are_the_return_and_its_gap_to_the_blend(performance_app: AppTest) -> None:
+    """The blended comparison comes before the S&P 500's, and each says over what span: a
+    year's worth since October 2021 on the demo, the whole history on the personal book.
+    Pinned: Phase 39."""
     if not performance_app.metric:
         pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    banner_texts = [m.value for m in performance_app.markdown]
-    assert any("vs blended" in t for t in banner_texts), (
-        "KPI banner missing 'vs blended' — possible Phase 39 regression (Item 5)"
-    )
-
-
-def test_kpi_banner_says_over_what_span(performance_app: AppTest) -> None:
-    """Summary banner must say what its return covers: "a year since October 2021" on the
-    demo, and the hyphenated '-day inception period' on the personal book. Pinned: Phase 39."""
-    if not performance_app.metric:
-        pytest.skip("No portfolio data — skipped in local/empty-DB mode")
-    banner_texts = [m.value for m in performance_app.markdown]
     longest = _whole_history()
-    said = ("-day inception period" if longest == "Since Inception" else
-            f"a year {longest[0].lower()}{longest[1:]}")
-    assert any(said in t for t in banner_texts), (
-        f"KPI banner missing {said!r} — possible Phase 39 regression (Item 9)"
-    )
+    whole = ("Return since inception" if longest == "Since Inception" else
+             f"Annualized {longest[0].lower()}{longest[1:]}")
+    per = "" if longest == "Since Inception" else ", a year"
+    assert list(figures(performance_app))[:3] == [
+        whole, f"vs. Custom Blended{per}", f"vs. S&P 500{per}"]
 
 
 def test_reconciliation_no_yahoo_finance(performance_app: AppTest) -> None:
@@ -556,6 +501,8 @@ def test_naive_gap_notice_and_unavailable_tiles_under_total_gap(monkeypatch) -> 
         f"Expected the shared benchmark_gap_notice under a total naive gap. Warnings: {warnings}"
     )
 
+    assert (tables(at)["performance-risk"]["60/40"] == "—").all(), "its column is dashes"
+
     infos = [i.value for i in at.info]
     assert any("could not be priced" in i and "Stage 1 and Total" in i for i in infos), (
         f"Expected the baseline-unavailable note for the Stage 1/Total tiles. Infos: {infos}"
@@ -573,10 +520,10 @@ def test_naive_gap_notice_and_unavailable_tiles_under_total_gap(monkeypatch) -> 
     )
 
 
-def test_blended_gap_notice_and_banner_unavailable_under_total_gap(monkeypatch) -> None:
+def test_blended_gap_notice_and_figures_unavailable_under_total_gap(monkeypatch) -> None:
     """A total custom-blended-benchmark gap must surface the shared
-    benchmark_gap_notice at the top-of-page load site, and the summary
-    banner's 'vs blended' figure must render '—', never 'nan bps' — proving
+    benchmark_gap_notice at the top-of-page load site, and the gap to the
+    blend must render '—', never 'nan bps' — proving
     the .attrs capture (before the *start_val multiply and the st.cache_data
     round-trip in _load_benchmarks) actually reaches the page.
 
@@ -608,6 +555,9 @@ def test_blended_gap_notice_and_banner_unavailable_under_total_gap(monkeypatch) 
         f"Expected the shared benchmark_gap_notice for the blended gap. Warnings: {warnings}"
     )
 
-    banner = " ".join(str(m.value) for m in at.markdown)
-    assert "nan" not in banner.lower(), f"Banner leaked 'nan': {banner}"
-    assert "—" in banner, f"Expected the NaN-safe '—' sink somewhere in the banner: {banner}"
+    shown = figures(at)
+    assert next(v for k, v in shown.items() if k.startswith("vs. Custom Blended")) == "—", shown
+    said = " ".join([*shown.values(), *(str(e.value) for e in [*at.markdown, *at.caption])]).lower()
+    assert not re.search(r"\bnan\b", said), "a figure leaked 'nan'"
+    assert (tables(at)["performance-risk"]["Custom Blended"] == "—").all()
+    assert (tables(at)["performance-periods"]["Custom Blended"] == "—").all()

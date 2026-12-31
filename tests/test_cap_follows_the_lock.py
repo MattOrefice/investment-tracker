@@ -100,7 +100,7 @@ def test_on_october_1_without_september_30s_close_the_page_stays_on_q2(october_1
     # The (locked) tiles.
     at = _performance()
     labels = [m.label for m in at.metric]
-    assert "Q2 2026 return" in labels, labels
+    assert "Q2 2026 return, locked" in labels, labels
     assert not [lb for lb in labels if "Q3 2026" in lb], labels
     shown = " ".join(str(e.value) for e in list(at.error) + list(at.warning) + list(at.markdown))
     assert "Cannot lock" not in shown, "the page named Q3 and showed the lock's refusal"

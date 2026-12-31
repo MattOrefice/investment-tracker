@@ -70,12 +70,12 @@ def _found(pattern: str, texts: "list[str]") -> "list[tuple[str, ...]]":
 def test_the_attribution_lines_add_up_in_every_window(frozen_book_module) -> None:
     at = AppTest.from_file("pages/2_Performance.py", default_timeout=300).run()
     decimals = 0
-    for baseline in at.radio(key="naive_benchmark").options:
-        at.radio(key="naive_benchmark").set_value(baseline)
-        for window in at.radio(key="bf_period").options:
+    for baseline in at.selectbox(key="naive_benchmark").options:
+        at.selectbox(key="naive_benchmark").set_value(baseline.removeprefix("against "))
+        for window in at.selectbox(key="bf_period").options:
             label = {"1 Month": "1M", "3 Months": "3M", "1 Year": "1Y", "3 Years": "3Y"}.get(
                 window, "SI" if window.startswith("Since") else window)
-            texts = _texts(at.radio(key="bf_period").set_value(label).run())
+            texts = _texts(at.selectbox(key="bf_period").set_value(label).run())
             (one, sign, two, whole), = _found(RECONCILIATION, texts)
             assert Decimal(one) + Decimal(sign + two) == Decimal(whole), (window, baseline)
             decimals += "." in whole

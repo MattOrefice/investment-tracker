@@ -31,8 +31,8 @@ def test_subtitle_worked_case_study(ae_app: AppTest) -> None:
     """Subtitle must use worked-case-study framing, not template framing. Pinned: Phase 44
     Item 1, as "Worked five-step framework": the study has ten sections, and named none
     of five steps."""
-    captions = [c.value for c in ae_app.caption]
-    assert any("worked through for Bitcoin" in c for c in captions), captions[:4]
+    lede = next(m.value for m in ae_app.markdown if 'class="fs-lede"' in m.value)
+    assert "worked through for Bitcoin" in lede, lede
 
 
 def test_how_to_read_sample_start_reasoning(ae_app: AppTest) -> None:

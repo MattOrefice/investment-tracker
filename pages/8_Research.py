@@ -9,8 +9,8 @@ from src.asof import as_of_banner
 from src.config import get_demo_banner_text, IS_DEMO
 from src.db import get_connection
 from src.prose_helpers import escape_md
-from src.sleeve_config import parent_display
-from src.ui_helpers import render_footer, render_page_header, require_portfolio_account
+from src.ui_helpers import (figures_table, key_figures, page_head, page_notes, panel_head, panels,
+                            render_footer, render_page_header, require_portfolio_account)
 render_page_header()
 require_portfolio_account("Security Research")
 
@@ -135,17 +135,18 @@ def _fund_table(sleeve_data) -> pd.DataFrame:
         for p in pairs:
             bm, h = p["benchmark"], p["holding"]
             bm_er = bm.get("expense_ratio") if bm else None
+            saves = _savings_bps(bm_er, h.get("expense_ratio"))
             rows.append({
                 "Sleeve": _sleeve_label(sleeve["name"], h["ticker"], len(pairs)),
-                "Target": sleeve["target_weight"] / len(pairs) * 100,
                 "Fund": h["ticker"],
                 "Name": h["name"],
-                "Fee": h["expense_ratio"] * 100 if h.get("expense_ratio") is not None else None,
                 "Benchmark": bm["ticker"] if bm else "—",
-                "Its fee": bm_er * 100 if bm_er is not None else None,
-                "Saves (bps)": _savings_bps(bm_er, h.get("expense_ratio")),
+                "Target": f"{sleeve['target_weight'] / len(pairs) * 100:.1f}%",
+                "Fee": _er_str(h.get("expense_ratio")),
+                "Benchmark's fee": _er_str(bm_er),
+                "Saves, bps": "—" if saves is None else f"{saves}",
             })
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows).set_index("Sleeve")
 
 
 sleeves, secs = load_research_data()
@@ -206,26 +207,30 @@ for d in sleeve_data:
         if h_er is not None and bm_er is not None:
             portfolio_savings_bps += w_per * (bm_er - h_er) * 10_000
 
-if IS_DEMO:
-    st.info(get_demo_banner_text())
-
 # ── Header ─────────────────────────────────────────────────────────────────────
+page_head("Security Research",
+          "The fund held in each sleeve, the benchmark it is measured against, and why it was "
+          "chosen.").caption(as_of_banner())
+_savings_250k = round(portfolio_savings_bps / 10_000 * 250_000)
+_fees = [(p["benchmark"].get("expense_ratio") if p["benchmark"] else None,
+          p["holding"].get("expense_ratio")) for d in sleeve_data for p in d["pairs"]]
+_cheaper = sum(b is not None and h is not None and h < b for b, h in _fees)
+key_figures("research", [
+    ("Sleeves", f"{n_strategic}", "Plus cash" if has_cash else ""),
+    ("Holdings", f"{n_holdings}"),
+    ("Blended expense ratio", f"{weighted_er * 100:.2f}%", "At the SAA targets"),
+    ("Saved against the benchmarks", f"{portfolio_savings_bps:.0f} bps", "A year"),
+    ("Saved a year on \\$250,000", f"\\${_savings_250k:,}"),
+    ("Cheaper than their benchmark", f"{_cheaper} of {len(_fees)}", "Funds"),
+])
+_how = page_notes(
+    "research",
+    *([get_demo_banner_text()] if IS_DEMO else []),
+    "Expense ratios are from the funds' prospectuses. A benchmark is the fund the sleeve's "
+    "return is measured against, not always the cheapest one.")
 col = st.container()
 with col:
-    st.title("Security Research")
-    st.caption("The fund held in each sleeve, the benchmark it is measured against, and why "
-               "it was chosen.")
-    st.caption(as_of_banner())
-    er_pct = weighted_er * 100
-    _savings_250k = round(portfolio_savings_bps / 10_000 * 250_000)
-    st.caption(
-        f"{n_strategic} sleeves{' plus cash' if has_cash else ''}  ·  {n_holdings} holdings  ·  "
-        f"{er_pct:.2f}% blended ER  ·  {portfolio_savings_bps:.0f} bps savings vs. benchmarks  ·  "
-        f"~\\${_savings_250k:,}/yr in ER savings at \\$250k"
-    )
-    st.divider()
-
-    with st.expander("How to read this page", expanded=False):
+    with _how.expander("How to read this page", expanded=False):
         st.markdown(
             "- **Benchmarks**: each is the fund the sleeve's return is measured against, not "
             "always the cheapest one. SPY is US Large Core's because it is the institutional "
@@ -242,7 +247,7 @@ with col:
             "sleeve's holdings, not the portfolio's actual allocation. "
             # Derived from the same live values as the headline above, so the
             # example can never restale (it used to hardcode $436/yr / 17 bps).
-            f"The \\${_savings_250k:,}/yr figure at \\$250k is computed before the "
+            f"The \\${_savings_250k:,}/yr figure on \\$250,000 is computed before the "
             f"{portfolio_savings_bps:.0f} bps is rounded.\n"
             "- **Featured Selections**: three funds that each show a different kind of "
             "decision, not the best performers: a bet on method (SPHQ), a lower cost on a "
@@ -252,8 +257,7 @@ with col:
         )
 
     # ── Featured Selections ──────────────────────────────────────────────────────
-    st.subheader("Featured Selections")
-    st.caption("How and why this portfolio differs from low-cost index defaults")
+    panel_head("Featured Selections")
 
     _featured_meta = {
         "SPHQ": {
@@ -281,39 +285,26 @@ with col:
                          f"{_er_of('DBC')}."),
         },
     }
-    for _col, (_ticker, _meta) in zip(st.columns(3), _featured_meta.items()):
-        with _col.container(border=True, height="stretch"):
-            st.markdown(f"**{_ticker}** instead of {_meta['bench']}")
+    for _panel, (_ticker, _meta) in zip(
+            panels("thirds", "research-featured", *(t.lower() for t in _featured_meta)),
+            _featured_meta.items()):
+        with _panel:
+            st.markdown(f"#### {_ticker} instead of {_meta['bench']}")
             st.write(_meta["headline"])
 
     # ── Every fund ──────────────────────────────────────────────────────────────
-    st.subheader("Funds and Benchmarks")
-    st.dataframe(
-        _fund_table(sleeve_data), hide_index=True, width="stretch", height="content",
-        column_config={
-            "Target": st.column_config.NumberColumn(
-                format="%.1f%%", help="The fund's share of the book: its sleeve's SAA target, "
-                                      "split equally when the sleeve holds more than one."),
-            "Fee": st.column_config.NumberColumn(format="%.2f%%", help="Expense ratio"),
-            "Its fee": st.column_config.NumberColumn(format="%.2f%%",
-                                                     help="The benchmark's expense ratio"),
-            "Saves (bps)": st.column_config.NumberColumn(
-                format="%d", help="Below zero, the fund costs more than its benchmark."),
-        })
+    panel_head("Funds and Benchmarks")
+    figures_table(_fund_table(sleeve_data), "research-funds", left=("Fund", "Name", "Benchmark"),
+                  strong=("Fund",), widths=(18, 9, 32, 11, 7, 7, 9, 7))
+    st.caption("Target is the fund's share of the book: its sleeve's SAA target, split equally "
+               "when the sleeve holds more than one. Saves is the benchmark's fee less the "
+               "fund's: below zero, the fund costs more.")
 
     # ── Why each fund ───────────────────────────────────────────────────────────
-    st.subheader("Why Each Fund")
-    current_parent = None
-    for d in sleeve_data:
-        sleeve, pairs = d["sleeve"], d["pairs"]
-        if sleeve["parent_name"] != current_parent:
-            current_parent = sleeve["parent_name"]
-            st.markdown(f"#### {parent_display(current_parent)}")
-            # From 2,200px a group's expanders sit two to a row, each as tall as itself
-            # (app.py's stylesheet). Keyed by the group's first sleeve, which no other
-            # group shares.
-            _group = st.container(key=f"endow-list-research-{sleeve['asset_class_id']}")
-        with _group:
+    panel_head("Why Each Fund")
+    with st.container(key="fs-list-research"):
+        for d in sleeve_data:
+            sleeve, pairs = d["sleeve"], d["pairs"]
             for p in pairs:
                 bm, h = p["benchmark"], p["holding"]
                 where = _sleeve_label(sleeve["name"], h["ticker"], len(pairs)).replace(": ", ", ")
@@ -321,8 +312,7 @@ with col:
                     st.caption(escape_md(_against_benchmark(bm, h)))
                     _safe_md(h.get("holding_rationale"))
 
-    st.divider()
-    with st.expander("Methodology", expanded=False):
+    with _how.expander("Methodology", expanded=False):
         st.markdown(
             "**Data sources**: expense ratios from fund issuer prospectuses "
             "(Vanguard, iShares, Avantis, Invesco, Schwab, Fidelity); "

@@ -22,6 +22,8 @@ import pandas as pd
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import tables
+
 pytestmark = pytest.mark.usefixtures("frozen_book_module", "ledger_alone_module")
 
 # Inside the default 3M window, which on the frozen book (frontier 2026-07-20) runs
@@ -118,11 +120,11 @@ def test_the_deposit_would_move_a_value_ratio(book_with_deposit):
 def test_stage2_agrees_with_the_books_own_twr_on_the_default_window(page):
     """Stage 2 = portfolio return − SAA blend. The portfolio return must be the TWR the
     page renders in its returns table for the same window, not V_end / V_start − 1."""
-    assert [r.value for r in page.radio if r.key == "bf_period"] == ["3M"]
+    assert [r.value for r in page.selectbox if r.key == "bf_period"] == ["3M"]
     metrics = {m.label: m.value for m in page.metric}
-    stage2 = _bps(metrics["Stage 2: Implementation"])
+    stage2 = _bps(metrics["Stage 2: implementation"])
 
-    returns = next(d.value for d in page.dataframe if "Portfolio" in d.value.columns)
+    returns = tables(page)["performance-periods"]
     twr_3m = _pct(returns.loc["3 Months", "Portfolio"])
 
     # The SAA blend is the one series the returns table reads (#383): rebalanced each

@@ -90,7 +90,8 @@ Three layers: (1) math identities that must hold by construction (Brinson-Fachle
 The analytics live in `src/`, where only the page helpers and the settings reader import Streamlit, so each function can be tested without the app. Pages are registered by hand in `app.py`: a file in `pages/` that is not listed there does not appear. The design is described in [docs/architecture.md](docs/architecture.md).
 
 ```
-app.py                  landing page, page registry, shared styles
+app.py                  landing page and page registry
+assets/                 the site's stylesheet and its name as drawn
 pages/                  one file a page
   1_SAA.py                    the policy: targets, bands, and the reason for each sleeve
   2_Performance.py            returns, two-stage attribution, drift, duration, PDF report

@@ -111,7 +111,7 @@ FIGURES: dict[str, dict[str, str]] = {
         "$40": f"{SYNTHETIC}: a format example in a docstring",
     },
     "pages/8_Research.py": {
-        "$250k": f"{SYNTHETIC}: the example portfolio the expense-ratio saving is stated at",
+        "$250,000": f"{SYNTHETIC}: the example portfolio the expense-ratio saving is stated at",
         "$436": f"{SYNTHETIC}: the saving that example used to hardcode",
     },
     "src/benchmarks.py": {
@@ -157,6 +157,9 @@ FIGURES: dict[str, dict[str, str]] = {
         "$1,157": f"{DEMO}: the demo book's cost-basis caption before #357",
         "$1,026.32": f"{DEMO}: the demo book's Tax Lots cost basis",
         "$6,973": f"{SYNTHETIC}: the test's own Roth buy, 10 VOO at 697.30",
+    },
+    "tests/render/test_page_states.py": {
+        "$50.00": f"{SYNTHETIC}: the corrective cash the test enters",
     },
     "tests/render/test_performance_render.py": {"$30": _CLOUD_BUG},
     "tests/render/test_policy_backtest_page.py": {
@@ -253,6 +256,8 @@ FIGURES: dict[str, dict[str, str]] = {
     "tests/test_style_box_withdrawn.py": {
         "$250B": f"{SYNTHETIC}: the withdrawn style-box method's authored size anchor",
     },
+    "tests/test_tables_show_their_rows.py": {
+        f: _BOOK_FREE for f in ("$1,250", "$40", "$5.00", "$0.75")},
     "tests/test_tax_lots.py": {
         f: _BOOK_FREE for f in ("$50", "$60", "$1,000", "$40", "$5,000", "$10", "$25")},
     "tests/test_theses_read_their_figures.py": {

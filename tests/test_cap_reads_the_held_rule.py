@@ -171,7 +171,7 @@ def test_the_page_names_the_quarter_its_lock_can_take(unlocked_q2):
     at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
     assert not at.exception, [str(e.value) for e in at.exception]
     labels = [m.label for m in at.metric]
-    assert "Q1 2026 return" in labels, labels
+    assert "Q1 2026 return, locked" in labels, labels
     assert not [lb for lb in labels if "Q2 2026" in lb], labels
     assert _unpriced_note(clause) in [str(c.value) for c in at.caption]
     shown = " ".join(str(e.value) for e in list(at.error) + list(at.warning) + list(at.info)

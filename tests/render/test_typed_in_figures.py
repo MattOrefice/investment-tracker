@@ -100,9 +100,9 @@ def test_the_idhq_note_no_longer_denies_the_numbers_it_gives(factor_profile):
 # ── Asset Evaluation ──────────────────────────────────────────────────────────
 
 def test_sharpe_changes_are_in_sharpe_units(asset_evaluation):
-    at, text, _ = asset_evaluation
-    unc = next(m for m in at.metric if m.label == "Sharpe with BTC (unconstrained)")
-    assert re.fullmatch(r"[+-]\d\.\d{3}", str(unc.delta)), unc.delta
+    _, text, _ = asset_evaluation
+    assert re.search(r"\*\*Sharpe ratio:\*\* \d\.\d{3} without Bitcoin and \d\.\d{3} with it, a "
+                     r"change of [+-]\d\.\d{3}\.", text)
     assert re.search(r"\(with BTC\), a change of [+-]\d\.\d{3,}\.", text)
     # Since #629 the page's argument reads the whole curve and names its window as
     # equity_like_argument does; it read "over the 2018-present sample".

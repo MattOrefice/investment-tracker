@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import pin_today, point_at_frozen_book, unpin_leftovers
+from tests.page_layout import within
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 Q2 = ("Q2 2026", "2026-03-31", "2026-06-30")
@@ -40,14 +41,11 @@ def _tiles():
     st.cache_data.clear()
     at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    # The benchmark returns moved from the tiles' deltas to captions (audit item 7), so
-    # the tiles are read with the captions that carry them.
-    tiles = {m.label: (m.value, m.delta) for m in at.metric if "Q2 2026" in m.label}
-    # The since-inception row's captions are live and move with a revision.
-    caps = tuple(str(c.value) for c in at.caption
-                 if str(c.value).startswith(("S&P 500: ", "Blended: "))
-                 and "since inception" not in str(c.value))
-    return tiles, caps
+    # Each benchmark's own return stands in words under the figure that compares to it, so
+    # the quarter's two figures are read with the line under each.
+    strip = within(at, "fs-figures-performance")
+    return {a.label: (a.value, str(b.value), a.delta) for a, b in zip(strip, strip[1:])
+            if a.type == "metric" and "Q2 2026" in a.label}
 
 
 def _pdf():
@@ -61,15 +59,13 @@ def _pdf():
 
 
 def _assert_agree(shown, pdf):
-    tiles, caps = shown
-    assert {k: v for k, (v, _d) in tiles.items()} == {
-        "Q2 2026 return": pdf["portfolio_return_pct"],
-        "vs. S&P 500 — Q2 2026": pdf["alpha_sp_str"],
-        "vs. Custom Blended — Q2 2026": pdf["alpha_bl_str"],
+    assert shown == {
+        "Q2 2026 return, locked": (
+            pdf["portfolio_return_pct"],
+            f"Blended: {pdf['blended_return_pct']}. S&P 500: {pdf['sp500_return_pct']}", ""),
+        "Q2 2026 vs. Custom Blended": (
+            pdf["alpha_bl_str"], f"vs. S&P 500: {pdf['alpha_sp_str']}", ""),
     }
-    assert not [d for _v, d in tiles.values() if d], "a quarter tile carries a delta again"
-    assert f"S&P 500: {pdf['sp500_return_pct']}" in caps, caps
-    assert f"Blended: {pdf['blended_return_pct']}" in caps, caps
 
 
 def test_the_page_and_the_pdf_agree_on_every_q2_figure(book):
