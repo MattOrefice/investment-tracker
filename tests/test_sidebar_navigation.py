@@ -213,6 +213,30 @@ def test_a_direct_link_on_a_fresh_server_runs_the_router():
     assert len(contact) == 1, "app.py ran: it is what renders the contact footer"
 
 
+def test_so_does_one_opened_at_the_same_moment_as_another(monkeypatch):
+    """Streamlit's switch is the whole process's. Of two visitors to a fresh server, the
+    first one's hand-over turned it off for both, and the second, already on the bare page,
+    stayed there: no stylesheet, and a menu naming the private pages."""
+    from streamlit.runtime.pages_manager import PagesManager
+    from streamlit.runtime.scriptrunner import script_runner
+    from streamlit.testing.v1 import AppTest
+
+    bare_page, started = script_runner._mpa_v1, []
+
+    def _another_visitor_was_first(main_script_path):
+        started.append(main_script_path)
+        PagesManager.uses_pages_directory = False
+        bare_page(main_script_path)
+
+    monkeypatch.setattr(script_runner, "_mpa_v1", _another_visitor_was_first)
+    at = AppTest.from_file(str(APP_PY), default_timeout=300)
+    at.switch_page("pages/10_Trade_Log.py").run()
+    assert len(started) == 1, "premise: Streamlit started the page by itself, once"
+    assert not at.exception, at.exception
+    assert [t.value for t in at.title] == ["Trade Log & Theses"]
+    assert [m for m in at.sidebar.markdown if "linkedin.com" in m.value], "app.py did not run"
+
+
 def test_every_page_draws_its_header_before_it_does_anything_else():
     """The hand-over runs in render_page_header, so whatever a page does before it has
     already happened outside the router: only its imports and its page title may."""

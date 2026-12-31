@@ -16,7 +16,7 @@ from src.asof import as_of_banner, format_long_date
 from src.config import IS_DEMO
 from src.db import initialize_db
 from src.ui_helpers import (
-    render_footer, render_sidebar_footer, set_home_page, show_page_failure,
+    mark_routed, render_footer, render_sidebar_footer, set_home_page, show_page_failure,
 )
 
 # Defined for BOTH branches: the render guard below reads it, and relying on `not
@@ -540,6 +540,7 @@ if not IS_DEMO and _unmapped_notice:
     st.warning(_unmapped_notice, icon="⚠️")
 
 nav = st.navigation(_page_groups, expanded=True)
+mark_routed()
 
 try:
     nav.run()

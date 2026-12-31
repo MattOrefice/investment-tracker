@@ -1,6 +1,7 @@
 """Shared Streamlit UI helpers used across all pages."""
 import logging
 import os
+import pathlib
 import re
 
 import streamlit as st
@@ -91,6 +92,15 @@ def set_home_page(page) -> None:
     st.session_state[_HOME_PAGE_KEY] = page
 
 
+_APP_PY = pathlib.Path(__file__).resolve().parent.parent / "app.py"
+_ROUTED = "_app_py_ran"          # in a visitor's session: app.py has run in it
+
+
+def mark_routed() -> None:
+    """app.py's, before it runs a page: what _hand_over_to_the_router looks for."""
+    st.session_state[_ROUTED] = True
+
+
 def _hand_over_to_the_router() -> None:
     """Run app.py, with this page inside it, when Streamlit has started the page by itself.
 
@@ -99,12 +109,21 @@ def _hand_over_to_the_router() -> None:
     the first visitor to a freshly started server who opened an inner page's address got
     that file alone: a menu naming every file in pages/, the personal-mode pages among
     them, and nothing app.py does first (the demo's runtime cache and daily price refresh,
-    the personal book's bootstrap, the site styles, the contact footer). st.navigation
-    turns that off for the process. This does the same and starts the run again, which
-    goes through app.py and lands on the same page. Afterwards it does nothing.
+    the personal book's bootstrap, the site's styles, the contact footer).
+    st.navigation turns that off for the process. This does the same and starts the run
+    again, which goes through app.py and lands on the same page.
+
+    It looks in the visitor's own session, where app.py leaves a mark, and not at
+    Streamlit's switch, which is the whole process's. Of two visitors who opened pages at
+    once, the first turned the switch off for both, and the second stayed on the bare page
+    (December 2026). A page that is itself the app, as the render tests run one, has no
+    router to go to.
     """
     from streamlit.runtime.pages_manager import PagesManager
-    if PagesManager.uses_pages_directory:
+    from streamlit.runtime.scriptrunner import get_script_run_ctx
+    ctx = get_script_run_ctx()
+    if (ctx is not None and pathlib.Path(ctx.main_script_path).resolve() == _APP_PY
+            and _ROUTED not in st.session_state):
         PagesManager.uses_pages_directory = False
         st.rerun()
 
