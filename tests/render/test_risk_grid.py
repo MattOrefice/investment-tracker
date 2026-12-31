@@ -63,6 +63,18 @@ def test_a_caption_does_not_place_what_sits_beside_it(page):
     assert not [c for c in chart + scenarios[:1] if "below" in c or "above" in c]
 
 
+def test_how_to_read_the_scenarios_names_the_decomposition_without_placing_it(page):
+    """From 2,200px the scenarios sit beside the factor decomposition, not under it: How to
+    read this section names it, without "above"."""
+    said = [str(e.value) for e, inside in rendered(page)
+            if inside and inside[-1] == f"{P}scenarios" and e.type == "markdown"
+            and "same factor betas" in str(e.value)]
+    assert len(said) == 1, said
+    assert said[0].startswith("Each scenario applies the **same factor betas** as the factor "
+                              "decomposition to a set of factor shocks: "), said[0]
+    assert "above" not in said[0] and "below" not in said[0]
+
+
 def test_each_panel_holds_its_part_of_the_section(page):
     elements = rendered(page)
     assert first_heading(elements, f"{P}decomposition") == "Factor Decomposition"
