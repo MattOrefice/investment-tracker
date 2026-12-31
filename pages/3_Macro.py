@@ -977,7 +977,7 @@ with col:
                 if _yr:
                     fig_pce.update_yaxes(range=_yr)
                 show_chart(labels_beside(fig_pce), "macro-pce", short=True)
-                _head.metric("Core PCE YoY", f"{current_cpce:.1f}%")
+                _head.metric("Core PCE YoY", f"Core {current_cpce:.1f}%")
                 _reading("Headline PCE, 12-month", f"{current_pce:.1f}%", _pce_pct.value, pce_scope,
                          pce_month)
                 _reading("Core PCE, 12-month", f"{current_cpce:.1f}%", _cpce_pct.value, pce_scope,
@@ -1288,7 +1288,7 @@ with col:
                 _span_line("Yield by maturity, latest")
                 show_chart(labels_beside(fig_yc_spot), "macro-treasury-curve", short=True)
 
-                _head.metric("10Y Yield", f"{_yc_10y:.2f}%")
+                _head.metric("10Y Yield", f"10Y {_yc_10y:.2f}%")
 
                 # Three points decide this branch, so the claim is about those three (#239):
                 # the chart plots eight tenors, and a curve rising 3M -> 2Y -> 10Y can still
@@ -1700,6 +1700,7 @@ with col:
 
     panel_head("Valuation")
 
+    _fwd_note = None    # Forward P/E's note when no estimate is on file: (writer, text)
     with st.container(key="fs-row-thirds-macro-valuation"):
         # ── CAPE ─────────────────────────────────────────────────────────────────
 
@@ -1905,22 +1906,22 @@ with col:
                 _fwd_info, _fwd_file_err = None, str(_e)
 
             # On the public demo, no estimate on file means no panel: its text is the
-            # maintainer's procedure for entering one, which a visitor cannot follow.
+            # maintainer's procedure for entering one, which a visitor cannot follow. The
+            # owner's book says so in a note under the row: in it, the note took a reading's
+            # place and left Excess CAPE Yield on a row of its own.
             _fwd_hidden = IS_DEMO and (_fwd_file_err is not None or _fwd_info is None)
-            if not _fwd_hidden:
-                _head = reading_head("S&P 500 Forward P/E (next-12-month consensus)")
 
             if _fwd_hidden:
                 pass
             elif _fwd_file_err:
-                st.error(
+                _fwd_note = (st.error,
                     f"`data/forward_eps.json` is present but unusable: {_fwd_file_err}. "
                     "Fix the file to restore this panel. The panel reports the error instead "
                     "of skipping silently, because a vanished estimate would be "
                     "indistinguishable from one never entered."
                 )
             elif _fwd_info is None:
-                st.info(
+                _fwd_note = (st.info,
                     "**No forward EPS estimate on file.** The denominator, next-12-month "
                     "consensus EPS, has no free machine-readable source: FRED carries no "
                     "estimate series, and S&P DJI's official workbook is bot-blocked to "
@@ -1932,6 +1933,7 @@ with col:
                     f"{STALE_SUPPRESS_DAYS} days rather than render a misleading number."
                 )
             else:
+                _head = reading_head("S&P 500 Forward P/E (next-12-month consensus)")
                 _fwd_days  = staleness_days(_fwd_info)
                 _fwd_state = forward_pe_state(_fwd_info)
                 if _fwd_state == "suppressed":
@@ -2060,6 +2062,9 @@ with col:
 
             elif cape_ok:
                 _panel_error("Excess CAPE Yield (ECY)", _dfii10_err, "retry_ecy")
+
+    if _fwd_note is not None:
+        _fwd_note[0](_fwd_note[1])
 
     # ═══════════════════════════════════════════════════════════════════════════
     # 7. CROSS-ASSET PERFORMANCE

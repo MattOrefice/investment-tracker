@@ -105,8 +105,8 @@ def _any(texts, needle):
 def test_the_regime_verdict_cites_what_fired(macro_page):
     at, texts = macro_page
     assert _any(texts, "**Current regime: Late-cycle.** Unemployment at 4.1% is below the 4.2% "
-                       "tight-labor threshold. Not triggered: the 2/10 curve at +31 bps is above "
-                       "the -25 bps inversion trigger.")
+                       "tight-labor threshold. Not triggered: the 2/10 curve at +31\u00a0bps is "
+                       "above the -25\u00a0bps inversion trigger.")
     assert not _any(texts, "The yield curve is inverted or labor markets are historically tight")
 
 
@@ -299,7 +299,7 @@ def test_the_curve_is_in_basis_points_wherever_the_page_prints_it(macro_page):
     row = _glance(at).loc["10-year less 2-year yield", "Latest"]
     assert figures(at)["Yield Curve (10Y–2Y)"] == key.value == panel.value == row == "+31 bps"
     assert key.help == "Negative = inverted; under -25 bps triggers Late-cycle", key.help
-    assert _any(texts, "the 2/10 curve at +31 bps is above the -25 bps inversion trigger")
+    assert _any(texts, "the 2/10 curve at +31\u00a0bps is above the -25\u00a0bps inversion trigger")
     assert _any(texts, "Late-cycle when T10Y2Y < -0.25 or UNRATE")
 
 
@@ -322,20 +322,39 @@ def test_a_curve_that_rounds_to_nothing_reads_plus_zero(tmp_path, monkeypatch):
     row = _glance(at).loc["10-year less 2-year yield", "Latest"]
     assert figures(at)["Yield Curve (10Y–2Y)"] == panel.value == row == "+0 bps", (
         figures(at)["Yield Curve (10Y–2Y)"], panel.value, row)
-    assert _any(texts, "Not triggered: the 2/10 curve at +0 bps is above the -25 bps")
+    assert _any(texts, "Not triggered: the 2/10 curve at +0\u00a0bps is above the -25\u00a0bps")
     printed = texts + [m.value for m in at.metric] + list(_glance(at)["Latest"])
-    assert not [t for t in printed if re.search(r"(?<![\d.])-0(\.0+)? bps", t)]
+    assert not [t for t in printed if re.search(r"(?<![\d.])-0(\.0+)?\sbps", t)]
 
 
 @pytest.mark.parametrize("label, curve, unrate, says", [
-    ("Late-cycle", -0.40, 4.5, "Late-cycle: the 2/10 curve at -40 bps is below the -25 bps "
-                               "inversion trigger."),
-    ("Early-cycle", 0.004, 6.0, "and the 2/10 curve at +0 bps is above the -25 bps inversion "
-                                "trigger."),
-    ("Mid-cycle", -0.004, 4.5, "neither late-cycle trigger fired. The 2/10 curve at +0 bps is "
-                               "above the -25 bps inversion trigger"),
+    ("Late-cycle", -0.40, 4.5, "Late-cycle: the 2/10 curve at -40\u00a0bps is below the "
+                               "-25\u00a0bps inversion trigger."),
+    ("Early-cycle", 0.004, 6.0, "and the 2/10 curve at +0\u00a0bps is above the -25\u00a0bps "
+                                "inversion trigger."),
+    ("Mid-cycle", -0.004, 4.5, "neither late-cycle trigger fired. The 2/10 curve at +0\u00a0bps "
+                               "is above the -25\u00a0bps inversion trigger"),
 ], ids=["fired", "early", "mid"])
 def test_each_regime_sentence_reads_the_curve_in_basis_points(label, curve, unrate, says):
     from src import macro
     text = macro.regime_explanation(label, curve, unrate)
     assert says in text and not re.search(r"curve at \S*%|-0\.25%", text), text
+    # A phone broke the line between "-25" and "bps" (December 2026): each figure keeps its
+    # unit on its line.
+    spaces = re.findall(r"(\s)bps", text)
+    assert spaces and set(spaces) == {"\u00a0"}, text
+
+
+# ── headlines that say what they read (December 2026) ─────────────────────────
+
+def test_the_curve_and_pce_headlines_name_their_reading(macro_page):
+    """The Treasury Yield Curve's headline is its 10-year yield and the PCE panel's is core:
+    each printed a bare figure over a chart of several. The other headlines are one reading
+    each and print the figure alone."""
+    at, _ = macro_page
+    heads = {element.label: element.value for element, inside in rendered(at)
+             if element.type == "metric" and inside and inside[-1].startswith("fs-reading-")}
+    assert heads["10Y Yield"] == f"10Y {_series('DGS10', '1976-06-01').iloc[-1]:.2f}%"
+    assert re.fullmatch(r"Core \d+\.\d%", heads["Core PCE YoY"]), heads["Core PCE YoY"]
+    worded = sorted(label for label, value in heads.items() if re.match(r"\S+ [+-]?\d", value))
+    assert worded == ["10Y Yield", "Core PCE YoY"], heads

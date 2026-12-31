@@ -287,7 +287,8 @@ def test_forward_pe_panel_renders_seam_state(macro_app: AppTest) -> None:
     """Forward P/E panel: in demo mode with no estimate on file it is HIDDEN, because
     its text is the maintainer's data-entry procedure (#387, audit item 4). Otherwise
     it renders, and with the committed null template it shows the how-to-populate
-    info state, never an invented number.
+    info state, never an invented number: since December 2026 as a note under Valuation's
+    row, with no panel heading.
 
     Until #394 this asserted the heading unconditionally. It is live_data, so the
     default suite and PR CI never ran it when #387 hid the panel in demo; the
@@ -307,17 +308,23 @@ def test_forward_pe_panel_renders_seam_state(macro_app: AppTest) -> None:
         assert "forward_eps.json" not in text and "sp-500-eps-est" not in text, (
             "the demo shows the data-entry procedure (#387)")
         return
-    assert "S&P 500 Forward P/E (next-12-month consensus)" in md, (
-        "Forward P/E panel heading not found"
-    )
-    metrics = [m.label for m in macro_app.metric]
-    infos = " ".join(i.value for i in macro_app.info if getattr(i, "value", None))
-    if "No forward EPS estimate on file" in infos:
+    if not on_file:
+        # The owner's book says so in a note under Valuation's row, with no panel and no
+        # reading (December 2026).
+        notes = " ".join(str(e.value) for e in list(macro_app.info) + list(macro_app.error))
+        assert ("No forward EPS estimate on file" in notes
+                or "data/forward_eps.json` is present but unusable" in notes), (
+            "no estimate on file and no note that says so")
+        assert "S&P 500 Forward P/E (next-12-month consensus)" not in md, (
+            "a Forward P/E panel heading with no estimate on file")
         assert "Forward P/E" not in metrics, (
             "Forward P/E metric rendered despite no estimate on file"
         )
-    else:
-        assert "Forward P/E" in metrics, (
-            "An estimate is on file but no Forward P/E metric rendered "
-            "(and no suppression warning state applies?)"
-        )
+        return
+    assert "S&P 500 Forward P/E (next-12-month consensus)" in md, (
+        "Forward P/E panel heading not found"
+    )
+    assert "Forward P/E" in metrics, (
+        "An estimate is on file but no Forward P/E metric rendered "
+        "(and no suppression warning state applies?)"
+    )

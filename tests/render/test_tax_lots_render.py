@@ -176,8 +176,12 @@ def test_unrealized_gain_percentages_are_percentages(tax_lots_app: AppTest) -> N
         pytest.skip("no lots in this book")
     df = _lot_detail(tax_lots_app).value
     shown = df["Unrealized G/L %"].astype(float)
-    want = df["Unrealized G/L"].astype(float) / df["Cost Basis"].astype(float) * 100
-    assert (shown - want).abs().max() < 1e-6, df[["Unrealized G/L", "Cost Basis", "Unrealized G/L %"]]
+    cost = df["Cost Basis"].astype(float)
+    want = df["Unrealized G/L"].astype(float) / cost * 100
+    # The gain is to the cent in the grid since December 2026, and the percentage is of the
+    # gain itself, so the two agree within half a cent of cost.
+    assert ((shown - want).abs() <= 0.005 / cost * 100 + 1e-9).all(), (
+        df[["Unrealized G/L", "Cost Basis", "Unrealized G/L %"]])
     for sleeve, row in tables(tax_lots_app)["taxlots-sleeves"].iterrows():
         gain, cost = _number(row["Unrealized G/L"]), _number(row["Cost Basis"])
         # Each is printed to the cent, so the ratio of the two is that close and no closer.
@@ -195,3 +199,37 @@ def test_dollar_columns_put_the_minus_sign_first(tax_lots_app: AppTest) -> None:
         assert config[name]["type_config"]["format"] == "dollar", (name, config[name])
     cells = tables(tax_lots_app)["taxlots-sleeves"].to_numpy().ravel()
     assert not [cell for cell in cells if "$-" in str(cell) or "$+" in str(cell)]
+
+
+def test_a_loss_under_half_a_cent_prints_no_sign(monkeypatch) -> None:
+    """The lot grid printed "-$0.00" for a loss under half a cent: its Unrealized G/L was
+    the unrounded figure, and the grid's dollar format rounds it and keeps the sign. It is to
+    the cent now, with no sign on nothing (December 2026)."""
+    import math
+
+    import streamlit as st
+
+    import src.tax_lots as tax_lots
+
+    real = tax_lots.get_lot_inventory
+
+    def with_a_loss_under_half_a_cent(*args, **kwargs):
+        lots = real(*args, **kwargs).copy()
+        if len(lots) > 1:
+            lots.loc[lots.index[0], "unrealized_gl"] = -0.004
+            lots.loc[lots.index[1], "unrealized_gl"] = 12.3456
+        return lots
+
+    monkeypatch.setattr(tax_lots, "get_lot_inventory", with_a_loss_under_half_a_cent)
+    st.cache_data.clear()
+    try:
+        at = AppTest.from_file("pages/12_Tax_Lots.py", default_timeout=60).run()
+    finally:
+        st.cache_data.clear()
+    assert not at.exception, at.exception
+    if not _has_lot_data(at) or len(_lot_detail(at).value) < 2:
+        pytest.skip("fewer than two lots in this book")
+    shown = list(_lot_detail(at).value["Unrealized G/L"].astype(float))
+    assert all(round(v, 2) == v for v in shown), shown
+    assert 0.0 in shown and 12.35 in shown, shown
+    assert not [v for v in shown if v == 0 and math.copysign(1, v) < 0], "a signed nothing"
