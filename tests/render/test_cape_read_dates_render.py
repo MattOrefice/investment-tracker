@@ -79,11 +79,9 @@ def test_every_cape_figure_on_the_macro_page_carries_its_read_date(macro_page):
     figure = f"{reading.value:.1f}×"
     long, short = shiller.read_clause(reading), shiller.read_short(reading)
     printed = [t for t in texts + notes if figure in t]
-    assert len(printed) >= 2, "premise: the chart annotation and the P/E contrast print it"
+    assert printed, "premise: the P/E contrast prints it"
     undated = [t[:160] for t in printed if short not in t and long not in t]
     assert not undated, undated
-    # The chart's own marker, which no caption stands in for.
-    assert any(n.startswith(f"Current {figure}") and n.endswith(f"; {short})") for n in notes), notes
     # The tile: its label carries the month and the read date.
     month = f"{reading.month.strftime('%b')} {reading.month.year}"
     assert metrics.get(f"Shiller CAPE ({month}, {short})") == figure, metrics

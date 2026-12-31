@@ -27,10 +27,12 @@ def test_the_treasury_caption_names_freds_series(macro_page):
 
 
 def test_both_inflation_charts_say_whose_target_2_percent_is(macro_page):
-    at, texts = macro_page
-    lines = [a for a in _annotations(at) if a.startswith("2% ")]
-    assert lines == ["2% (the Fed's target is set for PCE inflation)"] * 2, lines
-    assert "Fed target 2%" not in _annotations(at)
+    _, texts = macro_page
+    lines = [t for t in texts if "Dashed: 2%" in t and "PCE inflation" in t]
+    assert len(lines) == 2, lines            # core CPI's and the breakeven's
+    assert all(t.endswith(" Dashed: 2% (the Fed's target is set for PCE inflation).")
+               for t in lines), lines
+    assert not _any(texts, "Fed target 2%")
     assert not _any(texts, "preferred gauge")
     assert _any(texts, "Core CPI at 1.2% is below 2%.")
 

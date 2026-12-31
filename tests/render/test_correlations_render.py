@@ -11,21 +11,13 @@ from __future__ import annotations
 import pytest
 from streamlit.testing.v1 import AppTest
 
+from tests.page_layout import tables
+
 
 @pytest.fixture(scope="module")
 def corr_app() -> AppTest:
-    """Run the Correlations page in default heatmap view."""
+    """Run the Correlations page: the heatmap, the averages and one pair are all on it."""
     at = AppTest.from_file("pages/9_Correlations.py", default_timeout=120)
-    at.run()
-    return at
-
-
-@pytest.fixture(scope="module")
-def corr_pair_app() -> AppTest:
-    """Run the Correlations page switched to pair time-series view."""
-    at = AppTest.from_file("pages/9_Correlations.py", default_timeout=120)
-    at.run()
-    at.radio[1].set_value("Pair time-series")
     at.run()
     return at
 
@@ -73,12 +65,11 @@ def test_notable_pairs_high_sentence(corr_app: AppTest) -> None:
     if corr_app.exception:
         pytest.skip("Page raised an exception — data-dependent test skipped.")
     all_md = " ".join(m.value for m in corr_app.markdown)
-    tables = [df.value for df in corr_app.dataframe
-              if list(df.value.columns) == ["Sleeve A", "Sleeve B", "Correlation"]]
-    assert len(tables) == 2, "premise: the lowest and highest tables render"
-    highest = max(tables, key=lambda t: t["Correlation"].max())
+    shown = tables(corr_app)
+    assert "correlations-lowest" in shown, "premise: the lowest and highest tables render"
     equity = set(ae.equity_sleeve_names())
-    named = [(a, b) for a, b, r in highest.itertuples(index=False) if 0 < r < 0.999]
+    named = [pair.split(" × ") for pair, r in shown["correlations-highest"]["Correlation"].items()
+             if 0 < float(r) < 0.999]
     assert named, "premise: the page names a positive top pair"
     if all(a in equity and b in equity for a, b in named):
         # MIGRATED again at #608: "High" and its reading went; the sentence names the
@@ -125,13 +116,13 @@ def test_asset_evaluation_cross_reference(corr_app: AppTest) -> None:
     )
 
 
-def test_pair_reference_line_phrasing(corr_pair_app: AppTest) -> None:
+def test_pair_reference_line_phrasing(corr_app: AppTest) -> None:
     """Pair time-series caption must use 'reference line' framing, not 'threshold'.
     Pinned: Phase 45A Item A3."""
-    if corr_pair_app.exception:
+    if corr_app.exception:
         pytest.skip("Page raised an exception — data-dependent test skipped.")
     all_text = " ".join(
-        c.value for c in corr_pair_app.caption
+        c.value for c in corr_app.caption
         if hasattr(c, "value") and c.value
     )
     assert "diversification threshold" not in all_text, (
@@ -145,27 +136,17 @@ def test_pair_reference_line_phrasing(corr_pair_app: AppTest) -> None:
     )
 
 
-@pytest.fixture(scope="module")
-def corr_avg_app() -> AppTest:
-    """Run the Correlations page switched to the Average-over-time view."""
-    at = AppTest.from_file("pages/9_Correlations.py", default_timeout=180)
-    at.run()
-    at.radio[1].set_value("Average over time")
-    at.run()
-    return at
-
-
-def test_history_constraint_caption_is_derived(corr_avg_app: AppTest) -> None:
+def test_history_constraint_caption_is_derived(corr_app: AppTest) -> None:
     """History caption must carry the derived window start, not '~2013 (QUAL)'.
 
     Derived: sleeve count, common-window start date, and constraining
     benchmark all come from the per-benchmark price histories (QUAL 2013-07-18
     pins the personal book; IQLT 2015-01-21 pins the demo book).
     """
-    if corr_avg_app.exception:
+    if corr_app.exception:
         pytest.skip("Page raised an exception — data-dependent test skipped.")
     all_text = " ".join(
-        c.value for c in corr_avg_app.caption
+        c.value for c in corr_app.caption
         if hasattr(c, "value") and c.value
     )
     # A rendered '9-sleeve' can be the CORRECT derived count on the personal
@@ -201,10 +182,8 @@ def _disclosed_vs_plotted(at: AppTest):
 def test_history_caption_discloses_the_first_plotted_date(extended: bool) -> None:
     """#258: the disclosed start is the first PLOTTED point, derived from the rendered
     series, not the returns intersection (which precedes a rolling window's burn-in).
-    Both views, since the gap scales with the window and the sleeve set."""
+    Both spans, since the gap scales with the window and the sleeve set."""
     at = AppTest.from_file("pages/9_Correlations.py", default_timeout=120).run()
-    # The History caption belongs to the "Average over time" view, not the default.
-    [v for v in at.radio if v.key == "corr_view"][0].set_value("Average over time").run()
     if extended:
         boxes = [b for b in at.checkbox if b.key == "corr_avg_extended"]
         if not boxes:
@@ -231,8 +210,8 @@ def test_the_heatmap_draws_zero_in_white(corr_app: AppTest) -> None:
     assert "size" not in heat.get("textfont", {}), "a fixed size overlaps on a phone"
 
 
-def test_the_pair_view_opens_on_stocks_against_bonds(corr_pair_app: AppTest) -> None:
+def test_the_pair_opens_on_stocks_against_bonds(corr_app: AppTest) -> None:
     """It opened on the seventh sleeve, which is Core Fixed Income on a book with six
     equity sleeves and International Large Value on the demo's eleven."""
-    picked = {s.key: s.value for s in corr_pair_app.selectbox}
+    picked = {s.key: s.value for s in corr_app.selectbox}
     assert picked["pair_b"] == "Core Fixed Income", picked

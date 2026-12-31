@@ -19,11 +19,11 @@ from __future__ import annotations
 
 import pandas as pd
 import pytest
-from streamlit import dataframe_util
 from streamlit.testing.v1 import AppTest
 
 import src.asset_evaluation as ae
 from tests.conftest import pin_today, point_at_frozen_book, unpin_leftovers
+from tests.page_layout import tables
 from tests.test_asset_eval_disposition import _render_section, _text
 
 NOTE = ("The Sharpe ratio, skewness and kurtosis are shown as — for GLD: every daily "
@@ -59,15 +59,11 @@ def page(tmp_path_factory):
         at = AppTest.from_file("pages/5_Asset_Evaluation.py", default_timeout=300)
         at.run()
         assert not at.exception, list(at.exception)
-        tables = [dataframe_util.convert_arrow_bytes_to_pandas_df(
-                      d.proto.arrow_data.styler.display_values)
-                  for d in at.dataframe if d.proto.arrow_data.styler.display_values]
-        shown = [t for t in tables if "Skewness" in t.columns]
+        shown = tables(at)["evaluation-univariate"]
         captions = [str(c.value) for c in at.caption]
         st.cache_data.clear()
     unpin_leftovers()
-    assert len(shown) == 1, f"expected one univariate table, found {len(shown)}"
-    return shown[0], captions
+    return shown, captions
 
 
 @pytest.fixture(scope="module")

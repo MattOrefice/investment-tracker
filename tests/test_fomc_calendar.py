@@ -8,7 +8,6 @@ from __future__ import annotations
 import datetime as dt
 from pathlib import Path
 
-import pandas as pd
 import pytest
 
 from src import fomc
@@ -71,6 +70,7 @@ def test_the_calendar_reaches_past_the_day_it_was_read() -> None:
     assert len(fomc.upcoming(fomc.READ_ON)) >= 6
 
 
+from tests.page_layout import tables  # noqa: E402
 from tests.render.test_macro_accuracy import macro_page  # noqa: E402,F401  (fixture)
 
 
@@ -82,6 +82,4 @@ def test_the_macro_page_shows_the_meetings_still_ahead(macro_page) -> None:  # n
     ahead = fomc.upcoming(today_et())
     assert fomc.next_meeting_line(today_et()) in texts
     if ahead:
-        shown = next(d.value for d in at.dataframe if "Ends with" in d.value.columns)
-        assert list(shown["Meeting"]) == [fomc.date_range(m) for m in ahead]
-        assert isinstance(shown, pd.DataFrame)
+        assert list(tables(at)["macro-fomc"].index) == [fomc.date_range(m) for m in ahead]

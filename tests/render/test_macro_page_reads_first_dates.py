@@ -135,7 +135,7 @@ def test_the_hy_caption_and_the_backtest_read_their_first_month(page):
     joined = " ".join(page)
     assert ("FRED restricts this ICE BofA series to Oct 2023+: its history before that is "
             "unavailable from FRED's API.") in joined
-    assert "Historical regime backtest (since 1976)" in page
+    assert "Historical regime backtest (since 1976)" in joined
 
 
 def _pe_caption(texts) -> str:

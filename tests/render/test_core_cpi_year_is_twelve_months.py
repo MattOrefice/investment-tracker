@@ -19,6 +19,7 @@ import pandas as pd
 import pytest
 
 from src import macro
+from tests.page_layout import tables
 
 # FRED CPILFESL, seasonally adjusted, as served on December 26, 2026.
 LEVELS = pd.Series({
@@ -108,7 +109,7 @@ def _page(tmp_path_factory, cpi: pd.Series):
         at = AppTest.from_file(str(ROOT / "pages" / "3_Macro.py"), default_timeout=600).run()
         assert not at.exception, [str(e.value) for e in at.exception]
         texts = [str(e.value) for e in list(at.caption) + list(at.markdown)]
-        glance = next(d.value for d in at.dataframe if "Percentile" in d.value.columns)
+        glance = tables(at)["macro-glance"]
         return {m.label: m.value for m in at.metric}, texts, glance
     finally:
         st.cache_data.clear()
@@ -118,7 +119,7 @@ def _page(tmp_path_factory, cpi: pd.Series):
 def test_the_page_prints_the_twelve_month_figure_wherever_it_prints_core_cpi(tmp_path_factory):
     metrics, texts, glance = _page(tmp_path_factory, _steady("2026-08-01", ["2025-10-01"]))
     assert metrics["Core CPI YoY"] == "2.4%"
-    row = glance[glance.eq("Core CPI, 12-month").any(axis=1)].iloc[0].tolist()
+    row = glance.loc["Core CPI, 12-month"].tolist()
     assert "2.4%" in row, row
     page = " ".join(texts)
     assert "Compared to Core CPI at 2.4%, the market is " in page
@@ -132,7 +133,7 @@ def test_a_month_a_year_after_the_gap_is_not_read_as_the_latest(tmp_path_factory
     metrics, texts, glance = _page(tmp_path_factory, _steady("2026-10-01", ["2025-10-01"]))
     assert metrics["Core CPI YoY"] == "2.4%"
     assert any(t.startswith("As of Sep 2026 · ") for t in texts)
-    row = " ".join(map(str, glance[glance.eq("Core CPI, 12-month").any(axis=1)].iloc[0]))
+    row = " ".join(glance.loc["Core CPI, 12-month"])
     assert "Sep" in row and "Oct" not in row, row
 
 
@@ -149,5 +150,5 @@ def test_a_history_too_short_for_a_change_leaves_the_rest_of_the_page_standing(t
     assert "Core CPI YoY" not in metrics and "10Y Breakeven Inflation" in metrics
     assert "**Core CPI YoY**: data temporarily unavailable" in texts
     assert "ValueError: no month has a level a year before it" in texts
-    row = glance[glance.eq("Core CPI, 12-month").any(axis=1)].iloc[0].tolist()
+    row = glance.loc["Core CPI, 12-month"].tolist()
     assert "Unavailable" in row
