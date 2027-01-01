@@ -49,7 +49,7 @@ def render(tmp_path, monkeypatch):
     monkeypatch.setattr(asof, "MARKET_DATA_STALE_DAYS_FACTORS", -1)
     monkeypatch.setattr(asof, "MARKET_DATA_STALE_DAYS_VALUATION", -1)
 
-    def _render(page, demo=True):
+    def _render(page, demo=True, app=False):
         from streamlit.testing.v1 import AppTest
         monkeypatch.setattr(config, "IS_DEMO", demo)
         st.cache_data.clear()
@@ -58,7 +58,7 @@ def render(tmp_path, monkeypatch):
         texts = []
         for kind in ("warning", "info", "error", "caption", "markdown", "subheader"):
             texts += [str(e.value) for e in getattr(at, kind)]
-        return texts
+        return (texts, at) if app else texts
 
     yield _render
     st.cache_data.clear()
@@ -87,8 +87,54 @@ def test_the_forward_pe_panel_is_hidden_in_demo_while_no_estimate_is_on_file(ren
     demo = render("3_Macro.py")
     assert not any("Forward P/E" in t for t in demo)
     personal = render("3_Macro.py", demo=False)
-    assert any("S&P 500 Forward P/E" in t for t in personal), "the owner still sees it"
+    # Since December 2026 the owner's book says so in a note under Valuation's row, with no
+    # panel of its own (the test below).
+    assert any(t.startswith("**No forward EPS estimate on file.**") for t in personal), (
+        "the owner still sees it")
     assert any("sp-500-eps-est" in t for t in personal), "with the procedure to fill it"
+
+
+VALUATION = "fs-row-thirds-macro-valuation"
+FORWARD = "fs-panel-macro-forward-pe"
+
+
+@pytest.mark.parametrize("on_file", ["none", "unusable", "estimate"])
+def test_without_an_estimate_the_note_is_under_valuations_row(render, tmp_path, monkeypatch,
+                                                            on_file):
+    """With no forward EPS estimate on file the owner's book printed the note that says so in
+    Valuation's row of three, where it took a reading's place and left Excess CAPE Yield on a
+    row alone (December 2026). The note, and the error for a file it cannot use, go under the
+    row; with an estimate on file the panel stays in it."""
+    import json
+    from datetime import date
+
+    import src.forward_pe as forward_pe
+    from tests.page_layout import heading, rendered
+
+    eps = tmp_path / "forward_eps.json"
+    eps.write_text(json.dumps({
+        "none": {"forward_eps": None, "as_of": None},
+        "unusable": {"forward_eps": 305.0, "as_of": None},
+        "estimate": {"forward_eps": 305.0, "as_of": date.today().isoformat(), "source": "test"},
+    }[on_file]), encoding="utf-8")
+    monkeypatch.setattr(forward_pe, "_EPS_JSON", eps)
+    _, at = render("3_Macro.py", demo=False, app=True)
+    order = rendered(at)
+    in_row = [i for i, (_, inside) in enumerate(order) if VALUATION in inside]
+    assert in_row, "no Valuation row"
+    panels = {inside[inside.index(VALUATION) + 1] for _, inside in order
+              if VALUATION in inside and inside.index(VALUATION) + 1 < len(inside)}
+    headed = [inside for element, inside in order
+              if heading(element) == "S&P 500 Forward P/E (next-12-month consensus)"]
+    if on_file == "estimate":
+        assert FORWARD in panels and headed and VALUATION in headed[0], (panels, headed)
+        return
+    says = ("**No forward EPS estimate on file.**" if on_file == "none"
+            else "`data/forward_eps.json` is present but unusable: ")
+    [(note, inside)] = [(i, inside) for i, (element, inside) in enumerate(order)
+                        if element.type in ("info", "error") and str(element.value).startswith(says)]
+    assert VALUATION not in inside and note > max(in_row), (inside, note, max(in_row))
+    assert FORWARD not in panels and not headed, (panels, headed)
 
 
 def test_trailing_pe_has_one_date(render):

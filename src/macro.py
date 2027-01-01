@@ -784,17 +784,18 @@ def regime_explanation(label: str | None, t10y2y: float | None,
     markets are historically tight") beside a +0.31% curve.
 
     The curve and its trigger are in basis points, as the page's table and panel print the
-    spread; t10y2y and REGIME_CURVE_TRIGGER stay in the series' own percent."""
+    spread; t10y2y and REGIME_CURVE_TRIGGER stay in the series' own percent. A no-break space
+    keeps each figure on the line of its "bps": a phone broke the line between "-25" and it."""
     from src.prose_helpers import signed
 
     def _curve() -> str:
-        return (f"the 2/10 curve at {signed(t10y2y * 100)} bps" if t10y2y is not None
+        return (f"the 2/10 curve at {signed(t10y2y * 100)}\u00a0bps" if t10y2y is not None
                 else "the 2/10 curve (unavailable)")
 
     def _ur() -> str:
         return f"unemployment at {unrate:.1f}%" if unrate is not None else "unemployment (unavailable)"
 
-    trig = f"{signed(REGIME_CURVE_TRIGGER * 100)} bps"
+    trig = f"{signed(REGIME_CURVE_TRIGGER * 100)}\u00a0bps"
     if label == "Recession":
         return "Recession: the NBER recession indicator (USREC) reads 1."
     if label == "Early-cycle":

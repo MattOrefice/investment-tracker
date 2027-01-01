@@ -286,6 +286,8 @@ else:
     display["lot_source_display"] = display["lot_source"].str.title()
     # A fraction in the data; the column prints a percentage.
     display["unrealized_gl_pct"] = display["unrealized_gl_pct"] * 100
+    # To the cent, so a loss under half a cent prints $0.00 and not -$0.00.
+    display = to_cents(display, "unrealized_gl")
     display["account_display"] = display["account_id"].map(_account_names)
 
     display_cols = {

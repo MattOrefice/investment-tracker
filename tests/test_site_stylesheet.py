@@ -85,6 +85,17 @@ def test_a_row_beside_a_pinned_name_is_a_whole_number_of_pixels_tall():
     assert (line, padding) == (20, 7)
 
 
+def test_a_narrow_columns_name_is_given_room_where_the_names_are_pinned():
+    """At 390px Policy Backtest's "vs. S&P 500, pp" ran to four lines in a column no wider
+    than its figures. Every column but the names is at least 4rem wide, in the narrow
+    windows where a table may scroll, and only there (December 2026)."""
+    narrow = "@media (max-width: 1299px)"
+    column = '[class*="st-key-fs-table-"] thead th:not(:first-child)'
+    assert RULES[narrow, column] == {"min-width": "4rem"}
+    assert [media for (media, selector), declared in RULES.items()
+            if selector == column and "min-width" in declared] == [narrow]
+
+
 def test_a_charts_key_wraps_on_a_phone():
     """Policy Backtest's runs to 402px, and a line that cannot wrap made the page 12px wider
     than the phone."""

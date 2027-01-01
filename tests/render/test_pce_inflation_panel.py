@@ -110,7 +110,8 @@ def page(tmp_path_factory):
 
 def test_the_panel_prints_both_and_reads_them(page):
     metrics, texts, _, _ = page
-    assert metrics["Core PCE YoY"] == "3.1%"
+    # The headline is core, and says so: a bare "3.1%" sat over a chart of two lines.
+    assert metrics["Core PCE YoY"] == "Core 3.1%"
     assert any("</i>Core 3.1%<" in t and "</i>Headline 3.6%<" in t for t in texts), (
         "the chart's key prints both")
     assert "#### PCE Inflation, Headline and Core: Year-over-Year" in texts
