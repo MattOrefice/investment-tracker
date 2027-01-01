@@ -495,6 +495,10 @@ with col:
     alpha_sp    = port_si - sp500_si
     alpha_bl    = port_si - blended_si
     ytd_return  = period_return("daily", pv, cf, "YTD")
+    # The year that return covers: the year of the series' last day, which is where
+    # period_return starts the window. Until a new year's first close is stored it is the
+    # old year, so the label is read from the series and not from the calendar.
+    ytd_year    = pv.index[-1].year
     # current_mv: true current account market value (ALL shares incl DRIP × raw
     # close) — the dollar figure to DISPLAY. Display-only; never feeds a return.
     current_mv, _mv_cov = current_market_value_with_coverage(TODAY)
@@ -579,7 +583,7 @@ with col:
              f"Blended: {_pct(blended_si, _places)}{_A_YEAR}"),
             (f"vs. S&P 500{_a_year}", _series(_bps(alpha_sp)),
              f"S&P 500: {_pct(sp500_si, _places)}{_A_YEAR}"),
-            (f"{TODAY[:4]} to date", _series(_pct(ytd_return)),
+            (f"{ytd_year} to date", _series(_pct(ytd_return)),
              f"Blended: {_pct(_bench_return(bl, 'YTD'))}. S&P 500: {_pct(_bench_return(sp, 'YTD'))}"),
             *([("Latest quarter", "—",
                 NO_COMPLETED_QUARTER if _q_rep is None else "Not locked")] if _qf is None else [
