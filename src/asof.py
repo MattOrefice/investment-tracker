@@ -149,11 +149,11 @@ def _quarter_end_is_priceable(q_end: date, frontier: date | None) -> bool:
 def _quarter_lock_gaps(label: str):
     """What a lock of the quarter labelled ``label`` ("Q3 2026") would be refused for,
     from stored prices, by rule (cache.quarter_lock_refusals): a gap inside a ticker's
-    history, and a holding unpriced on a day it was held. Both empty when the quarter is
-    already locked or its prices hold neither."""
+    history, a holding unpriced on a day it was held, and a dividend missing or unconfirmed.
+    All empty when the quarter is already locked or the book holds none of them."""
     from src.cache import LockGaps, label_to_quarter_id, quarter_lock_refusals  # lazy
     quarter_id = label_to_quarter_id(label)
-    return quarter_lock_refusals(quarter_id) if quarter_id else LockGaps([], [])
+    return quarter_lock_refusals(quarter_id) if quarter_id else LockGaps([], [], [])
 
 
 # Empty-state copy when no completed quarter has elapsed since inception.
@@ -200,9 +200,10 @@ def most_recent_reportable_quarter(
        is: a ticker the lock covers with no close on a date between its own first and
        last refuses the lock (#491), and so does a holding with no close on or before
        a session in the quarter on which it was held (#639, read here since #648),
-       both by ``cache.quarter_lock_gaps``. Without this gate the page named the
+       both by ``cache.quarter_lock_gaps``. So does a dividend of the quarter that is
+       missing or unconfirmed (``cache._open_dividends``). Without this gate the page named the
        quarter and showed the lock's refusal in place of its figures. It steps back
-       the same way, and ``quarter_staleness_note`` names the missing closes. A
+       the same way, and ``quarter_staleness_note`` names what is missing. A
        quarter already locked is served from its lock whatever the prices hold now.
 
     ``inception`` accepts a date or an ISO date string. ``frontier`` defaults to
@@ -240,8 +241,8 @@ def quarter_staleness_note(
     sentence naming both quarters and the frontier date when they differ, for the
     PDF cover and the Performance page. When the newer quarter was held back by a gap
     inside a ticker's history instead, or by a holding unpriced on a day it was held
-    (#648), the sentence says which, as the lock's refusal does, and names the missing
-    closes.
+    (#648), or by a dividend missing or unconfirmed, the sentence says which, as the lock's
+    refusal does, and names what is missing.
 
     Deliberately silent when the step-back is caused by *inception* rather than by
     the frontier: that case already renders ``NO_COMPLETED_QUARTER`` empty-state
@@ -276,11 +277,17 @@ def quarter_staleness_note(
             said.append(f"a holding has no price on a date it was held in {calendar_label}, "
                         f"and a {calendar_label} lock would freeze it unpriced. No close on "
                         f"{'; '.join(gaps.unpriced)}.")
+        if gaps.dividends:
+            said.append(f"a dividend {calendar_label} should hold is missing or unconfirmed, "
+                        f"and a {calendar_label} lock would freeze returns on it. Open: "
+                        f"{'; '.join(gaps.dividends)}.")
         if said:
             said = [said[0]] + [s[0].upper() + s[1:] for s in said[1:]]
+            what = ("those closes" if not gaps.dividends else
+                    "those dividends" if len(said) == 1 else "those closes or dividends")
             return (
                 f"Reporting {reported[2]}, not {calendar_label}: {' '.join(said)} "
-                f"{reported[2]} does not read those closes, so the figures in this report "
+                f"{reported[2]} does not read {what}, so the figures in this report "
                 f"are complete."
             )
 

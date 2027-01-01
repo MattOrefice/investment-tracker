@@ -101,6 +101,13 @@ def _missing() -> "list[tuple[str, str]]":
 
 @pytest.fixture
 def provider(monkeypatch):
+    """The stand-in, with the gap check on. It pays no dividend unless told to, so the
+    dividend re-ask, and the lock's dividend rule, which would ask it for every fund's, are
+    left to their own tests (tests/test_dividend_gaps.py)."""
+    import src.cache as cache
+    import src.dividend_gaps as dividend_gaps
+    monkeypatch.setattr(dividend_gaps, "reask", lambda today=None: dividend_gaps.Asked())
+    monkeypatch.setattr(cache, "DIVIDENDS_CHECKED_SINCE", date(2099, 12, 31))
     monkeypatch.setenv("PRICE_GAP_REASK", "1")
     monkeypatch.setattr(prices, "_GAP_FETCH", True)
     monkeypatch.setattr(price_gaps, "_SEEN", prices.fetch_count())

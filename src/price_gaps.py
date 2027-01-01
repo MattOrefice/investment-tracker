@@ -202,5 +202,8 @@ def reask_after_refresh() -> Optional[Reask]:
         if prices.fetch_count() == _SEEN:
             return None
         _LAST = reask()
+        # And for a dividend the provider left out of an answer (src.dividend_gaps).
+        from src import dividend_gaps
+        dividend_gaps.reask()
         _SEEN = prices.fetch_count()
         return _LAST

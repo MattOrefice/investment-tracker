@@ -335,6 +335,14 @@ def _bootstrap(path: Path) -> dict:
     finally:
         _conn.close()
 
+    # 6. The dividends filed by hand (data/filed_dividends.json), for an entry added after
+    #    this book stored the closes around it. Every later fetch brings its own
+    #    (prices.fetch_prices). It writes only where the book lacks one, or holds the
+    #    amount the entry says was wrong.
+    from src.dividend_gaps import bring
+    with _db.get_connection() as _dividends:
+        bring(_dividends)
+
     _bootstrapped.add(str(path))
     logger.info("Personal-mode bootstrap complete (migrations: %s)", migrations)
     # AFTER the seeds: load_household_securities has just UPSERTed, so this

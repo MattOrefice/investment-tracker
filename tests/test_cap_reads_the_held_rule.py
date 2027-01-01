@@ -150,7 +150,7 @@ def test_both_rules_are_named_each_in_its_own_words(unlocked_q2):
                            "price_date = '2026-06-10'").rowcount == 1
     con.close()
     unpriced = f"{', '.join(_sessions(unlocked_q2, '2026-04-01', '2026-05-14'))} for VOO"
-    assert quarter_lock_refusals("2026Q2") == (["2026-06-10 for VTV"], [unpriced])
+    assert quarter_lock_refusals("2026Q2") == (["2026-06-10 for VTV"], [unpriced], [])
     assert quarter_lock_gaps("2026Q2") == ["2026-06-10 for VTV", unpriced]
     assert quarter_staleness_note(INCEPTION) == (
         "Reporting Q1 2026, not Q2 2026: the price data has a gap inside a ticker's "
