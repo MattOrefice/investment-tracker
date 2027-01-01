@@ -58,15 +58,17 @@ def _lock_and_line():
 
 
 def test_a_file_too_new_names_its_newest_date(q2_unlocked):
-    """The committed file: its durations are dated September 25, after Q2 ended."""
+    """The committed file, whose durations are a later quarter's: dated after Q2 ended."""
+    from src.asof import format_long_date
     from src.etf_metadata import META_PATH
     stamps = sorted(v["as_of"] for v in json.loads(Path(META_PATH).read_text()).values()
                     if isinstance(v, dict) and v.get("as_of"))
-    assert stamps[0] >= "2026-04-01" and stamps[-1] == "2026-09-25", "premise: too new only"
+    assert stamps[0] > "2026-06-30", "premise: too new only"
     recorded, line = _lock_and_line()
-    assert recorded == "2026-09-25"
-    assert line == HEAD + ("The newest fund durations on file are dated September 25, "
-                           "2026, after the quarter ended June 30, 2026.")
+    assert recorded == stamps[-1]
+    assert line == HEAD + ("The newest fund durations on file are dated "
+                           f"{format_long_date(stamps[-1])}, after the quarter ended "
+                           "June 30, 2026.")
 
 
 def test_a_file_too_old_names_its_oldest_date(q2_unlocked, tmp_path, monkeypatch):
