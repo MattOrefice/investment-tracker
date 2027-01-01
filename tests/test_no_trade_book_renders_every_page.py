@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ast
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -207,6 +208,11 @@ def empty_book(tmp_path, monkeypatch):
     return book
 
 
+# A day in the quarter of _log_a_trade's trade. Without it the two lines below read the
+# real calendar, and from January 1, 2027 that quarter was complete and they named it.
+IN_ITS_QUARTER = date(2026, 11, 2)
+
+
 def _log_a_trade(account_name: str = "Personal Fidelity") -> None:
     with db.get_connection() as conn:
         account = conn.execute("SELECT account_id FROM accounts WHERE name = ?",
@@ -275,7 +281,7 @@ def test_the_report_line_names_a_quarter_once_a_trade_is_logged(empty_book):
     assert as_of_report_line() == REPORT_LINE
     _log_a_trade()
     assert get_portfolio_account()["name"] == "Personal Fidelity"
-    assert as_of_report_line() == "No completed quarter yet."
+    assert as_of_report_line(IN_ITS_QUARTER) == "No completed quarter yet."
 
 
 def test_two_accounts_with_trades_are_named_as_the_reason_too(empty_book, monkeypatch):
@@ -304,4 +310,5 @@ def test_two_accounts_with_trades_are_named_as_the_reason_too(empty_book, monkey
 
 def test_an_explicit_inception_never_reaches_the_lookup(empty_book):
     """The pages that pass their own inception keep the path they had."""
-    assert as_of_report_line(inception="2026-10-05") == "No completed quarter yet."
+    assert as_of_report_line(IN_ITS_QUARTER, inception="2026-10-05") == (
+        "No completed quarter yet.")

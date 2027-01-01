@@ -83,6 +83,9 @@ def _render(mp, tmp, series):
     mp.setattr(prices._SESSION, "get", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
     mp.setattr(macro, "get_series", series)
     mp.setattr(config, "IS_DEMO", True)
+    # Closes an earlier test fetched are held for the process, and would be served here past
+    # the book's last one: the sectors then had gains only, as a full run found.
+    prices._reset_trailing_memo()
     st.cache_data.clear()
     at = AppTest.from_file(str(ROOT / "pages" / "3_Macro.py"), default_timeout=600).run()
     assert not at.exception, [str(e.value) for e in at.exception]

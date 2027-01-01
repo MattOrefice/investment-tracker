@@ -163,5 +163,5 @@ def test_the_demo_opens_on_an_example_and_asks_for_no_cash_it_has_no_use_for() -
         assert at.number_input(key="contrib_cash").value == 100.0
         assert _allocated(at) == "$100.00"
     asked = [n for n in at.number_input if n.key == "rebal_cash"]
-    outside = any("outside" in w.value for w in at.warning)
+    outside = any("out of band" in w.value for w in at.warning)      # the page's words
     assert bool(asked) == outside, (asked, [w.value for w in at.warning])
