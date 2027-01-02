@@ -362,7 +362,10 @@ the code that supports it.
   lock is committed, the demo's new quarter is locked only in each container's
   runtime cache. With the lock, commit its figures: `python
   tools/update_locked_figures_golden.py` adds the new lock to the golden, and
-  `tests/test_locked_figures_golden.py` fails until it is there.
+  `tests/test_locked_figures_golden.py` fails until it is there. And pin what the lock
+  holds in a test of its own, as `tests/test_q3_2026_lock.py` does. A close-out moves no
+  test of what was done to the book before it: those read the book as it stood at Q3
+  2026 (`DEMO_AT_Q3_2026`, `tests/conftest.py`).
 - Every earlier lock's FIGURES are held to a committed golden since #525 (see
   "Locked figures" below), and that golden is the check on earlier locks (decided by
   the owner on October 17, 2026, #397). No harness diffs every earlier locked report's

@@ -32,6 +32,7 @@ import pytest
 from markupsafe import escape
 
 from tests.conftest import (
+    DEMO_AT_Q3_2026,
     FROZEN_BOOK,
     before_the_gap_record,
     pin_today,
@@ -42,7 +43,8 @@ from tests.conftest import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-BOOKS = [ROOT / "data" / "demo.db", FROZEN_BOOK]
+DEMO = DEMO_AT_Q3_2026
+BOOKS = [DEMO, FROZEN_BOOK]
 QUARTERS = ["2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2"]
 EQUITY = ["SPY", "VOO", "VTV", "SPHQ", "AVUV"]
 RESTATED_ON = "2026-09-28"
@@ -293,7 +295,7 @@ def test_the_tool_restores_the_committed_book_exactly_and_twice_changes_nothing(
         tmp_path, monkeypatch, capsys):
     tool = _tool()
     before = tmp_path / "before.db"
-    _with_the_entries_back(ROOT / "data" / "demo.db", before)
+    _with_the_entries_back(DEMO, before)
     monkeypatch.setattr(tool, "DEMO_DB", before)
     assert tool.main(date(2026, 9, 28)) == 0
     assert "5 lock(s) restated on 2026-09-28" in capsys.readouterr().out
@@ -302,7 +304,7 @@ def test_the_tool_restores_the_committed_book_exactly_and_twice_changes_nothing(
     assert _gap_tool().main(before) == 0
     record_the_policy(before)
     capsys.readouterr()
-    committed, rebuilt = _ro(ROOT / "data" / "demo.db"), _ro(before)
+    committed, rebuilt = _ro(DEMO), _ro(before)
     try:
         sql = "SELECT quarter_id, snapshot_date, captured_at, snapshot_data FROM quarter_snapshots ORDER BY 1"
         assert rebuilt.execute(sql).fetchall() == committed.execute(sql).fetchall()
@@ -316,7 +318,7 @@ def test_the_tool_restores_the_committed_book_exactly_and_twice_changes_nothing(
 def test_the_tool_refuses_a_lock_missing_an_entry(tmp_path, monkeypatch):
     tool = _tool()
     db = tmp_path / "odd.db"
-    _with_the_entries_back(ROOT / "data" / "demo.db", db)
+    _with_the_entries_back(DEMO, db)
     con = sqlite3.connect(db)
     with con:
         (p,), = con.execute("SELECT snapshot_data FROM quarter_snapshots WHERE "

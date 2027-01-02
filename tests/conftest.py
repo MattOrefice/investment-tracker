@@ -889,14 +889,19 @@ _CLEANUP_EXPLAIN = (
 def pytest_collection_finish(session):
     """Run each collected module's one-time capture AFTER collection (so importing a
     test module reads no DB) and BEFORE the first test (so no test's fetch can move
-    what is captured). #166: tests/test_attribution.py's holdings frontier."""
+    what is captured). #166: tests/test_attribution.py's holdings frontier. And make the
+    demo book as of Q3 2026 for the modules that read it (DEMO_AT_Q3_2026)."""
     seen = set()
     for item in session.items:
         mod = getattr(item, "module", None)
+        if mod is None or id(mod) in seen:
+            continue
+        seen.add(id(mod))
         capture = getattr(mod, "_capture_holdings_frontier", None)
-        if capture is not None and id(mod) not in seen:
-            seen.add(id(mod))
+        if capture is not None:
             capture()
+        if any(value is DEMO_AT_Q3_2026 for value in vars(mod).values()):
+            demo_at_q3_2026()
 
 
 _session_leaks: "list[str]" = []
@@ -1208,6 +1213,51 @@ def q3_2026_before_french_was_completed(text: str) -> str:
     return json.dumps(blob)
 
 
+# data/demo.db as Q3 2026's close-out left it: the book every one-time change to its locks
+# and closes was made on, and the one the frozen book was cut from. demo_at_q3_2026 makes the
+# file, and a test module that imports this name has it made before its first test.
+DEMO_AT_Q3_2026 = RUN_TEMP / "at-q3-2026" / "demo.db"
+
+
+def demo_at_q3_2026() -> Path:
+    """Make DEMO_AT_Q3_2026 from data/demo.db, once a process, and return it.
+
+    Each close-out since adds a quarter's closes, dividends, DRIP lots and lock, and puts a
+    fund that split on a new scale. All of that is taken back out, so what is left is the
+    committed book's own rows and locks through September 30, 2026: a test of what was done
+    to them reads it, and a later close-out moves no such test. Until the next close-out
+    it is the committed book."""
+    import sqlite3
+    if DEMO_AT_Q3_2026.exists():
+        return DEMO_AT_Q3_2026
+    end = "2026-09-30"
+    DEMO_AT_Q3_2026.parent.mkdir(parents=True, exist_ok=True)
+    making = DEMO_AT_Q3_2026.with_suffix(".making")
+    shutil.copyfile(_ROOT / "data" / "demo.db", making)
+    con = sqlite3.connect(making)
+    try:
+        with con:
+            con.execute("DELETE FROM quarter_snapshots WHERE snapshot_date > ?", (end,))
+            con.execute("DELETE FROM trades WHERE trade_date > ?", (end,))
+            con.execute("DELETE FROM prices WHERE price_date > ?", (end,))
+            con.execute("DELETE FROM dividends WHERE ex_date > ?", (end,))
+            if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'splits'").fetchone():
+                for ticker, ratio in con.execute(
+                        "SELECT ticker, ratio FROM splits WHERE ex_date > ? AND "
+                        "state = 'rescaled'", (end,)).fetchall():
+                    con.execute("UPDATE prices SET close = close * ?, adj_close = adj_close * ? "
+                                "WHERE ticker = ?", (ratio, ratio, ticker))
+                    con.execute("UPDATE dividends SET amount = amount * ? WHERE ticker = ?",
+                                (ratio, ticker))
+                con.execute("DELETE FROM splits WHERE ex_date > ?", (end,))
+                if not con.execute("SELECT 1 FROM splits").fetchone():
+                    con.execute("DROP TABLE splits")
+    finally:
+        con.close()
+    making.replace(DEMO_AT_Q3_2026)
+    return DEMO_AT_Q3_2026
+
+
 _Q2_BEFORE_491: "dict[str, str]" = {}
 
 
@@ -1215,7 +1265,7 @@ def q2_2026_before_its_closes_were_filled(text: str) -> str:
     """The Q2 2026 lock's stored payload as it stood before #491's restatement, rebuilt
     from the committed one (``text``): its two price frames recomputed WITHOUT the 32
     filled closes, by the restatement tool's own steps (tools/restate_demo_filled_closes
-    .frames, on data/demo.db's closes and the dividends the lock holds), and the record
+    .frames, on the demo book's closes and the dividends the lock holds), and the record
     removed. tests/test_filled_closes.py pins that this is main's lock at 1e3e5c9, byte
     for byte, so a test that pins what the lock held before #491 undoes the restatement
     with this first. Both books' locks are the same text, so one result serves both.
@@ -1230,7 +1280,7 @@ def q2_2026_before_its_closes_were_filled(text: str) -> str:
         blob = json.loads(before_the_gap_record(text))
         filled = {tuple(c) for c in blob.pop(tool.RECORD)["filled"]}
         tickers, end = list(blob["adj_close"]["columns"]), "2026-06-30"
-        closes = {k: c for k, c in tool._closes(_ROOT / "data" / "demo.db").items()
+        closes = {k: c for k, c in tool._closes(demo_at_q3_2026()).items()
                   if k[0] in tickers and tool.INCEPTION <= k[1] <= end and k not in filled}
         held = blob["inputs"]["dividends"]["data"]
         dividends = {(t, d): a for t in tickers

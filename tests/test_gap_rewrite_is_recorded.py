@@ -33,6 +33,7 @@ import pytest
 from markupsafe import escape
 
 from tests.conftest import (
+    DEMO_AT_Q3_2026,
     FROZEN_BOOK,
     GAP_RECORD_APPENDED,
     before_the_gap_record,
@@ -45,7 +46,7 @@ from tests.conftest import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-DEMO = ROOT / "data" / "demo.db"
+DEMO = DEMO_AT_Q3_2026
 BOOKS = [DEMO, FROZEN_BOOK]
 QUARTERS = ["2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2"]
 RECORD = {"restated_on": "2026-09-28", "removed": ["VNQ+DBC"]}

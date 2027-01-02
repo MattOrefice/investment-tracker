@@ -12,9 +12,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.conftest import DEMO_AT_Q3_2026
+
 ROOT = Path(__file__).resolve().parent.parent
 FROZEN = ROOT / "tests" / "fixtures" / "frozen_book.db"
-DEMO = ROOT / "data" / "demo.db"
+DEMO = DEMO_AT_Q3_2026          # the book it was cut from
 
 
 def _ro(p: Path) -> sqlite3.Connection:
@@ -94,10 +96,13 @@ def test_its_prices_are_demos_from_the_first_day_the_pages_read():
     assert first["VOO"] == builder.FROM == "2021-09-20" and first["AVIV"] == "2021-09-30"
 
 
-def test_extending_it_adds_older_rows_alone_and_refuses_another_basis(tmp_path):
+def test_extending_it_adds_older_rows_alone_and_refuses_another_basis(tmp_path, monkeypatch):
+    """From the book it was cut from. Once a close-out has put a fund that split on a new
+    scale, the committed book is on another basis, and is refused like the one staged below."""
     import shutil
 
     from tools import build_frozen_book as builder
+    monkeypatch.setattr(builder, "SOURCE", DEMO)
     short = tmp_path / "short.db"
     shutil.copyfile(FROZEN, short)
     con = sqlite3.connect(short)
@@ -105,7 +110,7 @@ def test_extending_it_adds_older_rows_alone_and_refuses_another_basis(tmp_path):
         con.execute("DELETE FROM prices WHERE price_date < '2024-01-01'")
         con.execute("DELETE FROM dividends WHERE ex_date < '2024-01-01'")
     con.close()
-    assert builder.extend(target=short)[0] > 10_000 and builder.extend(target=short) == (0, 0)
+    assert builder.extend(DEMO, short)[0] > 10_000 and builder.extend(DEMO, short) == (0, 0)
     a, b = _ro(FROZEN), _ro(short)
     for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type = 'table'"):
         assert set(a.execute(f"SELECT * FROM {table}")) == set(b.execute(f"SELECT * FROM {table}")), table
@@ -116,7 +121,7 @@ def test_extending_it_adds_older_rows_alone_and_refuses_another_basis(tmp_path):
         con.execute("UPDATE prices SET close = close / 2 WHERE ticker = 'VOO'")
     con.close()
     with pytest.raises(SystemExit, match="nothing written"):
-        builder.extend(target=short)
+        builder.extend(DEMO, short)
     assert _ro(short).execute("SELECT MIN(price_date) FROM prices").fetchone() == ("2024-01-01",)
 
 

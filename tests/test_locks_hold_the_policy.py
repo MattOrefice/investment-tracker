@@ -47,6 +47,7 @@ import pytest
 from tests import locked_figures as lf
 from tests.page_layout import tables
 from tests.conftest import (
+    DEMO_AT_Q3_2026,
     FROZEN_BOOK,
     before_the_policy_was_held,
     pin_today,
@@ -56,7 +57,7 @@ from tests.conftest import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-DEMO = ROOT / "data" / "demo.db"
+DEMO = DEMO_AT_Q3_2026
 BOOKS = [DEMO, FROZEN_BOOK]
 RECORDED_ON = "2026-10-14"
 SENTENCE = ("The SAA policy this report reads (its sleeves, their target weights, tolerance "

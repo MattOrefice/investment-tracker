@@ -81,10 +81,18 @@ def test_credit_and_the_dollar_name_the_span_they_are_graded_on(macro_page):
 
 
 def test_the_factor_proxies_name_their_price_date(macro_page):
+    """The committed book's last close, not the day of the visit."""
+    import sqlite3
+    from src.asof import format_long_date
+    from tests.render.test_macro_accuracy import ROOT
+    con = sqlite3.connect(f"file:{(ROOT / 'data' / 'demo.db').as_posix()}?mode=ro", uri=True)
+    last, = con.execute("SELECT MAX(price_date) FROM prices WHERE ticker = 'IWM'").fetchone()
+    con.close()
     _, texts = macro_page
-    assert _any(texts, "The long-only proxy (IWM−IWB) reads +0.9% as of September 30, 2026, "
-                       "confirming the same direction.")
-    assert _any(texts, "The long-only proxy (IWD−IWF) reads +16.1% as of September 30, 2026,")
+    page = " ".join(texts)
+    for pair in ("IWM−IWB", "IWD−IWF"):
+        assert re.search(rf"The long-only proxy \({pair}\) reads [+-]\d+\.\d% as of "
+                         rf"{format_long_date(last)}, ", page), pair
     assert not _any(texts, "current to today")
 
 

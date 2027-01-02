@@ -38,10 +38,11 @@ import pandas as pd
 import pytest
 from markupsafe import escape
 
-from tests.conftest import FROZEN_BOOK, pin_today, point_at_frozen_book, unpin_leftovers
+from tests.conftest import (
+    DEMO_AT_Q3_2026, FROZEN_BOOK, pin_today, point_at_frozen_book, unpin_leftovers)
 
 ROOT = Path(__file__).resolve().parent.parent
-BOOKS = [ROOT / "data" / "demo.db", FROZEN_BOOK]
+BOOKS = [DEMO_AT_Q3_2026, FROZEN_BOOK]
 COMMITTED = {"2025Q2": "June 2025", "2025Q3": "September 2025", "2025Q4": "December 2025",
              "2026Q1": "March 2026", "2026Q2": "June 2026"}
 NOT_RECORDED = "its read date and source were not recorded"

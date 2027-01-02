@@ -51,6 +51,9 @@ from tests import locked_figures as lf
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = lf.load_golden()
 CASES = [(book, quarter) for book in GOLDEN for quarter in GOLDEN[book]]
+# The eleven locks the counts below were taken on. A quarter locked since is held to the
+# same rules, and moves no count.
+COUNTED = [(book, quarter) for book, quarter in CASES if quarter <= "2026Q3"]
 
 
 def _tool():
@@ -86,7 +89,7 @@ def test_the_golden_covers_exactly_the_committed_locks():
         assert sorted(GOLDEN[name]) == sorted(lf.locks_in(path)), (
             f"{name}: the golden's locks are not the book's. A lock taken since, or an "
             "input completed, is added with tools/update_locked_figures_golden.py")
-    assert [len(GOLDEN[b]) for b in ("demo.db", "frozen_book.db")] == [6, 5]
+    assert len(COUNTED) == 11, "premise: six in the demo book and five in the frozen one"
 
 
 @pytest.mark.parametrize("book, quarter", CASES)
@@ -114,20 +117,28 @@ def test_the_two_books_shared_locks_print_the_same_figures():
         assert entry == GOLDEN["demo.db"][quarter], quarter
 
 
-def test_no_entry_is_empty_and_no_committed_lock_waits():
+def test_no_entry_is_empty_and_only_the_newest_lock_waits():
     counts = {(b, q): lf.count_figures(GOLDEN[b][q]) for b, q in CASES}
     assert min(counts.values()) > 200, counts
-    assert sum(counts.values()) == 3939, "the count the golden was written with"
-    # No committed lock waits on an input, so every factor and benchmark section prints
-    # its tables. Q3 2026 waited on French's September until October 27, 2026, and its
-    # two sections printed a pending line and no table (228 figures then, 363 since). The
-    # writer's acceptance of that completion is pinned below, and a section rendering
-    # pending in tests/test_quarter_lock_inputs.py, on a lock staged before French.
+    assert sum(counts[case] for case in COUNTED) == 3939, "the count the golden was written with"
+    # French publishes a quarter's last month about a month after it ends, and Shiller its
+    # CAPE in the month's first days, so the newest lock can wait on them, and then its
+    # factor and benchmark sections print a pending line and no table. Q3 2026's waited on
+    # French's September until October 27, 2026 (228 figures then, 363 since). Every other
+    # lock waits on nothing, so both sections print their tables. The writer's acceptance of
+    # a completion is pinned below, a section rendering pending in
+    # tests/test_quarter_lock_inputs.py, and a wait the committed files would end fails in
+    # tests/test_complete_demo_lock_inputs.py.
     for book, quarter in CASES:
         entry = GOLDEN[book][quarter]
-        assert entry["state"]["waiting_on"] == [], (book, quarter)
-        for section in ("Factor Profile", "Benchmark Attribution"):
-            assert entry["sections"][section]["tables"], (book, quarter, section)
+        waiting = entry["state"]["waiting_on"]
+        if quarter == max(GOLDEN[book]):
+            assert set(waiting) <= {"cape", "ff5_us", "ff5_developed_exus", "umd"}, (book, quarter)
+        else:
+            assert waiting == [], (book, quarter)
+        if not set(waiting) - {"cape"}:
+            for section in ("Factor Profile", "Benchmark Attribution"):
+                assert entry["sections"][section]["tables"], (book, quarter, section)
 
 
 def test_the_tiles_are_the_keys_the_performance_page_prints():
@@ -156,7 +167,7 @@ def test_the_locked_sections_are_the_ones_built_inside_the_lock():
 
 # Each restatement record a lock can carry, and the function that says it on the cover.
 # A record with no entry here fails: a restatement nobody is told about.
-RULES = ("rule", "inputs_rule", "benchmark_rule")
+RULES = ("rule", "inputs_rule", "benchmark_rule", "valuation_rule")
 
 
 def _notes():
@@ -346,10 +357,11 @@ def test_every_committed_entry_holds_its_labels():
             for found in s["labels"]:
                 family, cls = found.split("=")
                 assert cls in LABEL_CLASSES[family], (book, quarter, found)
-                stated.add(found)
-    assert sum(lf.count_labels(GOLDEN[b][q]) for b, q in CASES) == 285, (
+                if (book, quarter) in COUNTED:
+                    stated.add(found)
+    assert sum(lf.count_labels(GOLDEN[b][q]) for b, q in COUNTED) == 285, (
         "the count the golden was written with")
-    # What the committed locks state. A label no lock states (a reading that would
+    # What those locks state. A label no lock states (a reading that would
     # contradict a tilt, a duration above the benchmark) is held from the first lock
     # that does.
     assert {"significance=1%", "significance=5%", "significance=10%", "significance=none",
@@ -653,7 +665,8 @@ def test_a_figure_printed_in_words_is_read_whole_and_the_words_around_it_are_not
 def test_every_committed_entry_holds_its_figures_in_words():
     """Each section of each committed entry carries its figures in words, so no entry is
     one written before they were read; and the count the golden was written with. Every
-    lock's executive summary prints the CAPE percentile as one ordinal."""
+    lock's executive summary prints the CAPE percentile as one ordinal, once it holds the
+    quarter's CAPE."""
     ordinals = set()
     for book, quarter in CASES:
         entry = GOLDEN[book][quarter]
@@ -662,10 +675,12 @@ def test_every_committed_entry_holds_its_figures_in_words():
             assert s["in_words"] == sorted(s["in_words"])
         said = [w for w in entry["sections"]["Executive Summary"]["in_words"]
                 if re.fullmatch(r"\d+(st|nd|rd|th)", w)]
-        assert len(said) == 1, (book, quarter, said)
-        ordinals.update(said)
+        waits = "cape" in entry["state"]["waiting_on"]
+        assert len(said) == (0 if waits else 1), (book, quarter, said)
+        if (book, quarter) in COUNTED:
+            ordinals.update(said)
     assert ordinals == {"97th", "98th", "99th"}
-    assert sum(lf.count_in_words(GOLDEN[b][q]) for b, q in CASES) == 177, (
+    assert sum(lf.count_in_words(GOLDEN[b][q]) for b, q in COUNTED) == 177, (
         "the count the golden was written with")
 
 
@@ -774,7 +789,7 @@ def test_every_committed_entry_holds_its_quarter_labels():
         assert own in entry["sections"]["Executive Summary"]["quarters"]
         for s in entry["sections"].values():
             assert s["quarters"] == sorted(s["quarters"])
-    assert sum(lf.count_quarters(GOLDEN[b][q]) for b, q in CASES) == 42, (
+    assert sum(lf.count_quarters(GOLDEN[b][q]) for b, q in COUNTED) == 42, (
         "the count the golden was written with")
 
 
