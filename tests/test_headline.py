@@ -28,7 +28,7 @@ def _is_the_pages(h, at, per: str, whole: str) -> None:
     assert f"{h.vs_sp500 * 10_000:+.0f} bps" == shown[f"vs. S&P 500{per}"]
     assert f"{h.vs_blended * 10_000:+.0f} bps" == shown[f"vs. Custom Blended{per}"]
     assert f"{h.total_return * 100:.1f}" == f"{float(shown[whole].rstrip('%')):.1f}"
-    assert f"{h.ytd * 100:.2f}%" == shown[f"{TODAY[:4]} to date"]
+    assert f"{h.ytd * 100:.2f}%" == shown[f"{h.through[:4]} to date"]
     page = tables(at)
     fall = page["performance-risk"].loc["Maximum drawdown", "Portfolio"]
     assert f"{h.drawdown * 100:.1f}%" == fall
