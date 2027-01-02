@@ -204,15 +204,17 @@ def test_risk_off_rate_rally_offsets_equity():
 # ── Module-level duration sourcing ─────────────────────────────────────────────
 
 def test_ief_duration_sourced_from_the_etf_metadata():
-    """IEF duration is the ETF metadata's (single source of truth, dated since #455).
-    Re-baselined from 7.5, the undated table's figure, to iShares' 6.86 effective
-    duration as of September 25, 2026."""
+    """IEF duration is the ETF metadata's (single source of truth, dated since #455), with
+    its measure and date, whatever the quarter's entry is. It was 7.5, the undated table's
+    figure, until then."""
     import json
+    from src.asof import format_long_date
     from src.etf_metadata import META_PATH
     ief = json.loads(META_PATH.read_text())["IEF"]
-    assert IEF_MODIFIED_DURATION == ief["duration_years"] == 6.86
+    assert IEF_MODIFIED_DURATION == ief["duration_years"] != 7.5
     from src.risk import scenario_methodology_notes
-    assert any("IEF duration ≈ 6.86y (the ETF metadata's effective duration, as of "
-               "September 25, 2026)" in n for n in scenario_methodology_notes()), (
+    assert any(f"IEF duration ≈ {ief['duration_years']}y (the ETF metadata's "
+               f"{ief['duration_measure']}, as of {format_long_date(ief['as_of'])})" in n
+               for n in scenario_methodology_notes()), (
         "the page names the figure's measure and date, not the retired table")
     assert HY_SPREAD_DURATION == 3.5

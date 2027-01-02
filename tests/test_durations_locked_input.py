@@ -125,8 +125,17 @@ def test_the_live_figures_read_the_file(tmp_path, monkeypatch):
     assert got["fi_sleeve_duration"] == round((0.06 * 3.3 + 0.04 * 8.8) / 0.10, 1)
 
 
-def test_the_performance_caption_names_each_funds_figure_measure_and_date():
+def test_the_performance_caption_names_each_funds_figure_measure_and_date(tmp_path, monkeypatch):
+    """In the file's own figures, whatever the quarter's entry is: here Q3 2026's."""
+    from src import etf_metadata
     from src.positioning import live_duration_sources
+    meta = json.loads(Path(etf_metadata.META_PATH).read_text(encoding="utf-8"))
+    for t, years, as_of in (("VGIT", 4.9, "2026-08-31"), ("SCHP", 6.4, "2026-08-31"),
+                            ("AGG", 5.7, "2026-09-25")):
+        meta[t].update(duration_years=years, as_of=as_of)
+    out = tmp_path / "meta.json"
+    out.write_text(json.dumps(meta), encoding="utf-8")
+    monkeypatch.setattr(etf_metadata, "META_PATH", out)
     assert live_duration_sources() == (
         "VGIT 4.9 yrs, average duration as of August 31, 2026; "
         "SCHP 6.4 yrs, effective duration as of August 31, 2026; "

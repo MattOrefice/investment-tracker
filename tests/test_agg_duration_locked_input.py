@@ -124,15 +124,21 @@ def test_every_committed_lock_reports_the_undated_six_under_the_aggs_name(book, 
 
 
 def test_the_performance_page_names_it_as_aggs(frozen):
+    """With the file's figure, measure and date, whatever the quarter's entry is."""
     import streamlit as st
     from streamlit.testing.v1 import AppTest
+    from src import etf_metadata
+    from src.asof import format_long_date
     st.cache_data.clear()
     at = AppTest.from_file(str(ROOT / "pages" / "2_Performance.py"), default_timeout=300).run()
     assert not at.exception, [str(e.value) for e in at.exception]
     figure, said = within(at, "fs-figure-duration")
     assert figure.label == "Core Fixed Income and TIPS together" and figure.value.endswith(" years")
-    assert str(said.value).startswith("AGG: 5.7 years, a difference of "), said.value
+    entry = json.loads(Path(etf_metadata.META_PATH).read_text(encoding="utf-8"))["AGG"]
+    assert str(said.value).startswith(
+        f"AGG: {entry['duration_years']} years, a difference of "), said.value
     caption = next(str(c.value) for c in at.caption if "Durations from each fund" in str(c.value))
     assert f"{AGG_NAME}." in caption or f"{AGG_NAME}." in " ".join(
         str(c.value) for c in at.caption), caption
-    assert "AGG 5.7 yrs, effective duration as of September 25, 2026" in caption
+    assert (f"AGG {entry['duration_years']:g} yrs, {entry['duration_measure']} as of "
+            f"{format_long_date(entry['as_of'])}") in caption

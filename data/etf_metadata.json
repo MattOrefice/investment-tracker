@@ -1,39 +1,39 @@
 {
   "_comment": "Each bond fund's duration, and AGG's for the Bloomberg US Agg, with its measure, source and as-of date (#455, #462). A quarter lock takes the file only when every as_of falls inside the quarter. The equity style box's figures were removed with it (#468).",
   "VGIT": {
-    "duration_years": 4.9,
+    "duration_years": 4.8,
     "duration_measure": "average duration",
-    "duration_source": "Vanguard fund data, investor.vanguard.com/vmf/api/VGIT/characteristic (averageDuration), read 2026-09-28",
-    "as_of": "2026-08-31"
+    "duration_source": "Vanguard fund data, investor.vanguard.com/vmf/api/VGIT/characteristic (averageDuration), read 2027-01-01",
+    "as_of": "2026-11-30"
   },
   "SCHP": {
-    "duration_years": 6.4,
+    "duration_years": 6.3,
     "duration_measure": "effective duration",
-    "duration_source": "Schwab Asset Management fund page, schwabassetmanagement.com/products/SCHP, Fund Characteristics, which labels it Effective Duration; read 2026-10-13 by the repository owner. The page returned HTTP 403 to an automated request the same day",
-    "as_of": "2026-08-31"
+    "duration_source": "Schwab Asset Management fund page, schwabassetmanagement.com/products/schp, Fund Characteristics, which labels it Effective Duration; read 2027-01-01",
+    "as_of": "2026-11-30"
   },
   "IEF": {
     "duration_years": 6.86,
     "duration_measure": "effective duration",
-    "duration_source": "iShares fund page, ishares.com (IEF), read 2026-09-28",
-    "as_of": "2026-09-25"
+    "duration_source": "iShares fund page, ishares.com (IEF), read 2027-01-01",
+    "as_of": "2026-12-31"
   },
   "TIP": {
-    "duration_years": 6.2,
+    "duration_years": 6.07,
     "duration_measure": "effective duration",
-    "duration_source": "iShares fund page, ishares.com (TIP), read 2026-09-28",
-    "as_of": "2026-09-25"
+    "duration_source": "iShares fund page, ishares.com (TIP), read 2027-01-01",
+    "as_of": "2026-12-31"
   },
   "BIL": {
-    "duration_years": 0.11,
+    "duration_years": 0.15,
     "duration_measure": "option-adjusted duration",
-    "duration_source": "State Street SPDR fund page, ssga.com (BIL), read 2026-09-28",
-    "as_of": "2026-09-25"
+    "duration_source": "State Street SPDR fund page, ssga.com (BIL, the institutional page's fund characteristics, not its index's), read 2027-01-01",
+    "as_of": "2026-12-31"
   },
   "AGG": {
-    "duration_years": 5.7,
+    "duration_years": 5.68,
     "duration_measure": "effective duration",
-    "duration_source": "iShares fund page, ishares.com (AGG, the iShares Core US Aggregate Bond ETF, which tracks the Bloomberg US Aggregate Bond Index), read 2026-09-28. AGG's figure, not the index's: Bloomberg's index page returned HTTP 403",
-    "as_of": "2026-09-25"
+    "duration_source": "iShares fund page, ishares.com (AGG, the iShares Core US Aggregate Bond ETF, which tracks the Bloomberg US Aggregate Bond Index), read 2027-01-01. AGG's figure, not the index's",
+    "as_of": "2026-12-31"
   }
 }
