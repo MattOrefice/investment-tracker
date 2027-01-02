@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -67,12 +68,19 @@ def frozen(tmp_path, monkeypatch):
     unpin_leftovers()
 
 
+def _last_close(book) -> str:
+    con = sqlite3.connect(book)
+    try:
+        return con.execute("SELECT MAX(price_date) FROM prices").fetchone()[0]
+    finally:
+        con.close()
+
+
 @pytest.fixture
 def demo(tmp_path, monkeypatch):
     """A copy of the committed demo book, offline, today pinned to the day after its
     last close."""
     import socket
-    from datetime import date
     import src.db as db
     import src.macro as macro
     import src.prices as prices
@@ -91,7 +99,7 @@ def demo(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "_RUNTIME_CACHE", None)
     prices._reset_trailing_memo()
     monkeypatch.setattr(reports, "_render_chart_to_png", lambda *a, **k: None)
-    pin_today(monkeypatch, date(2026, 10, 1))
+    pin_today(monkeypatch, date.fromisoformat(_last_close(copy)) + timedelta(days=1))
     yield copy
     unpin_leftovers()
 
@@ -146,26 +154,28 @@ def test_on_the_frozen_book_the_line_names_both_days(frozen):
     of the univariate table, and the Real Assets row, read closes through July 20."""
     section = reports._build_asset_eval_section()
     assert section["as_of"] == FROZEN
-    from datetime import date
     spy = ae._price_series("SPY", ae.SAMPLE_START, date.today().isoformat())
     assert spy.index.max().date().isoformat() == "2026-07-20", "the row the old line was short for"
 
 
 def test_on_the_committed_demo_book_every_series_ends_one_day_and_the_line_says_it(demo):
-    assert set(ae.series_ends().values()) == {"2026-09-30"}
-    assert reports._build_asset_eval_section()["as_of"] == HEAD + " through 2026-09-30."
+    end = _last_close(demo)
+    assert set(ae.series_ends().values()) == {end}
+    assert reports._build_asset_eval_section()["as_of"] == f"{HEAD} through {end}."
 
 
 def test_one_series_a_day_short_changes_the_line(demo):
     """The contrast on the same book: bitcoin's last close removed."""
+    end = _last_close(demo)
     con = sqlite3.connect(demo)
     with con:
-        assert con.execute("DELETE FROM prices WHERE ticker = 'BTC-USD' AND price_date = "
-                           "'2026-09-30'").rowcount == 1
+        assert con.execute("DELETE FROM prices WHERE ticker = 'BTC-USD' AND price_date = ?",
+                           (end,)).rowcount == 1
     con.close()
+    day_before = (date.fromisoformat(end) - timedelta(days=1)).isoformat()
     import src.prices as prices
     prices._reset_trailing_memo()
     line = reports._build_asset_eval_section()["as_of"]
-    assert line.startswith(HEAD + ". Its series do not all end on one day: BTC-USD through "
-                           "2026-09-29; AGG, ")
-    assert line.endswith(" and VOO through 2026-09-30." + TAIL)
+    assert line.startswith(f"{HEAD}. Its series do not all end on one day: BTC-USD through "
+                           f"{day_before}; AGG, ")
+    assert line.endswith(f" and VOO through {end}." + TAIL)

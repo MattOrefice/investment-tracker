@@ -38,6 +38,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import (
+    DEMO_AT_Q3_2026,
     FROZEN_BOOK,
     Q3_2026_FRENCH_AS_TAKEN,
     before_the_gap_record,
@@ -46,7 +47,7 @@ from tests.conftest import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-DEMO = ROOT / "data" / "demo.db"
+DEMO = DEMO_AT_Q3_2026
 Q3 = "2026Q3"
 COVER = ("This quarter's lock holds prices, dividends, CAPE, the Fama-French factors, the "
          "momentum factor, the HYG credit proxy, the fund durations and the SAA policy. "

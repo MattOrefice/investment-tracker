@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import sqlite3
 import zlib
 from pathlib import Path
 
@@ -77,6 +78,16 @@ def _render(mp, tmp, series):
     copy = tmp / "demo.db"
     shutil.copyfile(ROOT / "data" / "demo.db", copy)
     os.chmod(copy, 0o644)
+    # One sector up and one down on the book's last day, so the sectors' chart holds a gain
+    # and a loss whatever the market did in the year the page reads.
+    con = sqlite3.connect(copy)
+    with con:
+        for sector, move in (("XLK", 1.5), ("XLU", 0.5)):
+            assert con.execute(
+                "UPDATE prices SET close = close * ? WHERE ticker = ? AND price_date = "
+                "(SELECT MAX(price_date) FROM prices WHERE ticker = ?)",
+                (move, sector, sector)).rowcount == 1
+    con.close()
     mp.setattr(db, "DB_PATH", copy)
     mp.setattr(db, "_migrated_paths", set())
     mp.setattr(db, "_RUNTIME_CACHE", None)

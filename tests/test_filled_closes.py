@@ -37,6 +37,7 @@ import pytest
 from markupsafe import escape
 
 from tests.conftest import (
+    DEMO_AT_Q3_2026,
     FROZEN_BOOK,
     before_the_gap_record,
     pin_today,
@@ -47,7 +48,7 @@ from tests.conftest import (
 )
 
 ROOT = Path(__file__).resolve().parent.parent
-DEMO = ROOT / "data" / "demo.db"
+DEMO = DEMO_AT_Q3_2026
 BOOKS = [DEMO, FROZEN_BOOK]
 OTHERS = ["2025Q2", "2025Q3", "2025Q4", "2026Q1"]
 RESTATED_ON = date(2026, 10, 13)

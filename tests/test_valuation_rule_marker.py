@@ -31,10 +31,11 @@ import pandas as pd
 import pytest
 
 from src import cache
-from tests.conftest import FROZEN_BOOK, lock_with_the_gap_fetch_off, pin_today, unpin_leftovers
+from tests.conftest import (
+    DEMO_AT_Q3_2026, FROZEN_BOOK, lock_with_the_gap_fetch_off, pin_today, unpin_leftovers)
 
 ROOT = Path(__file__).resolve().parent.parent
-DEMO_DB = ROOT / "data" / "demo.db"
+DEMO_DB = DEMO_AT_Q3_2026          # the last book with no raw-close lock
 JAN_4_2027 = date(2027, 1, 4)
 IN_Q4 = ("VOO", "2026-11-16")
 AFTER_Q4 = ("VOO", "2027-01-04")

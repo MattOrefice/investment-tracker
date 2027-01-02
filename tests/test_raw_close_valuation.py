@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 import shutil
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -25,16 +25,27 @@ import pytest
 
 from src import cache, holdings
 from tests import first_principles as fp
-from tests.conftest import (FROZEN_BOOK, FROZEN_TODAY, block_network,
+from tests.conftest import (DEMO_AT_Q3_2026, FROZEN_BOOK, FROZEN_TODAY, block_network,
                             lock_with_the_gap_fetch_off, on_adjusted_levels, pin_today,
                             unpin_leftovers)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO_DB = ROOT / "data" / "demo.db"
 PERSONAL_BOOK = ROOT / "data" / "tracker.db"
-# Each book with the day its reads are taken on: the frozen book's next day, a day after
+
+
+def _the_day_after_its_last_close(source: Path) -> date:
+    con = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
+    try:
+        last, = con.execute("SELECT MAX(price_date) FROM prices").fetchone()
+    finally:
+        con.close()
+    return date.fromisoformat(last) + timedelta(days=1)
+
+
+# Each book with the day its reads are taken on: the frozen book's next day, the day after
 # demo.db's last close, and the real calendar for the personal book.
-BOOKS = {"frozen": (FROZEN_BOOK, FROZEN_TODAY), "demo": (DEMO_DB, date(2026, 10, 1)),
+BOOKS = {"frozen": (FROZEN_BOOK, FROZEN_TODAY), "demo": (DEMO_DB, _the_day_after_its_last_close),
          "personal": (PERSONAL_BOOK, None)}
 WINDOWS = ("1M", "3M", "YTD", "1Y", "SI")
 
@@ -53,6 +64,8 @@ def _point(mp, tmp_path: Path, source: Path, today) -> Path:
     mp.setattr(prices, "_GAP_FETCH", False)
     prices._reset_trailing_memo()
     lock_with_the_gap_fetch_off(mp)
+    if callable(today):
+        today = today(source)
     if today is not None:
         pin_today(mp, today)
     return copy
@@ -238,10 +251,9 @@ def test_a_raw_close_lock_reads_the_ledger_it_holds(tmp_path):
     flows, the holdings and the current value read that ledger: a DRIP lot removed and a
     buy added in the trades table afterwards move live reads and nothing the lock reads.
     A Q3 2026 lock taken the same day is on adjusted levels and holds no ledger."""
-    from tests.test_valuation_rule_marker import DEMO_DB as SOURCE
     from tests.test_valuation_rule_marker import JAN_4_2027, _extend_through_q4, _point_at
     copy = tmp_path / "demo.db"
-    shutil.copyfile(SOURCE, copy)
+    shutil.copyfile(DEMO_AT_Q3_2026, copy)
     os.chmod(copy, 0o644)
     _extend_through_q4(copy)
     end = "2026-12-31"

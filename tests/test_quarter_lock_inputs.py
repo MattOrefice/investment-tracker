@@ -333,20 +333,20 @@ def test_the_template_renders_a_pending_section(book):
 # ── the demo ships its locks ──────────────────────────────────────────────────
 
 COMMITTED = ("2025Q2", "2025Q3", "2025Q4", "2026Q1", "2026Q2", "2026Q3")
-# Locked while some inputs did not cover the quarter yet, with the date each ended then.
-# None waits now. Q3 2026 was locked on October 13, 2026: French's library ended August
-# 31, and SCHP's duration was dated June 30. The durations were completed in the book
-# that day, once SCHP's Q3 figure was entered, and French's three files on October 27,
-# once French published September (tools/complete_demo_lock_inputs.py).
-WAITING: "dict[str, dict[str, str]]" = {}
+# What is published after a quarter ends, so the newest lock can wait on it: French's library
+# and Shiller's CAPE. Q3 2026 was locked on October 13, 2026 with French's files ending
+# August 31, and they were completed in the book on October 27, once French published
+# September (tools/complete_demo_lock_inputs.py).
+PUBLISHED_LATER = {"cape", "ff5_us", "ff5_developed_exus", "umd"}
 
 
 def test_the_demo_ships_its_completed_quarters_locked_with_every_input(monkeypatch):
     """A fresh demo container rebuilds from the repo, so a lock that lived only in
     its runtime cache was re-taken from whatever files were committed then. The first
     five were locked by tools/lock_demo_quarters.py before the 2026-09-25 refresh, and
-    hold every input. A quarter locked since holds what covered it and waits on the
-    rest (WAITING) until its inputs are completed in the book, as Q3 2026's were."""
+    hold every input. The newest quarter locked since can wait on what is published after
+    a quarter ends (PUBLISHED_LATER), each file ending before the quarter did, until its
+    inputs are completed in the book, as Q3 2026's were."""
     import src.db as db
     from src.cache import INPUTS_RULE, QUARTER_END_RULE, _parse_quarter_end, get_quarter_snapshot
     from src.input_lock import ALL_INPUTS, DIVIDENDS, ETF_METADATA, POLICY
@@ -356,11 +356,13 @@ def test_the_demo_ships_its_completed_quarters_locked_with_every_input(monkeypat
     con = sqlite3.connect(f"file:{(root / 'data' / 'demo.db').as_posix()}?mode=ro", uri=True)
     ids = [r[0] for r in con.execute("SELECT quarter_id FROM quarter_snapshots ORDER BY quarter_id")]
     con.close()
-    assert tuple(ids) == COMMITTED + tuple(WAITING)
+    assert tuple(ids[:len(COMMITTED)]) == COMMITTED
     for qid in ids:
         snap = get_quarter_snapshot(qid)[0]
         end = pd.Timestamp(_parse_quarter_end(qid))
-        pending = WAITING.get(qid, {})
+        pending = snap.inputs_pending if qid == ids[-1] else {}
+        assert set(pending) <= PUBLISHED_LATER, qid
+        assert all(pd.Timestamp(through) < end for through in pending.values() if through), qid
         assert snap.rule == QUARTER_END_RULE and snap.inputs_rule == INPUTS_RULE, qid
         assert snap.inputs_pending == pending, qid
         assert set(snap.inputs) == set(ALL_INPUTS) - set(pending), qid

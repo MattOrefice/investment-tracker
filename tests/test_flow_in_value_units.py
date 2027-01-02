@@ -49,7 +49,7 @@ from src.holdings import (
     get_portfolio_value_series,
 )
 from src.returns import twr_index
-from tests.conftest import block_network, pin_today, unpin_leftovers
+from tests.conftest import DEMO_AT_Q3_2026, block_network, pin_today, unpin_leftovers
 from tests.test_flow_netted_regressions import _returns_each_path_takes
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -67,7 +67,7 @@ ABOVE = 1.01
 
 def _copy(tmp_path_factory, name: str) -> Path:
     copy = tmp_path_factory.mktemp(name) / "demo.db"
-    shutil.copyfile(ROOT / "data" / "demo.db", copy)
+    shutil.copyfile(DEMO_AT_Q3_2026, copy)          # the book #687 measured
     os.chmod(copy, 0o644)
     return copy
 

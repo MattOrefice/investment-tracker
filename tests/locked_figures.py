@@ -376,8 +376,10 @@ def figures_of(section_html: str, *, typed_ok: "set[str] | None" = None) -> dict
 
 # ── a lock's own records ─────────────────────────────────────────────────────
 
-# What a lock's payload holds besides its data: its rules and its restatement records.
-_DATA_KEYS = ("adj_close", "close", "inputs", "inputs_through", "inputs_pending", "gaps")
+# What a lock's payload holds besides its data: its rules and its restatement records. A
+# raw-close lock's ledger (#369) is data, as its prices are.
+_DATA_KEYS = ("adj_close", "close", "ledger", "inputs", "inputs_through", "inputs_pending",
+              "gaps")
 
 
 def lock_state(payload_text: str) -> dict:
