@@ -1090,6 +1090,63 @@ def _held_without_price(frame: pd.DataFrame, start: date, end: date) -> "list[st
     return [f"{', '.join(dates)} for {', '.join(names)}" for names, dates in groups.items()]
 
 
+# THE DIVIDEND RULE (January 1, 2027): from Q4 2026 on, no quarter is locked while a
+# dividend the quarter should hold is missing, or one it holds is unlike the year before's
+# and unconfirmed (src.dividend_gaps). The provider left out eight funds' December 2026
+# dividends and got two more wrong, and nothing said so: such an answer looks like any
+# other, so the rules below passed and the lock would have frozen the error. Every quarter
+# before it was locked, in both books, before this rule.
+DIVIDENDS_CHECKED_SINCE = date(2026, 12, 31)
+
+
+def _report_tickers(start: date, end: date) -> "set[str]":
+    """The funds whose returns a quarter's figures read: every benchmark constituent, and
+    what the portfolio account held in [start, end], with SPAXX as BIL, its price. The
+    lock also covers funds held only in other accounts, which no figure of it reads."""
+    from src.holdings import PortfolioAccountUnresolved, get_portfolio_account
+    from src.sleeve_config import parse_benchmark_spec
+    out: "set[str]" = set()
+    with get_connection() as conn:
+        specs = [r[0] for r in conn.execute(
+            "SELECT DISTINCT benchmark_ticker FROM asset_classes "
+            "WHERE benchmark_ticker IS NOT NULL")]
+    for spec in specs:
+        try:
+            out |= {t for t, _w in parse_benchmark_spec(spec)}
+        except ValueError:                       # a disclosed gap (_get_all_snapshot_tickers)
+            continue
+    try:
+        account_id = get_portfolio_account()["account_id"]
+    except PortfolioAccountUnresolved:
+        return out
+    with get_connection() as conn:
+        rows = conn.execute("SELECT ticker, trade_date, action, shares FROM trades "
+                            "WHERE account_id = ? AND trade_date <= ? ORDER BY trade_date",
+                            (account_id, end.isoformat())).fetchall()
+    held: "dict[str, float]" = {}
+    for r in rows:
+        held.setdefault(r["ticker"], 0.0)
+        if str(r["trade_date"])[:10] >= start.isoformat():
+            out.add(r["ticker"])                 # traded in the quarter, so held in it
+        held[r["ticker"]] += r["shares"] if r["action"].lower() == "buy" else -r["shares"]
+    out |= {t for t, shares in held.items() if shares > 1e-9}
+    return {"BIL" if t == "SPAXX" else t for t in out}
+
+
+def _open_dividends(end: date) -> "list[str]":
+    """One clause per question open about the dividends of the quarter ending ``end``
+    (dividend_gaps.questions), for the funds its figures read, as "VEA around 2026-12-19,
+    none on file". Empty when the lock may proceed, and for a quarter before
+    DIVIDENDS_CHECKED_SINCE. DB only."""
+    if end < DIVIDENDS_CHECKED_SINCE:
+        return []
+    from src.dividend_gaps import questions
+    start = _quarter_first_day(end)
+    funds = _report_tickers(start, end)
+    with get_connection() as conn:
+        return [q.words() for q in questions(conn, funds, start, end)]
+
+
 def _quarter_first_day(end: date) -> date:
     """The first day of the quarter whose last day is ``end``."""
     return date(end.year, end.month - 2, 1)
@@ -1097,10 +1154,12 @@ def _quarter_first_day(end: date) -> date:
 
 class LockGaps(NamedTuple):
     """What a lock of a quarter would be refused for now, by rule, each clause as the
-    capture's refusal writes it: dates, then what lacks a close on them."""
+    capture's refusal writes it: dates, then what lacks a close on them; or a fund, then
+    about when its dividend was due."""
 
     interior: "list[str]"     # a close missing inside a ticker's history (_interior_gaps)
     unpriced: "list[str]"     # a holding unpriced on a day it was held (_held_without_price)
+    dividends: "list[str]"    # a dividend missing or unconfirmed (_open_dividends)
 
 
 def _leading_fetch_failures(tickers, start: str, end: str) -> "list[str]":
@@ -1141,7 +1200,7 @@ def quarter_lock_refusals(quarter_id: str) -> LockGaps:
     """quarter_lock_gaps, by the rule each gap breaks: the cap needs only whether there
     is one, and the page's note words each rule as the capture's refusal does."""
     import sqlite3
-    none = LockGaps([], [])
+    none = LockGaps([], [], [])
     end = _parse_quarter_end(quarter_id)
     if end is None:
         return none
@@ -1168,7 +1227,8 @@ def quarter_lock_refusals(quarter_id: str) -> LockGaps:
     held["close"] = 1.0
     frame = held.pivot(index="day", columns="ticker", values="close")
     return LockGaps(_interior_gaps(frame),
-                    _held_without_price(frame, _quarter_first_day(end), end))
+                    _held_without_price(frame, _quarter_first_day(end), end),
+                    _open_dividends(end))
 
 
 def quarter_lock_gaps(quarter_id: str) -> "list[str]":
@@ -1176,8 +1236,9 @@ def quarter_lock_gaps(quarter_id: str) -> "list[str]":
     refusal writes it (dates, then the tickers that lack a close on them), or [] when it
     would not be: the quarter is already locked, and a persisted lock is served as
     written, or the stored prices of the tickers the lock covers hold no gap from the
-    lock's first day through the quarter's last, and no holding of the portfolio was
-    held on a session in the quarter with no close on or before it.
+    lock's first day through the quarter's last, no holding of the portfolio was held on a
+    session in the quarter with no close on or before it, and no dividend of the quarter
+    is missing or unconfirmed.
 
     The reportable-quarter cap reads it (asof.most_recent_reportable_quarter), so a
     page names a quarter only once its lock can be taken, and until then shows the
@@ -1196,7 +1257,7 @@ def quarter_lock_gaps(quarter_id: str) -> "list[str]":
     carried are missing from the store, and the end and interior rules the cap reads
     see them."""
     gaps = quarter_lock_refusals(quarter_id)
-    return gaps.interior + gaps.unpriced
+    return gaps.interior + gaps.unpriced + gaps.dividends
 
 
 def capture_quarter_snapshot(quarter_id: str) -> tuple:
@@ -1247,6 +1308,13 @@ def capture_quarter_snapshot(quarter_id: str) -> tuple:
     lock would freeze total return without it. Since #658 the answer holding it is not
     stored either, so the closes it carried are missing and the rules above refuse on
     them first; this rule is the last guard.
+
+    NO OPEN DIVIDEND, OR NO LOCK, from Q4 2026 on. A fund the report's figures read that
+    paid a dividend a year before, with none stored to match it, or that holds one unlike
+    the year before's, refuses the same way (_open_dividends), naming the fund and the date:
+    the provider can leave a dividend out or give a wrong amount and say nothing, and the
+    lock would freeze it. Each is answered in data/filed_dividends.json from the fund
+    company's own figures, and then the lock can be taken.
 
     THE LOCK FETCHES WHAT THE BOOK LACKS (#594, decided by the owner on October 15,
     2026). Every ticker is read through prices.get_prices, which fetches and stores
@@ -1343,6 +1411,13 @@ def capture_quarter_snapshot(quarter_id: str) -> tuple:
             f"Cannot lock {quarter_id}: a price update sent a dividend for a ticker the "
             f"lock reads that could not be read, so a lock now would freeze total return "
             f"without it. Nothing was locked. Unread: " + "; ".join(unread) + "."
+        )
+    dividends = _open_dividends(end)
+    if dividends:
+        raise LockCoverageError(
+            f"Cannot lock {quarter_id}: a dividend the quarter should hold is missing or "
+            f"unconfirmed, so a lock now would freeze returns on it. Nothing was locked. "
+            f"Open: " + "; ".join(dividends) + "."
         )
     raw_df = pd.DataFrame(raw)
     if not raw_df.empty:

@@ -6,7 +6,8 @@ snapshot stood where the last one-off migration left it: 2026-07-20 for the hold
 earlier for 18 other tickers (#406 item 8). A quarter that ended after it could be locked
 only at runtime, from whatever one container had fetched. The quarterly close-out
 advances it: every ticker the book holds prices for, from the day after its last stored
-close through the date given, with the dividends the provider reports in that span.
+close through the date given, with the dividends the provider reports in that span, as
+data/filed_dividends.json corrects them (src.dividend_gaps).
 
 How it writes (the #283 data-path shape):
   * the fetch runs against a scratch COPY of the book, through the price layer's own
@@ -30,6 +31,9 @@ The checks:
     forward;
   * so every ticker ends on the target, which tools/check_price_histories.py confirms;
   * every new dividend's ex-date is after its ticker's last stored close;
+  * no fund's dividend in the span is missing, or unlike its own a year earlier and
+    unconfirmed (src.dividend_gaps): the provider can leave one out or give a wrong
+    amount and say nothing. From Q4 2026 on, as for a lock;
   * afterwards only `prices` and `dividends` differ from the book as it was (and
     `splits`, when the fetch recorded one), by exactly the delta's row counts, and every
     row it held is still there unchanged but for the rows a split explains.
@@ -190,7 +194,24 @@ def _delta_and_splits(book: Path, work: Path, through: str):
     return new_prices, new_divs, changed, by_split
 
 
-def _check(ends: "dict[str, str]", through: str, new_prices, new_divs, changed) -> None:
+def _open_dividends(work: Path, ends: "dict[str, str]", through: date) -> "list[str]":
+    """The questions the copy's dividends leave open, for every fund it prices, in the span
+    each gained (dividend_gaps.questions)."""
+    from src.cache import DIVIDENDS_CHECKED_SINCE
+    from src.dividend_gaps import questions
+    if through < DIVIDENDS_CHECKED_SINCE:
+        return []
+    con = _ro(work)
+    try:
+        return [q.words() for last in sorted(set(ends.values()))
+                for q in questions(con, [t for t, end in ends.items() if end == last],
+                                   date.fromisoformat(last) + timedelta(days=1), through)]
+    finally:
+        con.close()
+
+
+def _check(ends: "dict[str, str]", through: str, new_prices, new_divs, changed,
+           open_dividends=()) -> None:
     problems = []
     if changed:
         problems.append(f"{len(changed)} existing row(s) differ in the fetched copy, e.g. "
@@ -215,6 +236,10 @@ def _check(ends: "dict[str, str]", through: str, new_prices, new_divs, changed) 
         if ticker not in ends or ex_date <= ends[ticker]:
             problems.append(f"{ticker}: dividend {ex_date} ({amount}) is not after the "
                             f"ticker's last stored close, {ends.get(ticker)}")
+    if open_dividends:
+        problems.append("a dividend is missing or unconfirmed: " + "; ".join(open_dividends)
+                        + ". Answer each in data/filed_dividends.json from the fund company's "
+                          "own figures, then run this again")
     if problems:
         raise AdvanceError("the fetched delta failed its checks, nothing was written:\n  "
                            + "\n  ".join(problems))
@@ -258,7 +283,8 @@ def advance(through: date, today: "date | None" = None) -> dict:
             raise AdvanceError("the fetch failed for " + "; ".join(f"{t} ({why})" for t, why in failed)
                                + ". Nothing was written.")
         new_prices, new_divs, changed, by_split = _delta_and_splits(DEMO_DB, work, target)
-        _check(ends, target, new_prices, new_divs, changed)
+        _check(ends, target, new_prices, new_divs, changed,
+               _open_dividends(work, ends, through))
         held = _splits(DEMO_DB)
         splits = [row for row in _splits(work) if row not in held]
 

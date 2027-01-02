@@ -445,8 +445,9 @@ def fetch_prices(
     a ticker's history (#501, src.price_gaps). A close is then stored only on one of
     those dates and only where the book holds none, and a dividend only where the book
     holds none, so NO STORED ROW CHANGES whatever else the response carries. Without it
-    every settled bar in the response replaces the stored one, as before. The dates
-    stored are returned in ``attrs["stored"]``.
+    every settled bar in the response replaces the stored one, as before, and the book is
+    then brought to the dividends filed by hand for the ticker (dividend_gaps.bring). The
+    dates stored are returned in ``attrs["stored"]``.
 
     AN ANSWER HOLDING A DIVIDEND IT CANNOT READ IS NOT STORED AT ALL (#658, decided by
     the owner on October 18, 2026): neither its closes nor its dividends. The events are
@@ -674,6 +675,11 @@ def fetch_prices(
                        (SELECT 1 FROM dividends WHERE ticker = ? AND ex_date = ?)""",
                     (ticker, ex_date, amount, ticker, ex_date),
                 )
+        if wanted is None:
+            # What is filed by hand for this fund, in the same transaction: a dividend this
+            # answer left out is stored with it, and a wrong amount in it is never read.
+            from src.dividend_gaps import bring
+            bring(conn, ticker)
 
     _note_dividends(ticker, start_date, end, read, [])
     if wanted is not None:
@@ -942,7 +948,8 @@ def dividend_adjusted(ticker: str, frame: pd.DataFrame, *,
 
     Only as complete as the dividends table: a missing dividend understates total
     return, silently. That is why #304 checked completeness for every held ticker
-    before the cache stopped storing the provider's adjustment.
+    before the cache stopped storing the provider's adjustment, and why a refresh asks
+    again for one the provider left out (src.dividend_gaps).
     """
     closes = frame["close"].astype(float)
     if closes.empty:

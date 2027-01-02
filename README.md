@@ -73,6 +73,7 @@ Three layers: (1) math identities that must hold by construction (Brinson-Fachle
 | Source | Series | Caching |
 |--------|--------|---------|
 | Yahoo Finance | Daily closes, dividends, and splits for every holding and benchmark | SQLite; a locked quarter keeps the prices it was computed from |
+| Fund companies' distribution tables | The dividends Yahoo Finance left out or got wrong, each with its source | Committed JSON (`data/filed_dividends.json`), entered by hand |
 | FRED | Yields, spreads, inflation, growth, labor, financial conditions, and the NBER recession indicator | SQLite, 24-hour TTL |
 | Robert Shiller's data file (shillerdata.com) | CAPE and the S&P 500's trailing P/E (monthly) | Committed CSVs (`data/shiller_cape.csv`, `data/trailing_pe.csv`), no TTL: only `tools/refresh_market_data.py` writes them |
 | Ken French Data Library | Five factors (US, Developed ex-US), UMD momentum, NYSE book-to-market breakpoints | Committed CSVs under `data/cache/` (`ff_factors_us.csv`, `ff_factors_developed_exus.csv`, `ff_umd_us.csv`, `ff_beme_breakpoints.csv`), no TTL: only `tools/refresh_market_data.py` writes them |

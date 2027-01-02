@@ -264,8 +264,18 @@ the code that supports it.
   tools/advance_demo_prices.py 2026-09-30` (the date as YYYY-MM-DD). It fetches
   every ticker the book holds prices for into a scratch copy, checks the delta
   (no existing row changed, no session missing, no dividend dated inside the
-  committed history) and writes it in one transaction, or refuses and leaves
-  the book as it was (#397). Nothing else writes prices into `data/demo.db`.
+  committed history, none missing or unconfirmed) and writes it in one
+  transaction, or refuses and leaves the book as it was (#397). Nothing else
+  writes prices into `data/demo.db`.
+- Answer every open dividend. The provider can leave one out or give a wrong amount
+  and say nothing: for December 2026 it did both, for ten funds. So each fund's
+  payments are matched with its own a year earlier (`src/dividend_gaps.py`), and from
+  Q4 2026 on the advance above and a lock both refuse while one is missing or unlike
+  last year's, naming it. `python tools/check_dividends.py 2026Q4` lists them for the
+  book of the mode you are in. Answer each from the fund company's own distribution
+  table in `data/filed_dividends.json`, with its source: the amount a share, 0 where it
+  paid nothing, and the provider's amount as `instead_of` where that was wrong. Then
+  run the step again: every fetch, and every personal start, brings the book to the file.
 - Demo only, after the snapshot advance: confirm every ticker's committed
   history ends on the same date and holds no gap, `python
   tools/check_price_histories.py`. It lists each end date with its tickers, then

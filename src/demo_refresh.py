@@ -454,8 +454,11 @@ def _attempt(now: datetime) -> RefreshState:
     # still lacks stays named (state().gaps, and cache.quarter_lock_gaps for a ticker
     # a lock covers) and is asked for at the next attempt. It does not make the fetch
     # a failure: the later closes arrived, and the banner's date is theirs.
-    from src import price_gaps
+    from src import dividend_gaps, price_gaps
     gaps = price_gaps.reask().left if price_gaps.enabled() else ()
+    # And for each dividend the provider left out of its answers (src.dividend_gaps).
+    if price_gaps.enabled():
+        dividend_gaps.reask()
 
     # A failure the banner must report: every ticker failed (the provider is out of
     # reach), or one the frontier is taken over did. A lone non-holding ticker that

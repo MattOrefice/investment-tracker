@@ -185,6 +185,46 @@ def test_a_bad_delta_refuses_the_whole_advance(book, monkeypatch, why, kwargs, m
     assert _sha(copy) == before, f"{why}: the book must be byte-identical"
 
 
+def test_a_dividend_the_provider_left_out_refuses_the_advance_until_it_is_filed(
+        book, monkeypatch, tmp_path):
+    """VOO paid on July 22, 2025, and the provider sends nothing for July 2026. Filed, the
+    dividend goes in with the prices. A quarter before the rule is not asked about."""
+    import json
+    import src.cache as cache
+    import src.dividend_gaps as dividend_gaps
+    tool, copy = book
+    con = sqlite3.connect(copy)
+    with con:                        # the year before the span the advance gains: VOO's alone
+        con.execute("DELETE FROM dividends WHERE ex_date BETWEEN '2025-05-01' AND '2025-08-31'")
+        con.execute("INSERT INTO dividends (ticker, ex_date, amount) "
+                    "VALUES ('VOO', '2025-07-22', 1.5)")
+    con.close()
+    monkeypatch.setattr(cache, "DIVIDENDS_CHECKED_SINCE", THROUGH)
+    filed = tmp_path / "filed.json"
+    filed.write_text('{"dividends": []}', encoding="utf-8")
+    monkeypatch.setattr(dividend_gaps, "FILED_PATH", filed)
+    before = _sha(copy)
+    with pytest.raises(tool.AdvanceError, match="missing or unconfirmed: VOO around "
+                                                "2026-07-22, none on file"):
+        tool.advance(THROUGH, today=TODAY)
+    assert _sha(copy) == before
+
+    filed.write_text(json.dumps({"dividends": [
+        {"ticker": "VOO", "ex_date": "2026-07-23", "amount": 1.75, "source": "s"}]}),
+        encoding="utf-8")
+    assert tool.advance(THROUGH, today=TODAY)["new_dividends"] == [("VOO", "2026-07-23", 1.75)]
+
+
+def test_before_the_rule_the_advance_asks_about_no_dividend(book):
+    tool, copy = book
+    con = sqlite3.connect(copy)
+    with con:
+        con.execute("INSERT INTO dividends (ticker, ex_date, amount) "
+                    "VALUES ('VOO', '2025-07-22', 1.5)")
+    con.close()
+    assert tool.advance(THROUGH, today=TODAY)["new_dividends"] == []
+
+
 def test_a_date_that_is_not_a_settled_session_is_refused(book):
     tool, copy = book
     before = _sha(copy)

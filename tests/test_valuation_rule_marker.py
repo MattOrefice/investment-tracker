@@ -55,6 +55,9 @@ def _point_at(mp, copy: Path) -> None:
     mp.setattr(db, "_migrated_paths", set())
     mp.setattr(db, "_RUNTIME_CACHE", None)
     prices._reset_trailing_memo()
+    # A quarter carried onto a copy is made up and pays no dividend, so the lock's dividend
+    # rule, which would ask about every fund's, is left to tests/test_dividend_gaps.py.
+    mp.setattr(cache, "DIVIDENDS_CHECKED_SINCE", date(2099, 12, 31))
     lock_with_the_gap_fetch_off(mp)
 
 

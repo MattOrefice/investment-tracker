@@ -1,0 +1,97 @@
+{
+  "_comment": "Dividends the price provider left out or got wrong, and ones so unlike the year before that they were checked, each entered by hand from the fund company's own figures (src/dividend_gaps.py). amount is dollars a share as paid. An amount of 0 says the fund paid nothing around that date. instead_of is the provider's amount, where it was wrong: only a stored row that holds it is replaced.",
+  "dividends": [
+    {
+      "ticker": "TIP",
+      "ex_date": "2026-10-01",
+      "amount": 0,
+      "source": "iShares fund page, ishares.com (TIP), Distributions, which lists 0.000000 for this date; read 2027-01-01"
+    },
+    {
+      "ticker": "PDBC",
+      "ex_date": "2026-12-03",
+      "amount": 4.4871,
+      "source": "Invesco's declaration of December 2, 2026, as dividendinvestor.com reports it; the fund page names the date. Read 2027-01-01"
+    },
+    {
+      "ticker": "EFA",
+      "ex_date": "2026-12-15",
+      "amount": 0.600512,
+      "source": "iShares fund page, ishares.com (EFA), Distributions, read 2027-01-01"
+    },
+    {
+      "ticker": "EFV",
+      "ex_date": "2026-12-15",
+      "amount": 0.656333,
+      "instead_of": 0.207,
+      "source": "iShares fund page, ishares.com (EFV), Distributions, read 2027-01-01"
+    },
+    {
+      "ticker": "ISVL",
+      "ex_date": "2026-12-15",
+      "amount": 4.301395,
+      "source": "iShares fund page, ishares.com (ISVL), Distributions, read 2027-01-01"
+    },
+    {
+      "ticker": "AVDV",
+      "ex_date": "2026-12-16",
+      "amount": 0.9047,
+      "source": "Avantis Investors, avantisinvestors.com, Distributions (AVDV), read 2027-01-01"
+    },
+    {
+      "ticker": "AVIV",
+      "ex_date": "2026-12-16",
+      "amount": 0.4025,
+      "source": "Avantis Investors, avantisinvestors.com, Distributions (AVIV), read 2027-01-01"
+    },
+    {
+      "ticker": "AVUV",
+      "ex_date": "2026-12-16",
+      "amount": 0.5969,
+      "source": "Avantis Investors, avantisinvestors.com, Distributions (AVUV), read 2027-01-01"
+    },
+    {
+      "ticker": "VGIT",
+      "ex_date": "2026-12-17",
+      "amount": 0.2032,
+      "source": "Vanguard fund data, investor.vanguard.com/vmf/api/VGIT/distribution (record date 2026-12-17, payable 2026-12-21), read 2027-01-01"
+    },
+    {
+      "ticker": "TIP",
+      "ex_date": "2026-12-18",
+      "amount": 0.444651,
+      "source": "iShares fund page, ishares.com (TIP), Distributions, read 2027-01-01"
+    },
+    {
+      "ticker": "VEA",
+      "ex_date": "2026-12-18",
+      "amount": 1.2198,
+      "source": "Vanguard fund page, advisors.vanguard.com (VEA), Price and distributions (record date 2026-12-18, payable 2026-12-22), read 2027-01-01"
+    },
+    {
+      "ticker": "DBC",
+      "ex_date": "2026-12-21",
+      "amount": 0.86433,
+      "source": "Invesco fund page, invesco.com (DBC), Distributions, read 2027-01-01"
+    },
+    {
+      "ticker": "IDHQ",
+      "ex_date": "2026-12-21",
+      "amount": 3.46947,
+      "instead_of": 5.629,
+      "source": "Invesco fund page, invesco.com (IDHQ), Distributions (income 0.07285, short-term gains 1.52933, long-term gains 1.86729), read 2027-01-01"
+    },
+    {
+      "ticker": "PDBC",
+      "ex_date": "2026-12-21",
+      "amount": 2.28698,
+      "source": "Invesco's declaration of December 18, 2026, as tokenpost.com reports it; the fund page names the date. Read 2027-01-01"
+    },
+    {
+      "ticker": "UUP",
+      "ex_date": "2026-12-21",
+      "amount": 0.71324,
+      "source": "Invesco fund page, invesco.com (UUP), Distributions, read 2027-01-01"
+    }
+  ]
+}

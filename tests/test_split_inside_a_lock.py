@@ -147,11 +147,15 @@ def _copy(tmp: Path, name: str) -> Path:
 
 
 def _fetch_the_split(copy: Path, control: Path, *, events: bool = True) -> None:
-    """The close-out's fetch for QUAL and EFV, from the ex-date through the quarter."""
+    """The close-out's fetch for QUAL and EFV, from the ex-date through the quarter. The
+    quarter's closes are made up, so EFV's real December dividend, which is filed by hand
+    (src.dividend_gaps), is kept out of them."""
+    import src.dividend_gaps as dividend_gaps
     import src.prices as prices
     with pytest.MonkeyPatch.context() as mp:
         _point_at(mp, copy)
         _provider(mp, control, events=events)
+        mp.setattr(dividend_gaps, "filed", lambda path=None: [])
         pin_today(mp, JAN_4_2027)
         try:
             for ticker in SPLITS:
